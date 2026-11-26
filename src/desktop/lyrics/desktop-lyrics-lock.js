@@ -2,7 +2,9 @@
 export function mountLyricsLock(root, bridge, t) {
   const unlock = document.createElement('button');
   unlock.className = 'lyric-unlock';
-  unlock.textContent = t('解锁桌面歌词');
+  unlock.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2.6M12 14v3"/></svg>';
+  unlock.title = t('解锁桌面歌词');
+  unlock.setAttribute('aria-label', t('解锁桌面歌词'));
   unlock.hidden = true;
   unlock.onclick = () => bridge.action('unlock');
   root.append(unlock);

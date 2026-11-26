@@ -1,0 +1,9 @@
+import {favoriteButton} from './catalog-favorites.js';
+import {releaseCover} from './catalog-artwork.js';
+import {t} from '../localization/i18n.js';
+import type {CollectionApi} from '../../shared/collection.js';
+import type {Release} from './catalog-data.js';
+export function mountCatalogGrid(host:HTMLElement,items:Release[],api:CollectionApi,open:(release:Release)=>void):void{
+ const grid=document.createElement('div');grid.className='catalog-grid';
+ for(const release of items){const wrapper=document.createElement('div');wrapper.className='catalog-card-wrap';const card=document.createElement('button');card.className='catalog-card';const art=document.createElement('div');art.className='catalog-art';const image=document.createElement('img');image.src='../renderer/yorushika-official-mark.svg';image.alt='';const overlay=document.createElement('span');overlay.className='catalog-hover';overlay.textContent=t('查看曲目');art.append(image,overlay);void releaseCover(api,release).then(url=>{if(url&&image.isConnected){image.src=url;image.className='catalog-cover';}});const name=document.createElement('strong');name.textContent=release.name;const date=document.createElement('small');date.textContent=release.credit?release.date+' · '+release.credit:release.date;card.append(art,name,date);card.onclick=()=>open(release);wrapper.append(card,favoriteButton(release.id,release.name));grid.append(wrapper);}host.append(grid);
+}

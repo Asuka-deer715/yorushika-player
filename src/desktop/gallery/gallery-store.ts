@@ -21,5 +21,9 @@ async function transaction<T>(mode:IDBTransactionMode, action:(store:IDBObjectSt
 export const galleryStore={
  list:()=>transaction<GalleryImage[]>('readonly',store=>store.getAll()),
  add:(item:GalleryImage)=>transaction<IDBValidKey>('readwrite',store=>store.add(item)),
+ addMany:async(items:GalleryImage[])=>{const db=await database();return new Promise<void>((resolve,reject)=>{const tx=db.transaction('images','readwrite');const store=tx.objectStore('images');for(const item of items)store.add(item);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};tx.onabort=()=>{db.close();reject(tx.error);};});},
  remove:(id:string)=>transaction<undefined>('readwrite',store=>store.delete(id)),
+ rename:async(id:string,name:string)=>{
+  const db=await database();return new Promise<void>((resolve,reject)=>{const tx=db.transaction('images','readwrite');const store=tx.objectStore('images');const request=store.get(id);request.onsuccess=()=>{if(!request.result){tx.abort();return;}store.put({...request.result,name});};tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};tx.onabort=()=>{db.close();reject(tx.error??new Error('图片不存在'));};});
+ },
 };

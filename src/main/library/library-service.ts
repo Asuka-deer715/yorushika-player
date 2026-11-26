@@ -25,6 +25,7 @@ export class LibraryService {
   async removeVideo(id:string){this.store.removeVideo(id);return this.list();}
   async removeMedia(id:string){this.store.removeMedia(id);return this.list();}
   videoPath(id:string){const item=this.store.get(id);if(item.kind!=='mv')throw new Error('请选择本地视频');return item.path;}
+  mediaPath(id:string){return this.store.get(id).path;}
   async setVideoCategory(id:string,category:import('../../shared/library').VideoCategory){this.store.setVideoCategory(id,category);return this.list();}
   private async checkFile(path: string, kind: MediaKind): Promise<string> {
     if (!extensions[kind].includes(extname(path).slice(1).toLowerCase())) throw new Error('文件扩展名与媒体类型不符');

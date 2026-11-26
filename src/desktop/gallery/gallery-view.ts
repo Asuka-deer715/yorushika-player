@@ -1,3 +1,4 @@
+import {previewGalleryFavorite} from './gallery-favorite.js';
 import {createGalleryImage,showGalleryImage} from './gallery-placeholder.js';
 import {t} from '../localization/i18n.js';
 import {mountLocalGallery} from './gallery-local.js';
@@ -40,7 +41,7 @@ export async function mountGallery(host:HTMLElement) {
    void window.catalogCoverCache.get(id).then(saved=>saved||window.catalogCoverCache.save(id,item.url)).then(async data=>{
     if(!card.isConnected)return;
     await showGalleryImage(image,data,item.name);
-    card.querySelector('button')!.onclick=()=>{const dialog=document.createElement('dialog');dialog.className='gallery-preview';const large=document.createElement('img');large.src=data;large.alt=item.name;dialog.append(large);dialog.onclick=event=>{if(event.target===dialog)dialog.close();};dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();};
+    card.querySelector('button')!.onclick=()=>{previewGalleryFavorite(data,item.name,'favorite:official:'+index,()=>{});};
    }).catch(()=>{image.title=t('封面加载失败');});
   }
  },{rootMargin:'300px'});
@@ -60,7 +61,7 @@ export async function mountGallery(host:HTMLElement) {
    void window.catalogCoverCache.get('gallery-'+item.id).then(saved=>saved||window.catalogCoverCache.save('gallery-'+item.id,item.url)).then(async data=>{
     if(!card.isConnected)return;
     await showGalleryImage(image,data,item.name);
-    card.querySelector<HTMLButtonElement>('.gallery-image-button')!.onclick=()=>{const dialog=document.createElement('dialog');dialog.className='gallery-preview';const large=document.createElement('img');large.src=data;large.alt=item.name;dialog.append(large);dialog.onclick=event=>{if(event.target===dialog)dialog.close();};dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();};
+    card.querySelector<HTMLButtonElement>('.gallery-image-button')!.onclick=()=>{previewGalleryFavorite(data,item.name,'favorite:curated:'+item.id,()=>{});};
    }).catch(()=>{image.title=t('图片加载失败');});
   }
  },{rootMargin:'300px'});

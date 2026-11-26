@@ -1,0 +1,7 @@
+import {t} from '../localization/i18n.js';
+export async function showMediaInfo(id:string){
+ const dialog=document.createElement('dialog');dialog.className='edit-dialog media-info-dialog';const title=document.createElement('h2');title.textContent=t('文件信息');const content=document.createElement('div');content.textContent=t('正在读取文件信息…');const close=document.createElement('button');close.className='quiet';close.textContent=t('关闭');close.onclick=()=>dialog.close();dialog.append(title,content,close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+ try{const info=await window.library.audioInfo(id);if(!dialog.isConnected)return;content.replaceChildren();const add=(name:string,value:string|null)=>{const row=document.createElement('div');row.className='media-info-row';const label=document.createElement('span');label.textContent=t(name);const text=document.createElement('strong');text.textContent=value||t('未知');row.append(label,text);content.append(row);};
+ add('文件格式',info.format);add('音频编码',info.codec);add('采样率',info.sampleRate?`${(info.sampleRate/1000).toLocaleString()} kHz`:null);add('位深',info.bitDepth?`${info.bitDepth} bit`:null);add('声道',info.channels);add('音频码率',info.bitrate?`${info.bitrate} kbps`:null);add('文件位置',info.path);const heading=document.createElement('h3');heading.textContent=t('播放输出');content.append(heading);add('输出方式',t('系统默认输出'));add('当前输出规格',null);add('位完美状态',t('未验证'));
+ }catch{content.textContent=t('无法读取文件信息，请检查文件是否仍在原位置。');}
+}

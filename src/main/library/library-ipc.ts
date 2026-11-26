@@ -5,6 +5,7 @@ import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { LibraryService, extensions } from './library-service';
 import type { MediaKind } from '../../shared/library';
 import {probeSubtitles,extractSubtitle} from '../subtitles/video-subtitles';
+import {readAudioInfo} from './audio-info';
 
 export function registerLibraryIpc(service: LibraryService, entryUrl: string): void {
   function authorize(event: IpcMainInvokeEvent): void {
@@ -17,6 +18,7 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string): v
   ipcMain.handle('library:remove-video',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的视频编号');return service.removeVideo(id);});
   ipcMain.handle('library:remove-media',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的媒体编号');return service.removeMedia(id);});
   const subtitleBinary=()=>app.isPackaged?join(process.resourcesPath,'ffmpeg','ffmpeg.exe'):(process.env.YORUSHIKA_FFMPEG||'ffmpeg');
+  ipcMain.handle('library:audio-info',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的媒体编号');return readAudioInfo(subtitleBinary(),service.mediaPath(id));});
   ipcMain.handle('library:subtitle-tracks',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的视频编号');return probeSubtitles(subtitleBinary(),service.videoPath(id));});
   ipcMain.handle('library:subtitle-text',(event,id:unknown,index:unknown)=>{authorize(event);if(typeof id!=='string'||!Number.isSafeInteger(index)||(index as number)<0)throw new Error('无效的字幕轨道');return extractSubtitle(subtitleBinary(),service.videoPath(id),index as number);});
   ipcMain.handle('library:list', event => { authorize(event); return service.list(); });

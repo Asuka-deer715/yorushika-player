@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { LibraryApi } from '../shared/library';
 
 const library: LibraryApi = {
+  audioInfo:id=>ipcRenderer.invoke('library:audio-info',id),
   list: () => ipcRenderer.invoke('library:list'),
   rename:(id,name)=>ipcRenderer.invoke('library:rename',id,name),
   removeVideo:id=>ipcRenderer.invoke('library:remove-video',id),
@@ -42,7 +43,7 @@ import type { OnlineSourcesApi } from '../shared/online-sources';
 const sources:OnlineSourcesApi={list:()=>ipcRenderer.invoke('sources:list'),add:(input,title)=>ipcRenderer.invoke('sources:add',input,title),remove:key=>ipcRenderer.invoke('sources:remove',key),open:key=>ipcRenderer.invoke('sources:open',key),lyrics:(key,mediaId)=>ipcRenderer.invoke('sources:lyrics',key,mediaId)};
 contextBridge.exposeInMainWorld('sources',sources);
 
-contextBridge.exposeInMainWorld('appearance',{setIntro:(active:boolean)=>ipcRenderer.invoke('appearance:intro',active),whenVisible:()=>ipcRenderer.invoke('appearance:visible'),setColors:(background:string,foreground:string)=>ipcRenderer.invoke('appearance:colors',background,foreground)});
+contextBridge.exposeInMainWorld('appearance',{setDialogBackdrops:(layers:{r:number;g:number;b:number;a:number}[])=>ipcRenderer.invoke('appearance:dialog-backdrops',layers),setIntro:(active:boolean)=>ipcRenderer.invoke('appearance:intro',active),whenVisible:()=>ipcRenderer.invoke('appearance:visible'),setColors:(background:string,foreground:string)=>ipcRenderer.invoke('appearance:colors',background,foreground)});
 
 contextBridge.exposeInMainWorld('windowSettings',{getCloseBehavior:()=>ipcRenderer.invoke('window:close-behavior:get'),setCloseBehavior:(mode:string)=>ipcRenderer.invoke('window:close-behavior:set',mode)});
 
@@ -57,3 +58,6 @@ contextBridge.exposeInMainWorld('catalogCoverCache',{get:(id:string)=>ipcRendere
 contextBridge.exposeInMainWorld('homeGallery',{get:()=>ipcRenderer.invoke('home-gallery:get'),set:(state:unknown)=>ipcRenderer.invoke('home-gallery:set',state)});
 
 contextBridge.exposeInMainWorld('storySources',{open:(url:string)=>ipcRenderer.invoke('story:source',url),details:()=>ipcRenderer.invoke('story:details')});
+import type {NeteaseApi} from '../shared/netease';
+const netease:NeteaseApi={songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),qr:()=>ipcRenderer.invoke('netease:qr'),poll:()=>ipcRenderer.invoke('netease:poll'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:()=>ipcRenderer.invoke('netease:playlists'),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
+contextBridge.exposeInMainWorld('netease',netease);

@@ -10,5 +10,10 @@
 .desktop-lyrics.vertical .lyric-appearance{top:68px;right:8px;max-width:calc(100% - 16px);flex-wrap:wrap}
 .desktop-lyrics.locked,.desktop-lyrics.locked *{-webkit-app-region:no-drag}
 .desktop-lyrics.locked .lyric-toolbar,.desktop-lyrics.locked .lyric-appearance{display:none}
-.lyric-unlock{position:absolute;top:4px;left:50%;transform:translateX(-50%);padding:5px 10px;border-radius:6px;background:var(--surface,#233540);color:var(--text,#e5eceb);white-space:nowrap}
+.lyric-unlock{position:absolute;top:4px;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:32px;height:32px;padding:6px;border-radius:6px;background:var(--surface,#233540);color:var(--text,#e5eceb)}
+.lyric-unlock svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .lyric-unlock[hidden]{display:none}
+
+.mini-lyric{overflow:hidden;margin-top:6px;color:#a8d0d2;font-size:12px;line-height:1.4;white-space:nowrap}.mini-lyric span{display:inline-block;min-width:100%;width:max-content}.mini-lyric span.scrolling{animation:mini-lyric-scroll var(--lyric-duration,8s) ease-in-out infinite alternate}@keyframes mini-lyric-scroll{0%,15%{transform:translateX(0)}85%,100%{transform:translateX(calc(-1 * var(--lyric-overflow)))}}@media(prefers-reduced-motion:reduce){.mini-lyric span.scrolling{animation:none}}
+
+.mini{isolation:isolate;overflow:hidden}.mini-background-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;pointer-events:none}.mini:has(.mini-background-media)::before{content:'';position:absolute;inset:0;background:#111b22a6;z-index:-1;pointer-events:none}.mini-background-controls{position:absolute;right:30px;top:4px;display:flex;gap:5px;-webkit-app-region:no-drag;opacity:0;transition:opacity .15s}.mini:hover .mini-background-controls,.mini-background-controls:focus-within{opacity:1}.mini-background-controls button{font-size:10px;color:#fff;padding:3px 5px;background:#17242cbb;border-radius:4px}@media(prefers-reduced-motion:reduce){.mini-background-controls{transition:none}}

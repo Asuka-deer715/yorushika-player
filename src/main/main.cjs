@@ -35,6 +35,12 @@ const closeBehavior=new CloseBehavior(app,path.join(dataRoot,'window-preferences
 let playerTray;
 const windowColors=new WeakMap();
 const introWindows=new WeakSet();
+const dialogBackdrops=new WeakMap();
+const {captionColors,defaults:captionDefaults}=require('./window/titlebar-colors.cjs');
+function updateCaption(window){
+  if(introWindows.has(window))return;
+  window.setTitleBarOverlay(captionColors(windowColors.get(window)??captionDefaults,dialogBackdrops.get(window)??[]));
+}
 let sourceStore;
 let collectionStore;
 let store;
@@ -94,14 +100,17 @@ app.whenReady().then(() => {
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||typeof active!=='boolean')throw new Error('不允许的调用');
     const window=BrowserWindow.fromWebContents(event.sender);
     if(active)introWindows.add(window);else introWindows.delete(window);
-    const colors=windowColors.get(window)??{color:'#f5f5f1',symbolColor:'#202c35'};
-    window.setTitleBarOverlay(active?{color:'#17242c',symbolColor:'#17242c'}:colors);
+    if(active)window.setTitleBarOverlay({color:'#17242c',symbolColor:'#17242c'});else updateCaption(window);
     window.setClosable(!active);window.setMinimizable(!active);window.setMaximizable(!active);
   });
   ipcMain.handle('appearance:colors',(event,background,foreground)=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
     if(![background,foreground].every(value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)))throw new Error('无效的颜色');
-    const window=BrowserWindow.fromWebContents(event.sender);window.setBackgroundColor(background);const colors={color:background,symbolColor:foreground};windowColors.set(window,colors);if(!introWindows.has(window))window.setTitleBarOverlay(colors);
+    const window=BrowserWindow.fromWebContents(event.sender);window.setBackgroundColor(background);const colors={color:background,symbolColor:foreground};windowColors.set(window,colors);updateCaption(window);
+  });
+  ipcMain.handle('appearance:dialog-backdrops',(event,layers)=>{
+    if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||!Array.isArray(layers)||layers.length>32||!layers.every(layer=>layer&&['r','g','b','a'].every(key=>Number.isFinite(layer[key])&&layer[key]>=0&&layer[key]<=(key==='a'?1:255))))throw new Error('无效的弹窗遮罩');
+    const window=BrowserWindow.fromWebContents(event.sender);dialogBackdrops.set(window,layers);updateCaption(window);
   });
   store = new LibraryStore(path.join(dataRoot, 'library.sqlite'));
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
@@ -110,10 +119,13 @@ app.whenReady().then(() => {
   registerOnlineSourcesIpc(sourceStore, collectionStore, entryUrl);
   registerLibraryIpc(new LibraryService(store), entryUrl);
   const subtitleOverlay=require('./subtitles/subtitle-overlay.cjs').registerSubtitleOverlay(dataRoot,entryUrl,store);
+  const netease=require('./online/netease-account.cjs').createNetease(dataRoot,entryUrl);
   protocol.handle('local-media', async request => {
     const url = new URL(request.url);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
     try {
+      if(url.host==='netease-mv' && /^\/\d{1,20}$/.test(url.pathname))return await netease.mvStream(url.pathname.slice(1),request);
+      if(url.host==='netease' && /^\/\d{1,20}$/.test(url.pathname))return await netease.stream(url.pathname.slice(1),request);
       if(url.host==='subtitle')return await mediaResponse(subtitleOverlay.filePath(url.pathname.slice(1)),request);
       if (url.host !== 'library' || !/^\/[0-9a-f-]{36}$/.test(url.pathname)) return new Response('Invalid media ID', { status: 400 });
       const media = store.get(url.pathname.slice(1));

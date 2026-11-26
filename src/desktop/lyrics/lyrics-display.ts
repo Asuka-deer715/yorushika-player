@@ -1,8 +1,11 @@
+import {displayLyricTracks} from '../../shared/instrumental-lyrics.js';
+import {LyricScroll} from './lyric-scroll.js';
 import {bookmarks,toggleBookmark} from './bookmarks.js';
 import {t} from '../localization/i18n.js';
 import type { CollectionApi, Lyrics, LyricLanguage } from '../../shared/collection.js';
 export class LyricsDisplay {
  private generation=0;
+ private scrolling=new LyricScroll(()=>this.followCurrent());
  private mediaId=""; private mediaTitle="";
  private data:Lyrics={offset:0,tracks:{original:[],translation:[],romaji:[]}};
  private host:HTMLElement|null=null;
@@ -10,7 +13,7 @@ export class LyricsDisplay {
  private visible=true;
  private time=0;
  constructor(private api:CollectionApi,private seek:(time:number)=>void){}
- async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title=""){this.mediaId=id;this.mediaTitle=title;this.host=host;this.active=null;const generation=++this.generation;host.textContent=t('正在读取歌词…');try{let data=await this.api.lyrics(id);if(!Object.values(data.tracks).some(lines=>lines.length)){const linked=fallbackId??(findLinkedAudio?await this.api.audioForVideo(id):null);if(linked){const offset=data.offset;const source=await this.api.lyrics(linked);data={...source,offset};}}if(generation!==this.generation)return;this.data=data;this.render();}catch{if(generation===this.generation)host.textContent=t('歌词读取失败，请在设置中重试。');}}
+ async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title=""){this.scrolling.reset();this.mediaId=id;this.mediaTitle=title;this.host=host;this.active=null;const generation=++this.generation;host.textContent=t('正在读取歌词…');try{let data=id.startsWith('netease-mv:')&&fallbackId?.startsWith('netease:')?await window.netease.lyrics(fallbackId.slice(8)):id.startsWith('netease:')?await window.netease.lyrics(id.slice(8)):await this.api.lyrics(id);if(!id.startsWith('netease-mv:')&&!Object.values(data.tracks).some(lines=>lines.length)){const linked=fallbackId??(findLinkedAudio?await this.api.audioForVideo(id):null);if(linked){const offset=data.offset;const source=await this.api.lyrics(linked);data={...source,offset};}}if(generation!==this.generation)return;this.data={...data,tracks:displayLyricTracks(data.tracks)};this.render();}catch{if(generation===this.generation)host.textContent=t('歌词读取失败，请在设置中重试。');}}
  private render(preservePosition=false){
   const host=this.host!;
   const previous=preservePosition?host.querySelector<HTMLElement>('.reading-lyrics'):null;
@@ -19,7 +22,7 @@ export class LyricsDisplay {
   const anchorTime=anchor?.dataset.time;
   const anchorTop=anchor&&previous?anchor.getBoundingClientRect().top-previous.getBoundingClientRect().top:0;
   host.replaceChildren();
-  const viewport=document.createElement('div');viewport.className='lyrics reading-lyrics';viewport.hidden=!this.visible;viewport.setAttribute('aria-label',t('同步歌词'));
+  const viewport=document.createElement('div');viewport.className='lyrics reading-lyrics';viewport.hidden=!this.visible;viewport.setAttribute('aria-label',t('同步歌词'));this.scrolling.bind(viewport);
   const languages:LyricLanguage[]=['original'];for(const language of ['translation','romaji'] as const)if(localStorage.getItem('lyrics-'+language)==='true')languages.push(language);
   const times=[...new Set(languages.flatMap(language=>this.data.tracks[language].flatMap(line=>line.time===null?[]:[line.time])))].sort((a,b)=>a-b);
   for(const time of times){const group=document.createElement('div');group.className='lyric-group';group.dataset.time=String(time);group.tabIndex=0;group.setAttribute('role','button');group.setAttribute('aria-label',t('跳转到 ')+Math.floor(time/60)+':'+String(Math.floor(time%60)).padStart(2,'0'));const actual=Math.max(0,time+this.data.offset/1000);const stamp=document.createElement('span');stamp.className='lyric-timestamp';stamp.textContent=Math.floor(actual/60)+':'+String(Math.floor(actual%60)).padStart(2,'0');stamp.setAttribute('aria-hidden','true');group.append(stamp);group.title=t('跳转到 ')+stamp.textContent;const seek=()=>this.seek(actual);group.onclick=seek;group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();seek();}};for(const language of languages)for(const line of this.data.tracks[language].filter(line=>line.time===time)){const text=document.createElement('p');text.className='lyric-'+language;text.textContent=line.text;group.append(text);}const original=this.data.tracks.original.find(line=>line.time===time);if(original){const favorite=document.createElement('button');favorite.className='lyric-bookmark';favorite.textContent='♡';favorite.title=t('收藏这句歌词');const item={id:this.mediaId,time,text:original.text,title:this.mediaTitle};const sync=()=>{const saved=bookmarks().some(b=>b.id===item.id&&b.time===item.time&&b.text===item.text);favorite.textContent=saved?'♥':'♡';favorite.setAttribute('aria-pressed',String(saved));};sync();favorite.onclick=event=>{event.stopPropagation();if(!bookmarks().some(b=>b.id===item.id&&b.time===item.time&&b.text===item.text))toggleBookmark(item);sync();};favorite.onkeydown=event=>event.stopPropagation();group.append(favorite);}viewport.append(group);}
@@ -37,8 +40,9 @@ export class LyricsDisplay {
    const active=[...viewport.querySelectorAll<HTMLElement>('.lyric-group')].filter(row=>Number(row.dataset.time)<=this.time-this.data.offset/1000).at(-1);
    this.active=active?Number(active.dataset.time):null;
   }
-  this.update(this.time);
+  this.update(this.time,!preservePosition);
  }
  setOffset(offset:number){this.data.offset=offset;if(this.host?.isConnected)this.render(true);}
- update(time:number){this.time=time;if(!this.host?.isConnected)return;const rows=[...this.host.querySelectorAll<HTMLElement>('.lyric-group')];const active=rows.filter(row=>Number(row.dataset.time)<=time-this.data.offset/1000).at(-1);for(const row of rows){row.classList.toggle('active',row===active);row.classList.toggle('played',!!active&&Number(row.dataset.time)<Number(active.dataset.time));}const stamp=active?Number(active.dataset.time):null;if(active&&stamp!==this.active&&this.visible){const viewport=this.host.querySelector<HTMLElement>('.reading-lyrics')!;viewport.scrollTop+=active.getBoundingClientRect().top-viewport.getBoundingClientRect().top-viewport.clientHeight/2+active.clientHeight/2;}this.active=stamp;}
+ update(time:number,instant=false){this.time=time;if(!this.host?.isConnected)return;const rows=[...this.host.querySelectorAll<HTMLElement>('.lyric-group')];const active=rows.filter(row=>Number(row.dataset.time)<=time-this.data.offset/1000).at(-1);for(const row of rows){row.classList.toggle('active',row===active);row.classList.toggle('played',!!active&&Number(row.dataset.time)<Number(active.dataset.time));}const stamp=active?Number(active.dataset.time):null;if(active&&stamp!==this.active&&this.visible&&!this.scrolling.paused)this.followCurrent(instant);this.active=stamp;}
+ private followCurrent(instant=false){if(!this.host?.isConnected||!this.visible||this.scrolling.paused)return;const viewport=this.host.querySelector<HTMLElement>('.reading-lyrics');const active=this.host.querySelector<HTMLElement>('.lyric-group.active');if(!viewport||!active)return;const top=viewport.scrollTop+active.getBoundingClientRect().top-viewport.getBoundingClientRect().top-viewport.clientHeight/2+active.clientHeight/2;if(instant){viewport.style.scrollBehavior='auto';viewport.scrollTop=top;viewport.style.removeProperty('scroll-behavior');}else viewport.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
 }

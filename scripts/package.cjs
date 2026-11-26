@@ -19,7 +19,17 @@ const iconResult = spawnSync(process.execPath,[path.join(__dirname,'apply-window
 if(iconResult.status!==0)throw new Error('Windows icon generation failed');
 const app = path.join(destination, 'resources', 'app');
 fs.mkdirSync(app, { recursive: true });
-for (const folder of ['dist/main', 'dist/shared', 'dist/desktop/catalog', 'dist/browser', 'src/main', 'src/desktop']) fs.cpSync(path.join(root, folder), path.join(app, folder), { recursive: true });
+for (const folder of ['dist/main', 'dist/shared', 'dist/desktop/catalog', 'dist/browser', 'src/main', 'src/desktop']) fs.cpSync(path.join(root, folder), path.join(app, folder), { recursive: true, filter: source => source !== path.join(root, 'src/desktop/assets/tram-prototype') });
+// The optional online account integration runs locally and needs its production dependencies.
+const npmExecutable=process.platform==='win32'?'npm.cmd':'npm';
+const dependencies=spawnSync(npmExecutable,['ls','--omit=dev','--all','--parseable'],{cwd:root,encoding:'utf8',shell:process.platform==='win32',maxBuffer:16*1024*1024});
+if(dependencies.status!==0)throw new Error('无法读取网易云运行依赖，请检查本地依赖安装');
+const modulesRoot=path.resolve(root,'node_modules');
+for(const line of dependencies.stdout.split(/\r?\n/).slice(1).filter(Boolean)){
+ const source=path.resolve(line.trim()),relative=path.relative(modulesRoot,source);
+ if(!relative||relative.startsWith('..')||path.isAbsolute(relative))throw new Error('无效的依赖路径');
+ const target=path.join(app,'node_modules',relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.cpSync(source,target,{recursive:true});
+}
 const ffmpegDir = path.join(destination, 'resources', 'ffmpeg');
 fs.mkdirSync(ffmpegDir, { recursive: true });
 fs.copyFileSync(ffmpeg, path.join(ffmpegDir, 'ffmpeg.exe'));

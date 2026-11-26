@@ -1,4 +1,5 @@
 export type VideoCategory = 'official'|'live'|'unclassified';
+export interface AudioInfo {path:string;format:string|null;codec:string|null;sampleRate:number|null;bitDepth:number|null;channels:string|null;bitrate:number|null}
 export type MediaKind = 'audio' | 'mv';
 export interface MediaRecord {
   id: string;
@@ -17,6 +18,7 @@ export interface ImportResult {
   scan?: {found:number;duplicates:number};
 }
 export interface LibraryApi {
+  audioInfo(id:string):Promise<AudioInfo>;
   list(): Promise<MediaRecord[]>;
   rename(id:string,name:string):Promise<MediaRecord[]>;
   removeVideo(id:string):Promise<MediaRecord[]>;
