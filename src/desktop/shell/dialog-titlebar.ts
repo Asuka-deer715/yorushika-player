@@ -5,7 +5,7 @@ export function syncDialogTitlebar():void {
   let previous='';
   const update=()=>{
     const layers:Backdrop[]=[];
-    for(const dialog of document.querySelectorAll<HTMLDialogElement>('dialog:modal:not(.first-run-setup)')){
+    for(const dialog of document.querySelectorAll<HTMLDialogElement>('dialog:modal')){
       const color=getComputedStyle(dialog,'::backdrop').backgroundColor;
       const match=color.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/);
       if(match)layers.push({r:Number(match[1]),g:Number(match[2]),b:Number(match[3]),a:match[4]===undefined?1:Number(match[4])});

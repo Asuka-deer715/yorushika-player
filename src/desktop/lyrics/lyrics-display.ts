@@ -1,3 +1,4 @@
+import {lyricOffset} from '../../shared/lyric-timing.js';
 import {displayLyricTracks} from '../../shared/instrumental-lyrics.js';
 import {LyricScroll} from './lyric-scroll.js';
 import {bookmarks,toggleBookmark} from './bookmarks.js';
@@ -12,8 +13,8 @@ export class LyricsDisplay {
  private active:number|null=null;
  private visible=true;
  private time=0;
- constructor(private api:CollectionApi,private seek:(time:number)=>void){}
- async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title=""){this.scrolling.reset();this.mediaId=id;this.mediaTitle=title;this.host=host;this.active=null;const generation=++this.generation;host.textContent=t('正在读取歌词…');try{let data=id.startsWith('netease-mv:')&&fallbackId?.startsWith('netease:')?await window.netease.lyrics(fallbackId.slice(8)):id.startsWith('netease:')?await window.netease.lyrics(id.slice(8)):await this.api.lyrics(id);if(!id.startsWith('netease-mv:')&&!Object.values(data.tracks).some(lines=>lines.length)){const linked=fallbackId??(findLinkedAudio?await this.api.audioForVideo(id):null);if(linked){const offset=data.offset;const source=await this.api.lyrics(linked);data={...source,offset};}}if(generation!==this.generation)return;this.data={...data,tracks:displayLyricTracks(data.tracks)};this.render();}catch{if(generation===this.generation)host.textContent=t('歌词读取失败，请在设置中重试。');}}
+ constructor(private api:CollectionApi,private seek:(time:number)=>void,private onOpenCard?:(data:Lyrics,currentTime:number)=>void){}
+ async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title=""){this.scrolling.reset();this.mediaId=id;this.mediaTitle=title;this.host=host;this.active=null;const generation=++this.generation;host.textContent=t('正在读取歌词…');try{const platformMatch=id.match(/^(qq|kugou):(.+)$/);const isNetease=id.startsWith('netease:')||(id.startsWith('netease-mv:')&&Boolean(fallbackId?.startsWith('netease:')));const splitTitle=()=>{const sep=title.indexOf(' - ');return sep>0?{artist:title.slice(0,sep),song:title.slice(sep+3)}:{artist:'',song:title};};const local=await this.api.lyrics(id);const hasLocalTracks=Object.values(local.tracks).some(lines=>lines.length);let data:Lyrics=local;if(!hasLocalTracks){if(isNetease){const nid=id.startsWith('netease-mv:')?fallbackId!.slice(8):id.slice(8);const remote=await window.netease.lyrics(nid);data={...remote,offset:lyricOffset(local,remote)};}else if(platformMatch){const parts=splitTitle();const remote=await window.platformAccounts.lyrics(platformMatch[1] as 'qq'|'kugou',platformMatch[2],parts.song,parts.artist);data={...remote,offset:lyricOffset(local,remote)};}else if(!id.startsWith('netease-mv:')){const linked=fallbackId??(findLinkedAudio?await this.api.audioForVideo(id):null);if(linked){const source=await this.api.lyrics(linked);data={...source,offset:local.offset};}}}if(generation!==this.generation)return;this.data={...data,tracks:displayLyricTracks(data.tracks)};this.render();}catch{if(generation===this.generation)host.textContent=t('歌词读取失败，请在设置中重试。');}}
  private render(preservePosition=false){
   const host=this.host!;
   const previous=preservePosition?host.querySelector<HTMLElement>('.reading-lyrics'):null;
@@ -30,7 +31,9 @@ export class LyricsDisplay {
   if(!viewport.childElementCount)viewport.textContent=t('暂无歌词，可在设置中在线查找或导入。');
   host.append(viewport);const tools=document.createElement('div');tools.className='lyric-shortcuts';
   for(const [language,label,title] of [['translation','译','显示中文翻译'],['romaji','音','显示罗马音']] as const){const button=document.createElement('button');button.textContent=label;button.title=title;button.setAttribute('aria-label',title);button.setAttribute('aria-pressed',String(localStorage.getItem('lyrics-'+language)==='true'));button.disabled=!this.data.tracks[language].length;if(button.disabled)button.title=t('当前版本没有')+(language==='translation'?t('翻译'):t('罗马音'));button.onclick=()=>{localStorage.setItem('lyrics-'+language,String(localStorage.getItem('lyrics-'+language)!=='true'));this.render(true);};tools.append(button);}
-  const toggle=document.createElement('button');toggle.textContent=t('词');toggle.title=t('显示或隐藏歌词');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(this.visible));toggle.onclick=()=>{this.visible=!this.visible;viewport.hidden=!this.visible;toggle.setAttribute('aria-pressed',String(this.visible));if(this.visible){this.active=null;this.update(this.time);}};tools.append(toggle);host.append(tools);
+  const toggle=document.createElement('button');toggle.textContent=t('词');toggle.title=t('显示或隐藏歌词');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(this.visible));toggle.onclick=()=>{this.visible=!this.visible;viewport.hidden=!this.visible;toggle.setAttribute('aria-pressed',String(this.visible));if(this.visible){this.active=null;this.update(this.time);}};tools.append(toggle);
+  if(this.onOpenCard){const shareCard=document.createElement('button');shareCard.textContent='卡';shareCard.title=t('生成歌词分享卡片');shareCard.setAttribute('aria-label',shareCard.title);shareCard.onclick=()=>this.onOpenCard!(this.data,this.time);tools.append(shareCard);}
+  host.append(tools);
   if(preservePosition){
    viewport.style.scrollBehavior='auto';
    viewport.scrollTop=oldScroll;

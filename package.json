@@ -23,6 +23,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@neteasecloudmusicapienhanced/api": "^4.41.1"
+    "@neteasecloudmusicapienhanced/api": "^4.41.1",
+    "@yakult-green-tea/qq-music-api": "^3.3.9",
+    "kugoumusicapi": "https://codeload.github.com/MakcRe/KuGouMusicApi/tar.gz/refs/heads/main"
   }
 }

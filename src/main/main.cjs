@@ -3,6 +3,12 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { mediaResponse } = require('./library/media-response.cjs');
 
+// 防止偶发的网络流取消异常触发未处理 Promise Rejection 导致主进程闪退（仅记录脱敏后的错误类型与摘要）
+process.on('unhandledRejection', reason => {
+  const summary = reason instanceof Error ? `${reason.name}: ${reason.message}` : typeof reason;
+  console.error('主进程捕获未处理的异步异常：', summary);
+});
+
 const fs = require('node:fs');
 const { LibraryStore } = require('../../dist/main/library/library-store.js');
 const { LibraryService } = require('../../dist/main/library/library-service.js');
@@ -115,15 +121,19 @@ app.whenReady().then(() => {
   store = new LibraryStore(path.join(dataRoot, 'library.sqlite'));
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
   registerCollectionIpc(collectionStore, entryUrl);
+  require('./sharing/sharing-ipc.cjs').registerSharing(entryUrl);
   sourceStore = new OnlineSourceStore(path.join(dataRoot, 'library.sqlite'));
   registerOnlineSourcesIpc(sourceStore, collectionStore, entryUrl);
   registerLibraryIpc(new LibraryService(store), entryUrl);
   const subtitleOverlay=require('./subtitles/subtitle-overlay.cjs').registerSubtitleOverlay(dataRoot,entryUrl,store);
+  const platformAccounts=require('./online/platform-accounts.cjs').registerAccounts(dataRoot,entryUrl);
   const netease=require('./online/netease-account.cjs').createNetease(dataRoot,entryUrl);
+  require('./listen-together/ipc.cjs').registerListenTogether(entryUrl, netease.togetherAccount);
   protocol.handle('local-media', async request => {
     const url = new URL(request.url);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
     try {
+      if(url.host==='qq'||url.host==='kugou')return await platformAccounts.stream(url.host,url.pathname.slice(1),request);
       if(url.host==='netease-mv' && /^\/\d{1,20}$/.test(url.pathname))return await netease.mvStream(url.pathname.slice(1),request);
       if(url.host==='netease' && /^\/\d{1,20}$/.test(url.pathname))return await netease.stream(url.pathname.slice(1),request);
       if(url.host==='subtitle')return await mediaResponse(subtitleOverlay.filePath(url.pathname.slice(1)),request);

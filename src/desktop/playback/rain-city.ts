@@ -6,13 +6,15 @@ export function mountRainCity(host:HTMLElement,player:Player):()=>void{
  const canvas=document.createElement('canvas');canvas.className='rain-city-scene';canvas.setAttribute('aria-hidden','true');host.prepend(canvas);
  const ctx=canvas.getContext('2d');if(!ctx){canvas.remove();return()=>{};}
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');let frame=0,elapsed=0,last=0,disposed=false;
- let seed=1776;const random=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646;};
+ let seed=1776;let lastPaint=0;const random=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646;};
  // Contiguous buildings make a continuous silhouette, with deliberate variation in roofs.
  const city=(count:number)=>{let x=0;const buildings=Array.from({length:count},(_,i)=>{const width=55+random()*90;const building={x,width,height:45+random()*95,roof:Math.floor(random()*4),tower:i===5||i===20,windows:random()>.48};x+=width;return building;});return {buildings,width:x};};
  const far=city(26),near=city(26);
  const rain=Array.from({length:540},()=>({x:random(),y:random(),length:12+random()*64,speed:.45+random()*.55,alpha:.11+random()*.45,width:random()>.92?1.1:.65}));
  const draw=(now:number)=>{
   if(disposed)return;
+  if(document.hidden){last=0;frame=requestAnimationFrame(draw);return;}
+  if(now-lastPaint<33){frame=requestAnimationFrame(draw);return;}lastPaint=now;
   const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);const w=Math.max(1,Math.round(rect.width)),h=Math.max(1,Math.round(rect.height));
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
   ctx.setTransform(dpr,0,0,dpr,0,0);

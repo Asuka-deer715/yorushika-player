@@ -1,7 +1,7 @@
 export interface LyricCandidate { id:number; title:string; artist:string; album:string; duration:number; synced:boolean }
 export type LyricLanguage = 'original' | 'translation' | 'romaji';
 export interface LyricLine { time: number | null; text: string }
-export interface Lyrics { offset: number; tracks: Record<LyricLanguage, LyricLine[]> }
+export interface Lyrics { offset: number; offsetSet?: boolean; tracks: Record<LyricLanguage, LyricLine[]> }
 export interface Playlist { id: string; name: string; mediaIds: string[]; addedMediaIds:string[]; createdAt:string|null; cover:string; description:string }
 export type LyricProvider='netease'|'qq';
 export interface PlatformCandidate {id:string;title:string;artist:string;album:string;cover:string;aliases?:string[]}

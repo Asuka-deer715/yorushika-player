@@ -30,8 +30,10 @@ if (diagnostics.length) {
   console.log('TypeScript 编译与严格类型检查通过');
 }
 
-const uiOptions = { ...options, module: ts.ModuleKind.ES2022, outDir: path.join(root, 'dist/browser') };
+// Preserve imported zero-dependency browser JS partners alongside the TS renderer graph.
+const uiOptions = { ...options, allowJs: true, checkJs: false, module: ts.ModuleKind.ES2022, outDir: path.join(root, 'dist/browser') };
 const ui = ts.createProgram([path.join(root, 'src/desktop/app.ts')], uiOptions);
 const uiResult = ui.emit();
 const uiErrors = ts.getPreEmitDiagnostics(ui).concat(uiResult.diagnostics);
 if (uiErrors.length) { console.error(ts.formatDiagnosticsWithColorAndContext(uiErrors, {getCanonicalFileName:f=>f,getCurrentDirectory:()=>root,getNewLine:()=> '\n'})); process.exitCode=1; }
+else fs.writeFileSync(path.join(root, 'dist/browser/package.json'), '{"type":"module"}');

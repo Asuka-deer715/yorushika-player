@@ -1,0 +1,407 @@
+import type { Player } from './player.js';
+import type { MediaRecord } from '../../shared/library.js';
+import type { SharedAudioAnalysis } from './shared-audio-analysis.js';
+import { resolveWindowMvCandidates, resolveOnlineWindowMv, followWindowMv, type WindowMvCandidate } from './window-train-mv.js';
+import { mountTrainScenery, type TrainGripSlice, type TrainSceneryController } from './window-train-scenery.js';
+import { mountTrainStopPhotos, type TrainStopPhotoController } from './window-train-stops.js';
+import { mountHarudorobouPetal } from './harudorobou-petal.js';
+
+let opened = false;
+let preferScenery = false;
+
+/**
+ * 7 根独立吊环在 1440x900 渲染图中的精确切片与顶部挂点坐标（均位于横杆 y=11.89% 处），
+ * 让每根吊环都能围绕自身挂点独立做真实的左右钟摆晃动，而不再整张图一起斜翘。
+ */
+const GRIP_SLICES: ReadonlyArray<TrainGripSlice> = [
+  { left: 0, right: 91.0, cx: 1.0, phase: 0.0, scale: 0.92 },
+  { left: 9.0, right: 75.4, cx: 16.74, phase: 0.34, scale: 1.04 },
+  { left: 24.6, right: 59.6, cx: 32.5, phase: 0.71, scale: 0.96 },
+  { left: 40.4, right: 43.9, cx: 48.23, phase: 1.08, scale: 1.08 },
+  { left: 56.1, right: 28.2, cx: 63.96, phase: 1.44, scale: 0.94 },
+  { left: 71.8, right: 12.4, cx: 79.69, phase: 1.82, scale: 1.05 },
+  { left: 87.6, right: 0, cx: 95.45, phase: 2.18, scale: 0.95 },
+];
+
+/** 挂载「窗边聆听」夜行电车夏夜海面花火沉浸场景（蓝调时刻主题生效）：含音乐联动烟花物理、车厢映光、7 吊环独立摆动及窗外 MV 切换。 */
+export function mountWindowTrain(
+  host: HTMLElement,
+  player: Player,
+  records: () => MediaRecord[],
+  analysis?: SharedAudioAnalysis
+): () => void {
+  if (document.documentElement.dataset.theme !== 'blue-hour') return () => {};
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'train-scene-toggle quiet';
+  button.textContent = '窗边聆听';
+  button.setAttribute('aria-pressed', 'false');
+  host.append(button);
+
+  let scene: HTMLElement | null = null;
+  let observer: MutationObserver | null = null;
+  let stopVideo: (() => void) | null = null;
+  let stopPetal: (() => void) | null = null;
+  let stopPhotosCtrl: TrainStopPhotoController | null = null;
+  let sceneryCtrl: TrainSceneryController | null = null;
+  let generation = 0;
+
+  const close = () => {
+    generation++;
+    observer?.disconnect();
+    observer = null;
+    stopVideo?.();
+    stopVideo = null;
+    stopPetal?.();
+    stopPetal = null;
+    stopPhotosCtrl?.dispose();
+    stopPhotosCtrl = null;
+    sceneryCtrl?.stop();
+    sceneryCtrl = null;
+    scene?.remove();
+    scene = null;
+    button.setAttribute('aria-pressed', 'false');
+    button.textContent = '窗边聆听';
+  };
+
+  const show = () => {
+    const item = player.current;
+    if (!item) return;
+    const ticket = ++generation;
+    scene = document.createElement('div');
+    scene.className = 'train-scene';
+
+    const stage = document.createElement('div');
+    stage.className = 'train-stage';
+
+    // 1. 窗洞透空区：裁剪至实际窗带的轻量天空 Canvas + 独立零回读 WebGL 3D 海面 Canvas + 窗外 MV 视频
+    const windows = document.createElement('div');
+    windows.className = 'train-windows';
+    windows.setAttribute('aria-hidden', 'true');
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'train-scenery';
+
+    const waterCanvas = document.createElement('canvas');
+    waterCanvas.className = 'train-water';
+
+    const video = document.createElement('video');
+    video.className = 'train-window-mv';
+    video.hidden = true;
+    // 使用 auto 预加载，确保暂停状态下也能立刻解出本地 MV 首帧并触发 loadeddata
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    // 层级顺序：底层零回读 3D 海面 → 中层天空/烟花/前景电线杆与防波堤（海面区域透明）→ 顶层窗外 MV
+    windows.append(waterCanvas, canvas, video);
+
+    // 2. 正视车厢主体 + 车厢内掠过的路灯光影层 + 顶部单画布 7 根独立摆动吊环（替代 7 个全屏合成层，大幅降 GPU 负载）
+    const image = document.createElement('img');
+    image.src = 'assets/window-train-refined.png';
+    image.alt = '';
+    image.className = 'train-carriage';
+
+    const lightSweep = document.createElement('div');
+    lightSweep.className = 'train-light-sweep';
+    lightSweep.setAttribute('aria-hidden', 'true');
+
+    // 随窗外烟花爆裂同步泛起对应色温的车厢内部漫反射映光层
+    const ambientGlow = document.createElement('div');
+    ambientGlow.className = 'train-hanabi-glow';
+    ambientGlow.setAttribute('aria-hidden', 'true');
+
+    const gripsCanvas = document.createElement('canvas');
+    gripsCanvas.className = 'train-grips-canvas';
+    gripsCanvas.setAttribute('aria-hidden', 'true');
+
+    const lyric = document.createElement('div');
+    lyric.className = 'train-scene-lyric';
+    lyric.setAttribute('aria-live', 'off');
+
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'quiet train-scene-close';
+    dismiss.textContent = '返回播放页';
+    dismiss.onclick = () => {
+      opened = false;
+      close();
+    };
+
+    // 左下角窗边控制组：窗外状态切换 + 手动「停靠观景 / 恢复行驶」控制 +（存在多张停靠摄影图时）切换摄影图按钮
+    const controls = document.createElement('div');
+    controls.className = 'train-scene-controls';
+
+    const status = document.createElement('button');
+    status.type = 'button';
+    status.className = 'train-scene-status';
+    status.disabled = true;
+    status.textContent = '夜行电车 · 夏夜海面花火';
+
+    const stopToggle = document.createElement('button');
+    stopToggle.type = 'button';
+    stopToggle.className = 'train-scene-status train-stop-toggle';
+    stopToggle.textContent = '停靠观景';
+    stopToggle.title = '让电车缓缓刹停在海滨夜站，静静赏景（放入停靠摄影素材后将自动展示）';
+
+    const nextPhotoBtn = document.createElement('button');
+    nextPhotoBtn.type = 'button';
+    nextPhotoBtn.className = 'train-scene-status train-stop-next';
+    nextPhotoBtn.textContent = '切换摄影图';
+    nextPhotoBtn.hidden = true;
+
+    controls.append(status, stopToggle, nextPhotoBtn);
+
+    stage.append(windows, image, lightSweep, ambientGlow, gripsCanvas, lyric);
+    scene.append(stage, dismiss, controls);
+    host.append(scene);
+    button.setAttribute('aria-pressed', 'true');
+    button.textContent = '关闭窗边';
+
+    let mvReady = false;
+    let mvSource: 'local' | 'online' | null = null;
+    let mvLabelText = '';
+    let isMoving = !player.media.paused;
+    let manualStop = false;
+    let currentStopBlend = 0;
+
+    const updateStatus = () => {
+      const showingMv = mvReady && !preferScenery;
+      const hasPhotos = Boolean(stopPhotosCtrl?.hasPhotos());
+      const photoMeta = stopPhotosCtrl?.currentMeta();
+      const motionLabel = isMoving ? '行驶中' : manualStop ? '已停靠观景' : '停靠中';
+
+      if (!mvReady) {
+        status.disabled = true;
+        status.title = '';
+        video.hidden = true;
+        status.textContent =
+          !isMoving && hasPhotos && photoMeta
+            ? `已停靠 · ${photoMeta.title}`
+            : `夏夜海面花火 · ${motionLabel}（点击车窗放烟花）`;
+      } else {
+        status.disabled = false;
+        video.hidden = preferScenery;
+        const mvLabel = mvSource === 'local' ? '本地 MV' : '在线 MV';
+        status.title =
+          mvSource === 'local'
+            ? mvLabelText
+              ? `当前优先使用本地视频：${mvLabelText}`
+              : '当前优先使用本地 MV'
+            : '当前未命中本地 MV，已自动回退网易云在线 MV';
+        status.textContent = preferScenery ? `窗外：海面花火 · 点击切换${mvLabel}` : `窗外：${mvLabel} · 点击切换花火`;
+      }
+
+      // 互斥控制渲染资源：播 MV 时彻底暂停并隐藏烟花 Canvas，切回烟花时暂停隐藏的 MV 解码，杜绝双重渲染卡顿！
+      sceneryCtrl?.setSceneryPaused(showingMv);
+      stopPhotosCtrl?.setBlend(showingMv ? 0 : currentStopBlend);
+      video.dispatchEvent(new Event('window-mv-visibility'));
+
+      // 窗外为风景模式时开放「停靠观景 / 恢复行驶」控制，让听歌途中也能随时缓缓刹停赏景
+      stopToggle.hidden = showingMv;
+      stopToggle.textContent = manualStop ? '恢复行驶' : '停靠观景';
+      stopToggle.setAttribute('aria-pressed', String(manualStop));
+
+      // 若存在多张停靠摄影图且已停靠，显示轻巧切图按钮
+      nextPhotoBtn.hidden = showingMv || !hasPhotos || (photoMeta?.count ?? 0) <= 1 || currentStopBlend < 0.35;
+    };
+
+    status.onclick = () => {
+      if (!mvReady) return;
+      preferScenery = !preferScenery;
+      updateStatus();
+    };
+
+    stopToggle.onclick = () => {
+      manualStop = !manualStop;
+      sceneryCtrl?.setManualStop(manualStop);
+      updateStatus();
+    };
+
+    nextPhotoBtn.onclick = () => {
+      stopPhotosCtrl?.next();
+      updateStatus();
+    };
+
+    // 挂载停靠摄影图展示槽（位于画布上方、视频下方，自动裁切在三扇车窗内；目前尚无素材时保持透明零干扰）
+    stopPhotosCtrl = mountTrainStopPhotos(windows, scene, updateStatus);
+    windows.insertBefore(windows.lastElementChild!, video);
+
+    // 挂载《春泥棒》专属结尾彩蛋：歌曲尾声单朵樱花瓣飘落至车厢座椅月光处（其他歌曲零开销）
+    stopPetal = mountHarudorobouPetal(stage, () => player.media, item.name);
+
+    // 挂载低开销 60fps 预制花火 + 体积云 + 零回读 3D 海面 + 单画布吊环引擎
+    sceneryCtrl = mountTrainScenery(
+      canvas,
+      () => player.media,
+      { carriage: image, gripsCanvas, gripsSlices: GRIP_SLICES, waterCanvas, lightSweep, ambientGlow },
+      (moving, isManual) => {
+        isMoving = moving;
+        manualStop = isManual;
+        updateStatus();
+      },
+      analysis,
+      blend => {
+        currentStopBlend = blend;
+        stopPhotosCtrl?.setBlend(mvReady && !preferScenery ? 0 : blend);
+      },
+      () => Boolean(stopPhotosCtrl?.hasPhotos())
+    );
+
+    // 点击车窗夜空区域时手动放飞一朵烟花（不影响底部播放栏与右上角按钮）
+    stage.onclick = event => {
+      if (mvReady && !preferScenery) return;
+      const rect = stage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = (event.clientX - rect.left) / rect.width;
+      const ny = (event.clientY - rect.top) / rect.height;
+      // 仅响应三扇车窗视区附近的点击，避免误触座椅区
+      if (ny >= 0.18 && ny <= 0.60 && nx >= 0.06 && nx <= 0.94) {
+        sceneryCtrl?.launchAt(nx, Math.min(0.42, ny));
+      }
+    };
+
+    // 同步当前播放歌词，居中落于正视三扇车窗内；若播放页已取消/隐藏歌词，窗内歌词同步隐藏
+    let previous = '';
+    const syncLyrics = () => {
+      const viewport = host.querySelector<HTMLElement>('.reading-lyrics');
+      if (viewport?.hidden) {
+        if (previous !== '__hidden__') {
+          previous = '__hidden__';
+          lyric.replaceChildren();
+          lyric.hidden = true;
+        }
+        return;
+      }
+      lyric.hidden = false;
+      const active = host.querySelector<HTMLElement>('.lyric-group.active');
+      const lines = active
+        ? [...active.querySelectorAll('p')].map(p => ({
+            text: p.textContent ?? '',
+            cls: p.className,
+          }))
+        : [];
+      const key = (active?.dataset.time ?? '') + lines.map(l => `${l.cls}:${l.text}`).join('|');
+      if (key === previous) return;
+      previous = key;
+      lyric.replaceChildren(
+        ...lines.map((line, i) => {
+          const p = document.createElement('p');
+          p.textContent = line.text;
+          // 保留原文/翻译/罗马音类名，让设置页的字号与颜色 CSS 变量实时同步到窗边歌词
+          p.className = line.cls || (i ? 'lyric-translation' : 'lyric-original');
+          return p;
+        })
+      );
+      const n = Math.abs(Math.floor(Number(active?.dataset.time || 0) * 13));
+      lyric.style.setProperty('--lyric-x', `${21 + (n % 3) * 29}%`);
+      lyric.style.setProperty('--lyric-y', '40%');
+      lyric.classList.remove('arrive');
+      void lyric.offsetWidth;
+      lyric.classList.add('arrive');
+    };
+    observer = new MutationObserver(syncLyrics);
+    observer.observe(host, { subtree: true, attributes: true, childList: true, attributeFilter: ['class', 'hidden'] });
+    syncLyrics();
+
+    let candidates: WindowMvCandidate[] = [];
+    let candidateIdx = 0;
+    let triedLazyOnline = false;
+
+    const fallback = () => {
+      mvReady = false;
+      mvSource = null;
+      mvLabelText = '';
+      video.hidden = true;
+      stopVideo?.();
+      stopVideo = null;
+      updateStatus();
+    };
+
+    const tryNextCandidate = () => {
+      if (ticket !== generation) return;
+      const next = candidates[candidateIdx++];
+      if (!next) {
+        // 若本地 MV 解码失败且尚未尝试在线 MV 兜底，此时再懒加载在线 MV
+        if (!triedLazyOnline) {
+          triedLazyOnline = true;
+          void resolveOnlineWindowMv(item)
+            .then(onlineUrl => {
+              if (ticket !== generation) return;
+              if (onlineUrl && !candidates.some(c => c.url === onlineUrl)) {
+                candidates.push({ url: onlineUrl, source: 'online' });
+                tryNextCandidate();
+              } else {
+                fallback();
+              }
+            })
+            .catch(() => {
+              if (ticket === generation) fallback();
+            });
+          return;
+        }
+        fallback();
+        return;
+      }
+      stopVideo?.();
+      stopVideo = followWindowMv(video, player.media);
+      mvSource = next.source;
+      mvLabelText = next.label ?? '';
+      const onLoaded = () => {
+        video.removeEventListener('error', onError);
+        if (ticket !== generation) return;
+        // 避免无视频轨或编码不受支持的本地文件导致黑屏，发现 videoWidth === 0 时自动尝试下一候选
+        if (video.videoWidth === 0) {
+          tryNextCandidate();
+          return;
+        }
+        mvReady = true;
+        updateStatus();
+      };
+      const onError = () => {
+        video.removeEventListener('loadeddata', onLoaded);
+        if (ticket !== generation) return;
+        // 若当前本地 MV 无法解码，自动尝试后续候选（其他本地版本或在线兜底）
+        tryNextCandidate();
+      };
+      video.addEventListener('loadeddata', onLoaded, { once: true });
+      video.addEventListener('error', onError, { once: true });
+      video.src = next.url;
+      video.load();
+    };
+
+    let timeout: ReturnType<typeof setTimeout>;
+    void Promise.race([
+      resolveWindowMvCandidates(item, records()),
+      new Promise<WindowMvCandidate[]>(resolve => {
+        timeout = setTimeout(() => resolve([]), 12000);
+      }),
+    ])
+      .then(list => {
+        clearTimeout(timeout);
+        if (ticket !== generation) return;
+        candidates = list;
+        candidateIdx = 0;
+        if (!candidates.length) {
+          updateStatus();
+          return;
+        }
+        tryNextCandidate();
+      })
+      .catch(() => {
+        clearTimeout(timeout);
+        if (ticket === generation) fallback();
+      });
+  };
+
+  button.onclick = () => {
+    opened = !opened;
+    if (opened) show();
+    else close();
+  };
+  if (opened) show();
+
+  return () => {
+    close();
+    button.remove();
+  };
+}

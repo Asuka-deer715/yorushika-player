@@ -1,4 +1,4 @@
-import { importBiliCache } from './bili-cache';
+import { importBiliCache,findBiliCacheRoots } from './bili-cache';
 import { app } from 'electron';
 import { join } from 'node:path';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
@@ -36,12 +36,14 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string): v
       const choice=await dialog.showMessageBox({type:'question',title:'导入视频',message:'选择要导入的视频',detail:'普通视频可直接导入。B 站下载缓存中的音视频需要先合并，并保存为新文件。',buttons:['选择视频文件','选择 B 站缓存目录','取消'],defaultId:0,cancelId:2,noLink:true});
       if(choice.response===2)return {items:await service.list(),failures:[]};
       if(choice.response===1){
-        const source=await dialog.showOpenDialog({title:'选择 B 站下载目录',properties:['openDirectory']});
-        if(source.canceled)return {items:await service.list(),failures:[]};
+        const roots=await findBiliCacheRoots([join(app.getPath('appData'),'Bilibili','download'),join(app.getPath('downloads'),'bilibili'),join('G:\\','bilimovie'),join('G:\\','Bilibili','download')]);
+        let sourcePath='';
+        if(roots.length){const pick=await dialog.showMessageBox({type:'question',title:'找到可能的 B 站缓存目录',message:'请选择要导入的缓存目录',detail:roots.join('\n'),buttons:[...roots,'手动选择','取消'],cancelId:roots.length+1,noLink:true});if(pick.response===roots.length+1)return {items:await service.list(),failures:[]};if(pick.response<roots.length)sourcePath=roots[pick.response];}
+        if(!sourcePath){const source=await dialog.showOpenDialog({title:'选择 B 站下载目录',properties:['openDirectory']});if(source.canceled)return {items:await service.list(),failures:[]};sourcePath=source.filePaths[0];}
         const target=await dialog.showOpenDialog({title:'选择保存合并后视频的文件夹',properties:['openDirectory','createDirectory']});
         if(target.canceled)return {items:await service.list(),failures:[]};
         const binary=app.isPackaged?join(process.resourcesPath,'ffmpeg','ffmpeg.exe'):(process.env.YORUSHIKA_FFMPEG||'ffmpeg');
-        const result=await importBiliCache(source.filePaths[0],target.filePaths[0],binary);
+        const result=await importBiliCache(sourcePath,target.filePaths[0],binary);
         const imported=await service.importFiles(result.done,'mv');
         return {items:imported.items,cache:{found:result.found,converted:result.done.length-imported.failures.length},failures:[...result.failures,...imported.failures,...(!result.found?[{name:'B 站缓存',message:'未找到成对的音视频缓存'}]:[])]};
       }

@@ -24,5 +24,5 @@ const verifiedCollaborations:Release[]=[
  {id:'collab-n-unravel',name:'unravel (n-buna from ヨルシカ Remix Exhibition edit)',date:'2021-02-10',category:'collab-n',tracks:['unravel (n-buna from ヨルシカ Remix Exhibition edit)'],credit:'TK from 凛として時雨 · Remix',source:'https://yorushika.com/news/detail/11242'}
 ];
 releases.push(...verifiedCollaborations,...collaborationReleases);
-for(const [name,date,category] of singles)releases.push({id:`${category}-${name}`,name,date,category,tracks:[name],source:'https://yorushika.com/discography/'});
+for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),source:'https://yorushika.com/discography/'});}
 export function normalize(value:string){return value.normalize('NFKC').trim().toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');}

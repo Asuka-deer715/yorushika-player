@@ -1,3 +1,4 @@
+import {cachedGalleryBlob} from './gallery-image-blob.js';
 import {galleryStore} from './gallery-store.js';
 import {t} from '../localization/i18n.js';
 export function galleryFavorite(id:string,name:string,image:()=>Promise<Blob>,report:(message:string)=>void,already=false){
@@ -8,5 +9,5 @@ export function galleryFavorite(id:string,name:string,image:()=>Promise<Blob>,re
 }
 export function previewGalleryFavorite(src:string,name:string,id:string,report:(message:string)=>void,already=false,blob?:Blob){
  const dialog=document.createElement('dialog');dialog.className='gallery-preview gallery-favorite-preview';dialog.setAttribute('aria-label',name);const image=document.createElement('img');image.src=src;image.alt=name;
- const favorite=galleryFavorite(id,name,async()=>{if(blob)return blob;const response=await fetch(src);if(!response.ok)throw Error('image');return response.blob();},report,already);dialog.append(image,favorite);dialog.onclick=event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();};dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+ const favorite=galleryFavorite(id,name,async()=>{if(blob)return blob;if(src.startsWith('data:'))return cachedGalleryBlob(src);const response=await fetch(src);if(!response.ok)throw Error('image');return response.blob();},report,already);dialog.append(image,favorite);dialog.onclick=event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();};dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
 }

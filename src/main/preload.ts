@@ -59,5 +59,37 @@ contextBridge.exposeInMainWorld('homeGallery',{get:()=>ipcRenderer.invoke('home-
 
 contextBridge.exposeInMainWorld('storySources',{open:(url:string)=>ipcRenderer.invoke('story:source',url),details:()=>ipcRenderer.invoke('story:details')});
 import type {NeteaseApi} from '../shared/netease';
-const netease:NeteaseApi={songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),qr:()=>ipcRenderer.invoke('netease:qr'),poll:()=>ipcRenderer.invoke('netease:poll'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:()=>ipcRenderer.invoke('netease:playlists'),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
+const netease:NeteaseApi={songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),qr:()=>ipcRenderer.invoke('netease:qr'),poll:()=>ipcRenderer.invoke('netease:poll'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
 contextBridge.exposeInMainWorld('netease',netease);
+
+import type {PlatformAccountsApi} from '../shared/platform-accounts';
+const platformAccounts:PlatformAccountsApi={search:(p,query)=>ipcRenderer.invoke('platform:search',p,query),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:p=>ipcRenderer.invoke('platform:qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
+contextBridge.exposeInMainWorld('platformAccounts',platformAccounts);
+
+import type {ListenTogetherApi} from '../shared/listen-together';
+const listenTogether:ListenTogetherApi={
+ createRoom:options=>ipcRenderer.invoke('listen-together:create',options),
+ checkStatus:()=>ipcRenderer.invoke('listen-together:status'),
+ attachCurrentRoom:()=>ipcRenderer.invoke('listen-together:attach'),
+ reportCommand:command=>ipcRenderer.invoke('listen-together:command',command),
+ syncPlaylist:ids=>ipcRenderer.invoke('listen-together:playlist',ids),
+ joinRoom:(invite,name)=>ipcRenderer.invoke('listen-together:join',invite,name),
+ leaveRoom:()=>ipcRenderer.invoke('listen-together:leave'),getState:()=>ipcRenderer.invoke('listen-together:state'),
+ syncPlayback:state=>ipcRenderer.invoke('listen-together:sync',state),setReady:(revision,ready)=>ipcRenderer.invoke('listen-together:ready',revision,ready),
+ sendReaction:(kind,seed)=>ipcRenderer.invoke('listen-together:reaction',kind,seed),
+ getSyncAdvice:(position,ready)=>ipcRenderer.invoke('listen-together:advice',position,ready),
+ onRoomEvent:callback=>{const listener=(_event:unknown,value:Parameters<typeof callback>[0])=>callback(value);ipcRenderer.on('listen-together:event',listener);return()=>ipcRenderer.removeListener('listen-together:event',listener);}
+};
+contextBridge.exposeInMainWorld('listenTogether',listenTogether);
+
+import type { ProjectLinksApi, LyricCardAssetsApi } from '../shared/sharing';
+const projectLinks: ProjectLinksApi = {
+  list: () => ipcRenderer.invoke('project-links:list'),
+  open: key => ipcRenderer.invoke('project-links:open', key),
+};
+const lyricCardAssets: LyricCardAssetsApi = {
+  readCover: source => ipcRenderer.invoke('lyric-card:read-cover', source),
+  savePng: (bytes, name) => ipcRenderer.invoke('lyric-card:save-png', bytes, name),
+};
+contextBridge.exposeInMainWorld('projectLinks', projectLinks);
+contextBridge.exposeInMainWorld('lyricCardAssets', lyricCardAssets);

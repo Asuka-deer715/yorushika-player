@@ -1,4 +1,20 @@
 export const supplementalTranslations:Record<string,readonly [string,string]> = {
+  "挑一个顺眼的画面": ["好きな見た目を選ぶ", "Choose a look"],
+  "配色和歌词显示，之后也能随时改。": ["配色と歌詞表示は、あとから変更できます。", "You can change colors and lyrics later."],
+  "接入你的曲库": ["音楽を追加する", "Add your music"],
+  "登录音乐账号，或导入本地音乐；也可以先跳过。": ["音楽アカウントでログインするか、ローカル音楽を追加。スキップもできます。", "Sign in or import local music. You can skip this."],
+  "音乐平台": ["音楽サービス", "Music services"],
+  "网易云音乐": ["NetEase Cloud Music", "NetEase Cloud Music"],
+  "QQ 音乐": ["QQ Music", "QQ Music"],
+  "酷狗音乐": ["Kugou Music", "Kugou Music"],
+  "原文件留在原处。": ["元のファイルは移動しません。", "Your files stay where they are."],
+  "准备就绪": ["準備完了", "Ready"],
+  "开始听歌": ["音楽を聴く", "Start listening"],
+  "未选择文件夹。": ["フォルダーが選択されていません。", "No folder selected."],
+  "左上角头像可随时管理网易云音乐、QQ 音乐、酷狗音乐账号与音源优先级。": ["左上のアバターから、NetEase・QQ・Kugouのアカウントと音源の優先順位を管理できます。", "Use the top-left avatar to manage NetEase, QQ Music and Kugou accounts and source priority."],
+  "导入本地音乐": ["ローカル音楽を追加", "Import local music"],
+  "在“导入与整理”中选择文件或文件夹，原文件留在原处。": ["「インポートと整理」でファイルやフォルダーを選択。元のファイルは移動しません。", "Choose files or folders in Import & Organize. Your files stay in place."],
+  "点击底部封面打开播放页；歌词、配色可在设置中调整。": ["下部のカバーで再生画面を開きます。歌詞と配色は設定で変更できます。", "Click the cover below to open playback. Adjust lyrics and colors in Settings."],
   "乐队作品": [
     "バンド作品",
     "Band Discography"
@@ -703,14 +719,6 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
     "歌詞の取得元",
     "Lyrics Source"
   ],
-  "网易云音乐": [
-    "NetEase Cloud Music",
-    "NetEase Cloud Music"
-  ],
-  "QQ 音乐": [
-    "QQ Music",
-    "QQ Music"
-  ],
   "未知专辑": [
     "不明なアルバム",
     "Unknown Album"
@@ -1391,10 +1399,6 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
     "あなただけの音楽コレクション",
     "Your Personal Music Collection"
   ],
-  "导入本地音乐": [
-    "ローカル音楽をインポート",
-    "Import Local Music"
-  ],
   "播放进度": [
     "再生位置",
     "Playback Progress"
@@ -1402,5 +1406,13 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   "音量": [
     "音量",
     "Volume"
+  ],
+  "连接在线账号": [
+    "オンラインアカウントを連携",
+    "Connect Online Accounts"
+  ],
+  "导入本机收藏，或在我的主页连接在线音乐账号后，最近听过的歌曲会显示在这里。": [
+    "ローカルの楽曲を取り込むか、マイページで音楽アカウントを連携すると、最近聴いた曲がここに表示されます。",
+    "Import your local collection or connect an online music account on My Page to see recently played songs here."
   ]
 };

@@ -1,0 +1,11 @@
+{
+  "_note": "将停靠时展示的静景摄影图放入本目录（支持 jpg / png / webp），并在下方 stops 数组中按顺序登记即可自动生效，无需修改代码。",
+  "_example": [
+    {
+      "src": "kamakura-station-night.jpg",
+      "title": "镰仓海滨夜站",
+      "caption": "摄影 · 友人提供"
+    }
+  ],
+  "stops": []
+}
