@@ -18,10 +18,11 @@ export const releases:Release[]=[
 ];
 const singles:[string,string,Category][]=[['雲を抜け風下へ私だけ','2026-10-14','band'],['あぶく','2026-04-22','band'],['茜','2026-02-04','band'],['斜陽','2023-05-08','band'],['テレパス','2023-01-12','band'],['猫日','2026-07-17','suis'],['紙ひこうき','2025-02-27','suis'],['若者のすべて','2024-06-21','suis'],['星めぐる詩','2024-02-23','suis'],['Travelers','2023-03-23','suis'],['サンサーラ','2022-12-23','suis'],['少年時代 (あの夏のルカ ver.)','2021-06-02','suis'],['Silence feat. Sarah Furukawa','2019-05-10','nbuna'],['ポップス','2026-09-23','collab-n'],['Silence feat. Sarah Furukawa','2019-05-10','collab-n'],['風のアンセム','2026-04-14','collab-s'],['Synchrome','2025-04-16','collab-s'],['ソウルズ','2024-09-25','collab-s'],['vous','2024-05-15','collab-s'],['ナイトルーティーン','2023-06-14','collab-s'],['宇宙の季節','2022-12-07','collab-s']];
 const verifiedCollaborations:Release[]=[
- {id:'collab-n-hana-yuukei',name:'花に夕景',date:'2016-06-01',category:'collab-n',tracks:['花に夕景'],credit:'三月のパンタシア · 作词、作曲、编曲',source:'https://www.sonymusic.co.jp/artist/sangatsunophantasia/info/468161'},
- {id:'collab-n-seishun',name:'青春なんていらないわ',date:'2019-03-13',category:'collab-n',tracks:['青春なんていらないわ'],credit:'三月のパンタシア · 乐曲创作',source:'https://yorushika.com/news/detail/10360'},
- {id:'collab-n-eien',name:'永遠はきらい',date:'2019-07-10',category:'collab-n',tracks:['永遠はきらい'],credit:'上白石萌音 · 作曲、编曲',source:'https://yorushika.com/news/detail/10598'},
- {id:'collab-n-unravel',name:'unravel (n-buna from ヨルシカ Remix Exhibition edit)',date:'2021-02-10',category:'collab-n',tracks:['unravel (n-buna from ヨルシカ Remix Exhibition edit)'],credit:'TK from 凛として時雨 · Remix',source:'https://yorushika.com/news/detail/11242'}
+ {id:'collab-n-hana-yuukei',name:'花に夕景',date:'2016-06-01',category:'collab-n',artist:'三月のパンタシア',tracks:['花に夕景'],credit:'三月のパンタシア · 作词、作曲、编曲',source:'https://www.sonymusic.co.jp/artist/sangatsunophantasia/info/468161'},
+ {id:'collab-n-seishun',name:'青春なんていらないわ',date:'2019-03-13',category:'collab-n',artist:'三月のパンタシア',tracks:['青春なんていらないわ'],credit:'三月のパンタシア · 乐曲创作',source:'https://yorushika.com/news/detail/10360'},
+ {id:'collab-n-eien',name:'永遠はきらい',date:'2019-07-10',category:'collab-n',artist:'上白石萌音',tracks:['永遠はきらい'],credit:'上白石萌音 · 作曲、编曲',source:'https://yorushika.com/news/detail/10598'},
+ // 演唱者与 Remix 制作者分开：在线匹配必须使用 TK 的艺人身份。
+ {id:'collab-n-unravel',name:'unravel (n-buna from ヨルシカ Remix Exhibition edit)',date:'2021-02-10',category:'collab-n',artist:'TK from 凛として時雨',tracks:['unravel (n-buna from ヨルシカ Remix Exhibition edit)'],credit:'TK from 凛として時雨 · n-buna Remix',source:'https://yorushika.com/news/detail/11242'}
 ];
 releases.push(...verifiedCollaborations,...collaborationReleases);
 for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),source:'https://yorushika.com/discography/'});}

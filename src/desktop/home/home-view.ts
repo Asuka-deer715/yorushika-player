@@ -16,6 +16,7 @@ import { releaseCover } from '../catalog/catalog-artwork.js';
 import { bookmarks, type Bookmark } from '../lyrics/bookmarks.js';
 import { greetingAt, mountHomeGreeting } from './home-greeting.js';
 import { mountHomeGallery } from './home-gallery.js';
+import { likedSourceLabel } from '../playlists/liked-tracks.js';
 import { t } from '../localization/i18n.js';
 
 export interface HomeViewDeps {
@@ -29,7 +30,11 @@ export interface HomeViewDeps {
   onPlayBookmark: (item: Bookmark) => void;
   onOpenRoute: (route: string, audioSource?: boolean) => void;
   onOpenRelease: (releaseId: string) => void;
+  onNotify?: (message: string) => void;
 }
+
+/** 记住首页左下角「拾音手記 / 我喜欢」当前选中的标签，避免重绘时跳回 */
+let homeLowerTab: 'recent' | 'liked' = 'recent';
 
 /** 首页「作品目録」陈列的六部夜鹿核心本篇企划及其专属企划微色点。 */
 const FEATURED_RELEASES: ReadonlyArray<{ id: string; roman: string; dot: string }> = [
@@ -132,15 +137,14 @@ function inkBlotSvg(cls: string): string {
       <circle class="ink-drop d4 burn-pinhole" cx="24" cy="23" r="1.5" fill="#ff9444"/>
     </svg>`;
   }
-  return `<svg class="${cls}" viewBox="0 0 120 120" aria-hidden="true">
-    <g filter="url(#home-ink-bleed)">
-      <path class="ink-halo" d="M61 14 C82 12, 100 26, 104 47 C108 68, 97 92, 75 101 C54 108, 28 101, 18 81 C8 60, 15 31, 35 20 C44 15, 52 15, 61 14 Z" fill="currentColor"/>
-      <path class="ink-core" d="M62 24 C78 23, 92 35, 94 52 C96 69, 86 86, 68 92 C51 97, 32 88, 26 72 C20 55, 28 34, 44 26 C50 24, 56 24, 62 24 Z" fill="currentColor"/>
+  return `<svg class="${cls} is-xuan-wash" viewBox="0 0 120 120" aria-hidden="true">
+    <g filter="url(#home-xuan-wash)">
+      <path class="ink-halo" d="M62 12 C83 11, 102 26, 105 49 C110 62, 106 82, 92 94 C78 106, 56 110, 39 101 C23 93, 15 74, 19 54 C21 31, 41 13, 62 12 Z" fill="url(#home-xuan-outer)" stroke="var(--accent)" stroke-opacity="0.22" stroke-width="1.1"/>
+      <path class="ink-core" d="M56 14 C75 13, 93 27, 97 48 C100 68, 89 89, 70 97 C51 104, 28 96, 20 77 C12 58, 19 34, 36 22 C43 17, 49 14, 56 14 Z" fill="url(#home-xuan-inner)" stroke="var(--accent)" stroke-opacity="0.18" stroke-width="1"/>
     </g>
-    <circle class="ink-drop d1" cx="101" cy="25" r="3.4" fill="currentColor"/>
-    <circle class="ink-drop d2" cx="18" cy="91" r="2.5" fill="currentColor"/>
-    <circle class="ink-drop d3" cx="92" cy="100" r="2.1" fill="currentColor"/>
-    <circle class="ink-drop d4" cx="24" cy="24" r="1.7" fill="currentColor"/>
+    <circle class="ink-drop d1" cx="25" cy="22" r="1.4" fill="var(--accent)" opacity="0.5"/>
+    <circle class="ink-drop d2" cx="101" cy="36" r="1.1" fill="var(--accent)" opacity="0.44"/>
+    <circle class="ink-drop d3" cx="18" cy="82" r="1.2" fill="var(--accent)" opacity="0.38"/>
   </svg>`;
 }
 
@@ -289,38 +293,33 @@ export function playHomeInkAnimation(scope: ParentNode = document): void {
 
     const core = cores[0] ?? null;
 
-    // 1. 墨滴自上方点落触纸（带清晰坠落位移与触纸弹性）
+    // 1. 主水彩云团清透晕开
     core?.animate([
-      { opacity: 0, transform: 'translateY(-28px) scale(0.14)' },
-      { opacity: 0.78, transform: 'translateY(2px) scale(0.56)', offset: 0.32 },
-      { opacity: 0.68, transform: 'translateY(0) scale(1.12)', offset: 0.66 },
-      { opacity: 0.58, transform: 'translateY(0) scale(1)' },
-    ], { duration: 920, delay, easing: 'cubic-bezier(0.16, 0.92, 0.26, 1)', fill: 'both' });
+      { opacity: 0, transform: 'scale(0.56)' },
+      { opacity: 0.92, transform: 'scale(1.03)', offset: 0.65 },
+      { opacity: 0.88, transform: 'scale(1)' },
+    ], { duration: 1080, delay, easing: 'cubic-bezier(0.16, 0.92, 0.26, 1)', fill: 'both' });
 
-    // 2. 外层水彩墨晕顺纸面纤维缓慢向外侵染
+    // 2. 右下错位叠色水彩层随后浮现，形成透明水彩叠加层次
     halo?.animate([
-      { opacity: 0, transform: 'scale(0.12)' },
-      { opacity: 0.26, transform: 'scale(0.76)', offset: 0.42 },
-      { opacity: 0.4, transform: 'scale(1.1)', offset: 0.78 },
-      { opacity: 0.36, transform: 'scale(1.04)' },
-    ], { duration: 1650, delay: delay + 140, easing: 'cubic-bezier(0.14, 0.96, 0.24, 1)', fill: 'both' });
+      { opacity: 0, transform: 'scale(0.52)' },
+      { opacity: 0.82, transform: 'scale(1.04)', offset: 0.72 },
+      { opacity: 0.78, transform: 'scale(1.01)' },
+    ], { duration: 1450, delay: delay + 140, easing: 'cubic-bezier(0.14, 0.96, 0.24, 1)', fill: 'both' });
 
-    // 3. 四枚微墨点在触纸瞬间向外溅落
-    const vectors = ['translate(-14px, 12px)', 'translate(14px, -12px)', 'translate(-10px, -12px)', 'translate(12px, 10px)'];
+    // 3. 边缘极细微水花微尘轻落
     drops.forEach((drop, idx) => {
       drop.animate([
-        { opacity: 0, transform: `${vectors[idx % vectors.length]} scale(0)` },
-        { opacity: 0.88, transform: 'translate(0, 0) scale(1.3)', offset: 0.65 },
-        { opacity: 0.6, transform: 'translate(0, 0) scale(1)' },
-      ], { duration: 640, delay: delay + 160 + idx * 45, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' });
+        { opacity: 0, transform: 'scale(0.3)' },
+        { opacity: 0.52, transform: 'scale(1)' },
+      ], { duration: 540, delay: delay + 220 + idx * 60, easing: 'ease-out', fill: 'both' });
     });
 
-    // 4. 字迹随墨水浸透自然反相
+    // 4. 文字保持清晰墨色，浮于透明水彩之上
     glyph?.animate([
       { color: 'var(--text)' },
-      { color: 'var(--text)', offset: 0.28 },
-      { color: 'var(--bg)' },
-    ], { duration: 900, delay: delay + 120, easing: 'ease-out', fill: 'both' });
+      { color: 'var(--text)' },
+    ], { duration: 700, delay: delay + 100, easing: 'ease-out', fill: 'both' });
   };
 
   // ① 左栏「故」字落墨（140ms）
@@ -388,6 +387,26 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
         <feTurbulence type="fractalNoise" baseFrequency="0.065" numOctaves="3" seed="7" result="noise"/>
         <feDisplacementMap in="SourceGraphic" in2="noise" scale="7" xChannelSelector="R" yChannelSelector="G"/>
       </filter>
+      <filter id="home-xuan-wash" x="-24%" y="-24%" width="148%" height="148%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.058" numOctaves="4" seed="11" result="noise"/>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="6.5" xChannelSelector="R" yChannelSelector="G" result="torn"/>
+        <feGaussianBlur in="torn" stdDeviation="0.55"/>
+      </filter>
+      <linearGradient id="home-xuan-outer" x1="20%" y1="0%" x2="80%" y2="100%">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.5"/>
+        <stop offset="55%" stop-color="var(--accent)" stop-opacity="0.36"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.46"/>
+      </linearGradient>
+      <linearGradient id="home-xuan-inner" x1="35%" y1="0%" x2="55%" y2="100%">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.72"/>
+        <stop offset="52%" stop-color="var(--accent)" stop-opacity="0.48"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.2"/>
+      </linearGradient>
+      <linearGradient id="home-xuan-tail" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.62"/>
+        <stop offset="58%" stop-color="var(--accent)" stop-opacity="0.42"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.08"/>
+      </linearGradient>
       <radialGradient id="home-451-scorch-halo" cx="50%" cy="50%" r="52%">
         <stop offset="48%" stop-color="#a82c16" stop-opacity="0.88"/>
         <stop offset="76%" stop-color="#6b1a10" stop-opacity="0.56"/>
@@ -492,14 +511,12 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
     </g>
     <circle class="drip-dot burn-pinhole" cx="35" cy="40" r="1.9" fill="#ff9e4a"/>
   </svg>`
-    : `<svg viewBox="0 0 48 92" fill="currentColor">
-    <g filter="url(#home-ink-bleed)">
-      <path class="drip-halo" d="M24 4 C35 4, 41 11, 40 20 C39 28, 32 33, 24 33 C15 33, 9 27, 9 18 C9 10, 15 4, 24 4 Z"/>
-      <path class="drip-pool" d="M24 8 C32 8, 36 13, 35 20 C34 26, 29 29, 23 29 C17 29, 13 24, 13 18 C13 12, 17 8, 24 8 Z"/>
+    : `<svg viewBox="0 0 48 92">
+    <g filter="url(#home-xuan-wash)">
+      <path class="drip-halo" d="M25 6 C34 6, 40 13, 39 22 C41 27, 38 34, 33 35 C31 38, 31 48, 30 74 C30 79, 28 79, 28 74 C28 50, 28 39, 26 36 C24 36, 24 46, 24 84 C24 89, 21 89, 21 84 C21 48, 21 38, 18 35 C13 33, 12 24, 15 17 C17 10, 20 6, 25 6 Z" fill="url(#home-xuan-tail)" stroke="var(--accent)" stroke-opacity="0.24" stroke-width="0.9"/>
+      <path class="drip-pool" d="M23 5 C31 5, 37 11, 36 20 C35 28, 29 33, 22 33 C15 33, 11 27, 12 19 C13 11, 17 5, 23 5 Z" fill="url(#home-xuan-inner)"/>
     </g>
-    <path class="drip-stream drip-long" d="M18 22 L18 85" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
-    <path class="drip-stream drip-short" d="M26 24 L26 62" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-    <circle class="drip-dot" cx="36" cy="39" r="2.2"/>
+    <circle class="drip-dot" cx="38" cy="14" r="1.1" fill="var(--accent)" opacity="0.44"/>
   </svg>`;
   colLeft.append(drip);
 
@@ -788,28 +805,137 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
   const lower = document.createElement('section');
   lower.className = 'home-lower';
 
-  // 4A. 左下：拾音手記
+  // 4A. 左下：拾音手記 × 我喜欢（支持实时响应底栏点红心）
   const recentSec = document.createElement('div');
   recentSec.className = 'home-recent-section';
 
   const recentHead = document.createElement('div');
   recentHead.className = 'home-lower-head';
-  const recentTitle = document.createElement('h2');
-  recentTitle.textContent = t('拾音手記');
+  const lowerTabs = document.createElement('div');
+  lowerTabs.className = 'home-lower-tabs';
+  lowerTabs.setAttribute('role', 'tablist');
+  lowerTabs.setAttribute('aria-label', t('首页曲目栏'));
+
+  const recentTabBtn = document.createElement('button');
+  recentTabBtn.type = 'button';
+  recentTabBtn.className = 'home-lower-tab';
+  recentTabBtn.setAttribute('role', 'tab');
+  recentTabBtn.textContent = t('拾音手記');
+
+  const likedTabBtn = document.createElement('button');
+  likedTabBtn.type = 'button';
+  likedTabBtn.className = 'home-lower-tab';
+  likedTabBtn.setAttribute('role', 'tab');
+  likedTabBtn.textContent = `♥ ${t('我喜欢')}`;
+
+  lowerTabs.append(recentTabBtn, likedTabBtn);
   const recentSub = document.createElement('small');
   recentSub.textContent = t('播放记录保存在本机');
-  recentHead.append(recentTitle, recentSub);
+  recentHead.append(lowerTabs, recentSub);
   recentSec.append(recentHead);
 
-  if (deps.recent.length > 0) {
+  const recentBody = document.createElement('div');
+  recentBody.className = 'home-lower-body';
+  recentSec.append(recentBody);
+
+  const renderRecentList = () => {
+    recentBody.replaceChildren();
+    if (deps.recent.length > 0) {
+      const listEl = document.createElement('div');
+      listEl.className = 'home-anthology-list';
+      const shown = deps.recent.slice(0, 6);
+      shown.forEach((item, idx) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'home-anthology-row';
+        row.disabled = false; // 缺失文件交给统一播放恢复入口。
+        const display = item.kind === 'audio' ? deps.displayName(item.name) : item.name;
+        row.setAttribute('aria-label', `${t('播放')} ${display}`);
+
+        const num = document.createElement('span');
+        num.className = 'home-row-no';
+        num.textContent = String(idx + 1).padStart(2, '0');
+
+        const title = document.createElement('span');
+        title.className = 'home-row-title';
+        title.textContent = display;
+
+        const spacer = document.createElement('span');
+        spacer.className = 'home-row-spacer';
+
+        row.append(num, title, spacer);
+        if (item.missing) {
+          const missing = document.createElement('small');
+          missing.className = 'home-row-missing';
+          missing.textContent = t('文件不可用');
+          row.append(missing);
+        } else {
+          row.append(createWaveMeter(deps.playCount(item.id)));
+        }
+
+        row.onclick = () => deps.onPlayTrack(item, shown.filter(entry => !entry.missing));
+        listEl.append(row);
+      });
+      recentBody.append(listEl);
+    } else {
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'home-empty';
+      const emptyLead = document.createElement('p');
+      emptyLead.className = 'home-empty-lead';
+      emptyLead.textContent = t('纸页尚白，还没有留下听歌的刻痕。');
+      const emptyDesc = document.createElement('p');
+      emptyDesc.className = 'home-empty-desc';
+      emptyDesc.textContent = t('导入本机收藏，或在我的主页连接在线音乐账号后，最近听过的歌曲会显示在这里。');
+
+      const actions = document.createElement('div');
+      actions.className = 'home-empty-actions';
+      const importBtn = document.createElement('button');
+      importBtn.type = 'button';
+      importBtn.className = 'home-outline-btn';
+      importBtn.textContent = t('导入本地音乐');
+      importBtn.onclick = () => deps.onOpenRoute('imports', true);
+
+      const onlineBtn = document.createElement('button');
+      onlineBtn.type = 'button';
+      onlineBtn.className = 'home-text-link';
+      onlineBtn.textContent = `${t('连接在线账号')} →`;
+      onlineBtn.onclick = () => deps.onOpenRoute('profile');
+
+      actions.append(importBtn, onlineBtn);
+      emptyBox.append(emptyLead, emptyDesc, actions);
+      recentBody.append(emptyBox);
+    }
+  };
+
+  let likedRows: MediaRecord[] = [];
+  let likedTicket = 0;
+
+  const renderLikedList = () => {
+    recentBody.replaceChildren();
+    if (!likedRows.length) {
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'home-empty';
+      const emptyLead = document.createElement('p');
+      emptyLead.className = 'home-empty-lead';
+      emptyLead.textContent = t('还没有点亮喜欢的歌曲。');
+      const emptyDesc = document.createElement('p');
+      emptyDesc.className = 'home-empty-desc';
+      emptyDesc.textContent = t('播放任意曲目时，点击底部播放栏歌名旁的爱心即可收进这里。');
+      emptyBox.append(emptyLead, emptyDesc);
+      recentBody.append(emptyBox);
+      return;
+    }
+
     const listEl = document.createElement('div');
-    listEl.className = 'home-anthology-list';
-    const shown = deps.recent.slice(0, 6);
-    shown.forEach((item, idx) => {
+    listEl.className = 'home-anthology-list home-liked-list';
+    const queue = likedRows.map(item => deps.records.find(r => r.id === item.id) ?? item);
+    queue.forEach((item, idx) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'home-liked-row';
+
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'home-anthology-row';
-      row.disabled = false; // 缺失文件交给统一播放恢复入口。
       const display = item.kind === 'audio' ? deps.displayName(item.name) : item.name;
       row.setAttribute('aria-label', `${t('播放')} ${display}`);
 
@@ -824,48 +950,79 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
       const spacer = document.createElement('span');
       spacer.className = 'home-row-spacer';
 
-      row.append(num, title, spacer);
-      if (item.missing) {
-        const missing = document.createElement('small');
-        missing.className = 'home-row-missing';
-        missing.textContent = t('文件不可用');
-        row.append(missing);
-      } else {
-        row.append(createWaveMeter(deps.playCount(item.id)));
-      }
+      const src = document.createElement('small');
+      src.className = 'home-liked-source';
+      src.textContent = likedSourceLabel(item.id);
 
-      row.onclick = () => deps.onPlayTrack(item, shown.filter(entry => !entry.missing));
-      listEl.append(row);
+      row.append(num, title, spacer, src);
+      row.onclick = () => deps.onPlayTrack(item, queue);
+
+      const unlike = document.createElement('button');
+      unlike.type = 'button';
+      unlike.className = 'home-liked-heart';
+      unlike.textContent = '♥';
+      unlike.title = t('取消喜欢');
+      unlike.setAttribute('aria-label', `${t('取消喜欢')} ${display}`);
+      unlike.onclick = async () => {
+        if (!deps.collection.setLikedTrack) return;
+        unlike.disabled = true;
+        try {
+          await deps.collection.setLikedTrack(item, false);
+          window.dispatchEvent(new Event('liked-tracks-changed'));
+        } catch (error) {
+          unlike.disabled = false;
+          deps.onNotify?.((error as Error).message);
+        }
+      };
+
+      wrap.append(row, unlike);
+      listEl.append(wrap);
     });
-    recentSec.append(listEl);
-  } else {
-    const emptyBox = document.createElement('div');
-    emptyBox.className = 'home-empty';
-    const emptyLead = document.createElement('p');
-    emptyLead.className = 'home-empty-lead';
-    emptyLead.textContent = t('纸页尚白，还没有留下听歌的刻痕。');
-    const emptyDesc = document.createElement('p');
-    emptyDesc.className = 'home-empty-desc';
-    emptyDesc.textContent = t('导入本机收藏，或在我的主页连接在线音乐账号后，最近听过的歌曲会显示在这里。');
+    recentBody.append(listEl);
+  };
 
-    const actions = document.createElement('div');
-    actions.className = 'home-empty-actions';
-    const importBtn = document.createElement('button');
-    importBtn.type = 'button';
-    importBtn.className = 'home-outline-btn';
-    importBtn.textContent = t('导入本地音乐');
-    importBtn.onclick = () => deps.onOpenRoute('imports', true);
+  const syncLowerTab = () => {
+    recentTabBtn.setAttribute('aria-selected', String(homeLowerTab === 'recent'));
+    likedTabBtn.setAttribute('aria-selected', String(homeLowerTab === 'liked'));
+    likedTabBtn.textContent = likedRows.length ? `♥ ${t('我喜欢')} (${likedRows.length})` : `♥ ${t('我喜欢')}`;
+    recentSub.textContent = homeLowerTab === 'liked' ? t('已点亮红心的曲目') : t('播放记录保存在本机');
+    if (homeLowerTab === 'liked') renderLikedList();
+    else renderRecentList();
+  };
 
-    const onlineBtn = document.createElement('button');
-    onlineBtn.type = 'button';
-    onlineBtn.className = 'home-text-link';
-    onlineBtn.textContent = `${t('连接在线账号')} →`;
-    onlineBtn.onclick = () => deps.onOpenRoute('profile');
+  const refreshLiked = async () => {
+    if (!deps.collection.likedTracks) return;
+    const ticket = ++likedTicket;
+    try {
+      const saved = await deps.collection.likedTracks();
+      if (!root.isConnected || ticket !== likedTicket) return;
+      likedRows = saved;
+      syncLowerTab();
+    } catch {
+      /* 读取失败静默保持现状 */
+    }
+  };
 
-    actions.append(importBtn, onlineBtn);
-    emptyBox.append(emptyLead, emptyDesc, actions);
-    recentSec.append(emptyBox);
-  }
+  recentTabBtn.onclick = () => {
+    homeLowerTab = 'recent';
+    syncLowerTab();
+  };
+  likedTabBtn.onclick = () => {
+    homeLowerTab = 'liked';
+    syncLowerTab();
+  };
+
+  const onLikedChanged = () => {
+    if (!root.isConnected) {
+      window.removeEventListener('liked-tracks-changed', onLikedChanged);
+      return;
+    }
+    void refreshLiked();
+  };
+  window.addEventListener('liked-tracks-changed', onLikedChanged);
+
+  syncLowerTab();
+  void refreshLiked();
 
   // 4B. 右下：作品目録（企划微色点 + 实时「← 正在听」标记 + 悬停联动中间取景相片）
   const indexSec = document.createElement('div');

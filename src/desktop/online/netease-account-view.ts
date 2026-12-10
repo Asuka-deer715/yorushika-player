@@ -8,4 +8,5 @@ export function mountNeteaseAccount(host:HTMLElement,onChange?:()=>void,deferred
  const addWebLogin=()=>{const b=button('官网登录');b.onclick=()=>{b.disabled=true;status.textContent='请在打开的网易云官网窗口中登录。';void window.netease.loginWeb().then(account=>{if(account?.loggedIn)void refresh(true);else if(host.isConnected)status.textContent='官网登录已关闭，尚未完成登录。';}).catch(()=>{if(host.isConnected)status.textContent='官网登录暂时不可用，请稍后重试。';}).finally(()=>{b.disabled=false;});};actions.append(b);};
  const addPhoneLogin=()=>{const b=button('手机号登录');b.onclick=()=>{generation++;showNeteasePhoneLogin(actions,content,status,()=>void refresh(true),()=>void refresh());};actions.append(b);};
  if(deferred){const manage=button('管理账号');manage.onclick=()=>void refresh();actions.append(manage);}else void refresh();
+ return ()=>refresh(false);
 }
