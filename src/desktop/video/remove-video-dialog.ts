@@ -10,5 +10,5 @@ export function removeVideoDialog(name:string,remove:()=>Promise<void>){
  const confirm=document.createElement('button');confirm.className='primary';confirm.textContent=t('移除');
  const cancel=document.createElement('button');cancel.className='quiet';cancel.textContent=t('取消');cancel.onclick=()=>dialog.close();
  confirm.onclick=()=>{confirm.disabled=true;void remove().then(()=>dialog.close()).catch(e=>{error.textContent=(e as Error).message;confirm.disabled=false;});};
- actions.append(confirm,cancel);dialog.append(heading,title,description,error,actions);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ actions.append(cancel,confirm);dialog.append(heading,title,description,error,actions);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
 }

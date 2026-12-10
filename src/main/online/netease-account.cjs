@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ipcMain, safeStorage, net } = require('electron');
+const mediaFetch=process.versions?.electron?require('./media-fetch.cjs').createMediaFetch((url,opts)=>net.fetch(url,opts)):(url,opts)=>net.fetch(url,opts);
 
 /** 仅对响应头等待施加超时，建连返回后立即清除定时器，防止慢网长音频/MV 在第 15 秒中断。 */
 async function fetchWithHeaderTimeout(url, options, ms = 15000) {
@@ -11,7 +12,7 @@ async function fetchWithHeaderTimeout(url, options, ms = 15000) {
     ? AbortSignal.any([options.signal, headerController.signal])
     : headerController.signal;
   try {
-    return await net.fetch(url, { ...options, signal });
+    return await mediaFetch(url, { ...options, signal });
   } finally {
     clearTimeout(timer);
   }
@@ -72,6 +73,7 @@ function createNetease(root, entryUrl) {
   const api = new Proxy({}, { get: (_target, name) => async params => invokeNetease(String(name), params) });
   const sessionFile = path.join(root, 'netease-session.enc');
   let cookie = '';
+  let sessionUnreadable=false;
   let qrKey = '';
   let uid = '';
   let accountGeneration = 0;
@@ -82,6 +84,7 @@ function createNetease(root, entryUrl) {
     }
   } catch {
     cookie = '';
+    sessionUnreadable=true;
   }
 
   const { InFlightRequests } = require('./inflight-requests.cjs');
@@ -105,6 +108,8 @@ function createNetease(root, entryUrl) {
   const auth = e => {
     if (e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== entryUrl) throw Error('不允许的调用来源');
   };
+  // 不暴露Cookie；有会话只表示可以尝试，正式流接口仍负责登录/权限校验。
+  ipcMain.handle('netease:has-session',e=>{auth(e);if(!cookie&&sessionUnreadable)throw Error('网易云本机登录凭证无法读取，请重新登录');return Boolean(cookie);});
   const call = async (fn, params) => {
     try {
       return await fn(params);
@@ -227,6 +232,7 @@ function createNetease(root, entryUrl) {
     auth(e);
     clearAccountCache();
     cookie = '';
+    sessionUnreadable=false;
     uid = '';
     qrKey = '';
     try {

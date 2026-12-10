@@ -1,19 +1,271 @@
-*{box-sizing:border-box}body{margin:0;color:#f3f1ef;font-family:"Microsoft YaHei",sans-serif;background:transparent}button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent;color:inherit;font:inherit}.mini,.desktop-lyrics{-webkit-app-region:drag;position:relative;height:100vh}.mini{display:flex;align-items:center;gap:16px;padding:22px 28px;background:#1e2428f2;border:1px solid #ffffff35;border-radius:18px;box-shadow:0 8px 22px #0006}.art{width:70px;height:70px;flex:none;border:2px solid #ffffff65;border-radius:50%;overflow:hidden;background:#608c91}.art img{width:100%;height:100%;object-fit:cover}.info{min-width:0;flex:1}.info strong,.info small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.info small{margin-top:6px;color:#b4bfc3}.controls{display:flex;align-items:center;gap:10px}.controls button{width:36px;height:36px;font-size:15px}.controls .play{border-radius:50%;background:#dfab83;color:#1c2529}.close{position:absolute;right:9px;top:6px;font-size:23px}.desktop-lyrics{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;text-shadow:0 2px 5px #000,0 0 12px #000;background:#0003;border-radius:14px;padding:8px 28px}.desktop-lyrics p{margin:1px;font-size:24px;font-weight:700;line-height:1.4}.desktop-lyrics .translation{font-size:17px;color:#e2e9e8}
+/* 精简播放器与桌面歌词辅助窗口样式：文艺轻盈排印，自适应主题与自定义背景 */
+*{box-sizing:border-box}
+body{margin:0;color:var(--text,#eef1ef);font-family:"GenWan","Yu Mincho","Songti SC","Microsoft YaHei",serif;background:transparent;user-select:none}
+button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent;color:inherit;font:inherit}
+.mini,.desktop-lyrics{-webkit-app-region:drag;position:relative;height:100vh}
 
-.desktop-lyrics{background:#10181ab8;border:1px solid #ffffff25;padding:32px 24px 8px}.desktop-lyrics .original{color:#f4d66c;font-size:var(--desktop-lyric-size,28px);-webkit-text-stroke:.45px #15232b}.desktop-lyrics .translation{color:#80c6ed;font-size:calc(var(--desktop-lyric-size,28px) * .72);-webkit-text-stroke:.35px #15232b}.desktop-lyrics .translation[hidden]{display:none}.lyric-toolbar{-webkit-app-region:no-drag;position:absolute;top:4px;left:0;right:0;display:flex;align-items:center;justify-content:center;gap:3px;opacity:0;transition:opacity .15s}.desktop-lyrics:hover .lyric-toolbar,.desktop-lyrics:focus-within .lyric-toolbar{opacity:1}.lyric-toolbar button{min-width:28px;height:27px;padding:2px 4px;color:#e8ecec;font-size:14px;border-radius:5px}.lyric-toolbar button:hover,.lyric-appearance button:hover{background:#ffffff24}.lyric-toolbar i{height:18px;border-left:1px solid #ffffff50;margin:0 3px}.lyric-appearance{-webkit-app-region:no-drag;position:absolute;z-index:2;right:34px;top:32px;display:flex;gap:4px;background:#202d33ed;border:1px solid #ffffff45;padding:5px;border-radius:8px}.lyric-appearance[hidden]{display:none}.lyric-appearance button{padding:4px 8px;border-radius:5px}.lyric-appearance [aria-pressed=true]{color:#f4d66c}@media(prefers-reduced-motion:reduce){.lyric-toolbar{transition:none}}
+/* ========== 精简播放器（Mini Player） ========== */
+.mini{
+  isolation:isolate;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  gap:15px;
+  padding:18px 22px;
+  background:color-mix(in srgb,var(--surface,#222b30) 94%,var(--bg,#182026));
+  border:1px solid color-mix(in srgb,var(--line,#3f535d) 85%,transparent);
+  border-radius:14px;
+  color:var(--text,#eef1ef);
+  box-shadow:0 12px 28px rgba(0,0,0,.32);
+}
+.mini-background-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;pointer-events:none}
+.mini.has-custom-bg{
+  background:transparent;
+  border-color:rgba(255,255,255,.22);
+  color:#f4f2ee;
+}
+.mini.has-custom-bg::before{
+  content:'';
+  position:absolute;
+  inset:0;
+  background:linear-gradient(96deg,rgba(12,18,22,.72) 0%,rgba(12,18,22,.48) 55%,rgba(12,18,22,.64) 100%);
+  z-index:-1;
+  pointer-events:none;
+}
+.mini .art{
+  width:66px;
+  height:66px;
+  flex:none;
+  border-radius:8px;
+  overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--line,#ffffff45) 80%,transparent);
+  background:color-mix(in srgb,var(--bg,#182026) 70%,transparent);
+  box-shadow:0 6px 16px rgba(0,0,0,.22);
+}
+.mini.has-custom-bg .art{border-color:rgba(255,255,255,.28)}
+.mini .art img{display:block;width:100%;height:100%;object-fit:cover}
 
-.desktop-lyrics{background:color-mix(in srgb,var(--surface,#233540) 88%,transparent);border-color:var(--line,#405760);color:var(--text,#e5eceb);text-shadow:none}.desktop-lyrics .original{color:var(--accent,#97c8cf);-webkit-text-stroke:0}.desktop-lyrics .translation{color:var(--text,#e5eceb);-webkit-text-stroke:0}.lyric-toolbar button{color:var(--text,#e5eceb);display:grid;place-items:center}.lyric-toolbar svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.lyric-toolbar i{border-color:var(--line,#405760)}.lyric-appearance{background:var(--surface,#233540);border-color:var(--line,#405760);color:var(--text,#e5eceb)}.lyric-appearance [aria-pressed=true]{color:var(--accent,#97c8cf)}
-.desktop-lyrics{background:transparent;border:0;text-shadow:0 1px 3px #000,0 0 7px #000;overflow:hidden}.desktop-lyrics .original,.desktop-lyrics .translation{-webkit-text-stroke:.35px #263238}.desktop-lyrics.vertical{flex-direction:row;gap:12px;padding:38px 20px 12px;align-items:flex-start}.desktop-lyrics.vertical p{writing-mode:vertical-rl;text-orientation:mixed;max-height:calc(100vh - 50px);overflow:auto;overflow-wrap:anywhere}.desktop-lyrics-toggle{width:30px;height:30px;padding:0;border:1px solid var(--muted);border-radius:5px;color:var(--muted);line-height:1}.desktop-lyrics-toggle[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
-.desktop-lyrics .lyric-toolbar{opacity:1;flex-wrap:wrap;right:auto;left:50%;transform:translateX(-50%);width:max-content;max-width:100%;background:var(--surface,#233540);border-radius:8px;padding:2px}
-.desktop-lyrics.vertical{padding-top:76px}
-.desktop-lyrics.vertical p{max-height:calc(100vh - 88px)}
-.desktop-lyrics.vertical .lyric-appearance{top:68px;right:8px;max-width:calc(100% - 16px);flex-wrap:wrap}
+.mini .info{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.mini-artist{
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-size:10px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--muted,#9db0b8);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mini.has-custom-bg .mini-artist{color:rgba(244,242,238,.72)}
+.mini-title{
+  font-size:15.5px;
+  font-weight:600;
+  letter-spacing:.03em;
+  line-height:1.3;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mini-lyric{
+  overflow:hidden;
+  margin-top:2px;
+  color:var(--accent,#97c8cf);
+  font-size:12px;
+  line-height:1.45;
+  white-space:nowrap;
+}
+.mini.has-custom-bg .mini-lyric{color:#e6dfd5;text-shadow:0 1px 4px rgba(0,0,0,.55)}
+.mini-lyric span{display:inline-block;min-width:100%;width:max-content}
+.mini-lyric span.scrolling{animation:mini-lyric-scroll var(--lyric-duration,8s) ease-in-out infinite alternate}
+@keyframes mini-lyric-scroll{0%,15%{transform:translateX(0)}85%,100%{transform:translateX(calc(-1 * var(--lyric-overflow)))}}
+
+.mini .controls{display:flex;align-items:center;gap:8px;flex:none;padding-top:10px}
+.mini .controls button{
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  border-radius:50%;
+  color:inherit;
+  transition:background .18s ease,transform .18s ease,opacity .18s ease;
+}
+.mini .controls svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mini .controls .mini-ctrl{opacity:.82}
+.mini .controls .mini-ctrl:hover{opacity:1;background:color-mix(in srgb,var(--text,#fff) 12%,transparent)}
+.mini.has-custom-bg .controls .mini-ctrl:hover{background:rgba(255,255,255,.16)}
+.mini .controls .play{
+  width:38px;
+  height:38px;
+  background:var(--accent,#97c8cf);
+  color:var(--bg,#162026);
+  box-shadow:0 4px 12px rgba(0,0,0,.22);
+}
+.mini.has-custom-bg .controls .play{background:#f3efe8;color:#1b2226}
+.mini .controls .play:hover{transform:scale(1.05)}
+.mini .controls .play svg{width:16px;height:16px}
+
+/* 右上角悬浮轻量工具条：默认隐去，悬停渐显 */
+.mini-top-tools{
+  position:absolute;
+  top:7px;
+  right:10px;
+  display:flex;
+  align-items:center;
+  gap:4px;
+  -webkit-app-region:no-drag;
+  opacity:0;
+  transition:opacity .18s ease;
+}
+.mini:hover .mini-top-tools,.mini:focus-within .mini-top-tools{opacity:1}
+.mini-util-text{
+  font-family:"Microsoft YaHei",sans-serif;
+  font-size:10.5px;
+  letter-spacing:.04em;
+  padding:3px 7px;
+  border-radius:4px;
+  color:var(--muted,#b6c4ca);
+  background:color-mix(in srgb,var(--bg,#17242c) 65%,transparent);
+  transition:color .16s,background .16s;
+}
+.mini.has-custom-bg .mini-util-text{color:rgba(244,242,238,.88);background:rgba(14,20,24,.62)}
+.mini-util-text:hover{color:var(--text,#fff);background:color-mix(in srgb,var(--accent,#97c8cf) 24%,transparent)}
+.mini-util-text[hidden]{display:none}
+.mini-util-icon{
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  border-radius:4px;
+  color:var(--muted,#b6c4ca);
+  transition:color .16s,background .16s;
+}
+.mini.has-custom-bg .mini-util-icon{color:rgba(244,242,238,.86)}
+.mini-util-icon:hover{color:var(--text,#fff);background:color-mix(in srgb,var(--text,#fff) 14%,transparent)}
+.mini-util-icon svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ========== 桌面歌词（Desktop Lyrics） ========== */
+.desktop-lyrics{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  padding:34px 24px 10px;
+  background:transparent;
+  border-radius:14px;
+  overflow:hidden;
+  transition:background .22s ease;
+}
+.desktop-lyrics:hover:not(.locked),.desktop-lyrics:focus-within:not(.locked){
+  background:rgba(14,20,25,.28);
+}
+.lyric-stage{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  max-width:100%;
+}
+.desktop-lyrics p{
+  margin:0;
+  font-family:"GenWan","Yu Mincho","Noto Serif JP","Songti SC","Microsoft YaHei",serif;
+  line-height:1.42;
+  letter-spacing:.06em;
+  font-weight:500;
+  text-shadow:0 2px 10px rgba(0,0,0,.78),0 1px 3px rgba(0,0,0,.92);
+}
+.desktop-lyrics .original{
+  font-size:var(--desktop-lyric-size,28px);
+  color:#f7f5f0;
+}
+.desktop-lyrics .translation{
+  font-size:calc(var(--desktop-lyric-size,28px) * .64);
+  color:rgba(235,238,240,.86);
+  font-weight:400;
+  letter-spacing:.08em;
+}
+.desktop-lyrics .translation[hidden]{display:none}
+
+/* 三套歌词配色预设：纯白柔影 / 跟随主题色 / 暖金墨影 */
+.desktop-lyrics[data-lyric-tone="theme"] .original{color:var(--accent,#97c8cf)}
+.desktop-lyrics[data-lyric-tone="theme"] .translation{color:var(--text,#e8ecec)}
+.desktop-lyrics[data-lyric-tone="amber"] .original{color:#f2d29b}
+.desktop-lyrics[data-lyric-tone="amber"] .translation{color:rgba(244,234,218,.88)}
+
+/* 顶部悬浮单排控制条：默认隐去，悬停柔和浮现，所有高频操作一键直达 */
+.lyric-toolbar{
+  -webkit-app-region:no-drag;
+  position:absolute;
+  top:5px;
+  left:50%;
+  transform:translateX(-50%) translateY(-3px);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:2px;
+  width:max-content;
+  max-width:calc(100% - 16px);
+  padding:3px 7px;
+  border-radius:999px;
+  background:rgba(18,26,31,.82);
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 6px 18px rgba(0,0,0,.35);
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease;
+}
+.desktop-lyrics:hover .lyric-toolbar,.desktop-lyrics:focus-within .lyric-toolbar{
+  opacity:1;
+  pointer-events:auto;
+  transform:translateX(-50%) translateY(0);
+}
+.lyric-toolbar button{
+  display:grid;
+  place-items:center;
+  min-width:26px;
+  height:24px;
+  padding:0 5px;
+  border-radius:999px;
+  color:rgba(240,243,244,.86);
+  font-family:"Microsoft YaHei",sans-serif;
+  font-size:12px;
+  transition:background .15s,color .15s;
+}
+.lyric-toolbar button:hover{background:rgba(255,255,255,.16);color:#fff}
+.lyric-toolbar svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.lyric-toolbar i{height:13px;border-left:1px solid rgba(255,255,255,.22);margin:0 3px}
+.lyric-pill-btn[aria-pressed="true"]{color:#f2d29b;background:rgba(242,210,155,.16)}
+.lyric-nudge{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;padding:0 6px}
+
+/* 竖排模式 */
+.desktop-lyrics.vertical{padding:44px 18px 14px;justify-content:flex-start}
+.desktop-lyrics.vertical .lyric-stage{flex-direction:row-reverse;align-items:flex-start;gap:12px;max-height:calc(100vh - 58px)}
+.desktop-lyrics.vertical p{writing-mode:vertical-rl;text-orientation:mixed;max-height:calc(100vh - 58px);overflow:auto;overflow-wrap:anywhere}
+
+/* 锁定状态 */
 .desktop-lyrics.locked,.desktop-lyrics.locked *{-webkit-app-region:no-drag}
-.desktop-lyrics.locked .lyric-toolbar,.desktop-lyrics.locked .lyric-appearance{display:none}
-.lyric-unlock{position:absolute;top:4px;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:32px;height:32px;padding:6px;border-radius:6px;background:var(--surface,#233540);color:var(--text,#e5eceb)}
-.lyric-unlock svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.desktop-lyrics.locked .lyric-toolbar{display:none}
+.lyric-unlock{
+  position:absolute;
+  top:6px;
+  left:50%;
+  transform:translateX(-50%);
+  display:grid;
+  place-items:center;
+  width:30px;
+  height:30px;
+  padding:5px;
+  border-radius:999px;
+  background:rgba(18,26,31,.82);
+  border:1px solid rgba(255,255,255,.18);
+  color:#f0f3f4;
+}
+.lyric-unlock svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .lyric-unlock[hidden]{display:none}
 
-.mini-lyric{overflow:hidden;margin-top:6px;color:#a8d0d2;font-size:12px;line-height:1.4;white-space:nowrap}.mini-lyric span{display:inline-block;min-width:100%;width:max-content}.mini-lyric span.scrolling{animation:mini-lyric-scroll var(--lyric-duration,8s) ease-in-out infinite alternate}@keyframes mini-lyric-scroll{0%,15%{transform:translateX(0)}85%,100%{transform:translateX(calc(-1 * var(--lyric-overflow)))}}@media(prefers-reduced-motion:reduce){.mini-lyric span.scrolling{animation:none}}
-
-.mini{isolation:isolate;overflow:hidden}.mini-background-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;pointer-events:none}.mini:has(.mini-background-media)::before{content:'';position:absolute;inset:0;background:#111b22a6;z-index:-1;pointer-events:none}.mini-background-controls{position:absolute;right:30px;top:4px;display:flex;gap:5px;-webkit-app-region:no-drag;opacity:0;transition:opacity .15s}.mini:hover .mini-background-controls,.mini-background-controls:focus-within{opacity:1}.mini-background-controls button{font-size:10px;color:#fff;padding:3px 5px;background:#17242cbb;border-radius:4px}@media(prefers-reduced-motion:reduce){.mini-background-controls{transition:none}}
+@media(prefers-reduced-motion:reduce){
+  .mini-lyric span.scrolling{animation:none}
+  .mini-top-tools,.lyric-toolbar,.desktop-lyrics{transition:none}
+}

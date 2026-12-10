@@ -1,7 +1,17 @@
 import type { Lyrics } from './collection';
 export type SourcePlatform = 'netease' | 'qq' | 'bilibili';
 export interface OnlineSource { key:string; platform:SourcePlatform; remoteId:string; url:string; title:string; part:number }
+export interface BilibiliVideoState {key:string;active:boolean;title?:string;position?:number;duration?:number;paused?:boolean;volume?:number;height?:number;ready?:boolean;loading?:boolean;error?:string}
+export interface VideoBounds {x:number;y:number;width:number;height:number}
 export interface OnlineSourcesApi {
+ bilibiliVideoOpen(key:string,bounds:VideoBounds):Promise<void>;
+ bilibiliVideoBounds(bounds:VideoBounds):Promise<void>;
+ bilibiliVideoControl(action:'toggle'|'play'|'pause'|'seek'|'volume'|'reload'|'danmaku',value?:number):Promise<boolean>;
+ bilibiliVideoStop():Promise<void>;
+ onBilibiliVideoState(callback:(state:BilibiliVideoState)=>void):()=>void;
+ bilibiliStatus():Promise<{loggedIn:boolean}>;
+ bilibiliLogin():Promise<{loggedIn:boolean}>;
+ bilibiliLogout():Promise<{loggedIn:boolean}>;
  list():Promise<OnlineSource[]>;
  add(input:string,title:string):Promise<OnlineSource[]>;
  remove(key:string):Promise<OnlineSource[]>;

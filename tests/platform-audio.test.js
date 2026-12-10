@@ -62,6 +62,15 @@ function setup() {
   };
 }
 
+test('QQ高档位仅试听时继续验证同账号128完整音源，两档试听仍拒绝',async()=>{
+ const x=setup(),qualities=[];
+ x.setQqHandler(params=>{qualities.push(params.quality);return {json:{data:{playUrl:{[params.songmid]:params.quality==='320'?{preview:true,source:{kind:'preview'}}:{url:'https://isure.stream.qqmusic.qq.com/song.mp3',source:{kind:'full'}}}}}};});
+ assert.equal((await x.service.stream('qq','abc',new Request('local-media://qq/abc'))).status,206);
+ assert.deepEqual(qualities,['320','128']);assert.equal(x.calls().length,1);
+ const denied=setup();denied.setQq({preview:true,source:{kind:'preview'}});
+ assert.equal((await denied.service.stream('qq','abc',new Request('local-media://qq/abc'))).status,403);assert.equal(denied.calls().length,0);
+});
+
 test('两平台仅代理已授权完整音源，透传 Range/HEAD、命中短期直链缓存且不透传上游 Cookie', async () => {
   for (const [p, id] of [['qq', 'abc'], ['kugou', hash]]) {
     const x = setup();

@@ -7,7 +7,10 @@ export type LyricProvider='netease'|'qq';
 export interface PlatformCandidate {id:string;title:string;artist:string;album:string;cover:string;aliases?:string[]}
 export interface CatalogAssignment {mediaId:string;releaseId:string;track:string}
 export interface CatalogVideo {releaseId:string;track:string;videoId:string}
+export interface ChorusRange {start:number;end:number}
 export interface CollectionApi {
+ /** 平台元信息区间，单位秒；无数据/本地曲目返回空数组。 */
+ chorus?(id:string):Promise<ChorusRange[]>;
  autoMetadata(id:string):Promise<{matched:boolean;lyrics:boolean;cover:boolean}>;
  catalogVideos():Promise<CatalogVideo[]>;
  addCatalogVideo(release:string,track:string,video:string):Promise<CatalogVideo[]>;

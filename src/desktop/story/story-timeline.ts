@@ -5,6 +5,7 @@ import { releaseCover } from '../catalog/catalog-artwork.js';
 import { releases } from '../catalog/catalog-data.js';
 import { animateStoryTimeline } from './story-animation.js';
 import { mountStoryDetails } from './story-details.js';
+import { openInterviewReader } from './story-interviews.js';
 import { mountStoryMaterials } from './story-materials.js';
 import type { StoryGroup } from './story-material-groups.js';
 import {
@@ -25,72 +26,99 @@ const chapters: Chapter[] = [
   {
     key: 'prologue',
     id: '6',
-    label: t('序章 · 作品背景'),
+    label: t('序章 · 寄往艾尔玛的木箱'),
     title: t('两张专辑，一段彼此回应的故事'),
-    text: t('《だから僕は音楽を辞めた》与《エルマ》围绕艾米和艾尔玛展开。前者以一位离开音乐的青年及他写给艾尔玛的歌与信为线索；后者换到艾尔玛的视角，追随他的足迹。它们更像两个人留下的记录，而不是按章节写明的小说。'),
+    text: t('《だから僕は音楽を辞めた》与《エルマ》围绕艾米和艾尔玛展开。一只寄到艾尔玛手中的木箱装着离开音乐的青年写下的歌、词稿与书信，两张唱片由此以倒叙的方式形成前后呼应。'),
     sources: [interview(amy), official(elma)],
   },
   {
     key: 'meeting',
     id: '6',
-    label: t('第一章 · 相遇与留下的声音'),
-    title: t('艾米与艾尔玛'),
-    text: t('艾米与艾尔玛共同度过了一段重要的时光，音乐也成为连接两人的方式。创作者在采访中没有把他们的关系限定成某一种身份；比起急着给关系命名，可以先留意歌曲中反复出现的记忆、距离与表达。'),
+    label: t('第一章 · 东京街角、咖啡与夏夜'),
+    title: t('艾米与艾尔玛的相遇'),
+    text: t('在东京靠打工维生却始终不被世俗认可的创作岁月里，艾米与艾尔玛在街角与咖啡馆之间因音乐结缘。关于写诗、咖啡与夏夜月光的曲目，记下了两人共同度过的时光。'),
     note: t('人物关系与相遇细节有不同读法；这里保留作品的开放性。'),
+    sources: [interview(amy)],
+  },
+  {
+    key: 'amy-departure',
+    id: '6',
+    label: t('第二章 · 雨后的街与告别之意'),
+    title: t('五月与六月的游行'),
+    text: t('告别前的五月与六月——窗边的花绿青、雨后写下的街景、白昼般的夜色与喧闹游行。艾米逐渐感到自己与世界的格格不入，萌生了抛下一切、离开音乐的念头。'),
     sources: [interview(amy)],
   },
   {
     key: 'amy-journey',
     id: '6',
-    label: t('第二章 · 艾米的旅途'),
-    title: t('离开、远行与写给她的信'),
-    text: t('在第一张专辑的设定中，离开音乐的青年踏上旅途，将自己的歌、歌词与信件寄给艾尔玛。那些作品把旅途中的风景与对过去的回望交织在一起，逐渐构成他留给她的声音。'),
+    label: t('第三章 · 瑞典尽头的最后一封信'),
+    title: t('离开、远行与写给她的歌'),
+    text: t('踏上北欧瑞典旅途的艾米，在人生最后一段时光里把旅途风景与对过去的回望写成歌与书信寄给艾尔玛，最终以《エルマ》与《だから僕は音楽を辞めた》留下告别与回音。'),
     sources: [interview(amy), official(elma)],
   },
   {
     key: 'elma-journey',
     id: '2',
-    label: t('第三章 · 艾尔玛的旅途'),
-    title: t('沿着信件中的足迹前行'),
-    text: t('第二张专辑将视角交给艾尔玛：她前往青年曾经到过的地方，在沿途的街景、教堂与海边重新面对两人之间的记忆。日记与歌曲共同构成她对这段旅途的记录。'),
+    label: t('第四章 · 沿着足迹启程的艾尔玛'),
+    title: t('车窗、雨天与森林教堂'),
+    text: t('视角切换至收到木箱的艾尔玛。她搭上列车穿过车窗外的风景，在雨天、街景与森林教堂之间追寻艾米曾经驻足的地方，把对“不在之人”的思念写进日记与旋律。'),
     note: t('旅途中的地点与场景可以结合日记和歌曲阅读。'),
     sources: [official(elma)],
   },
   {
     key: 'echo',
     id: '2',
-    label: t('第四章 · 回声'),
+    label: t('第五章 · 湖畔、鹦鹉螺与回声'),
     title: t('从《エルマ》到《エイミー》'),
-    text: t('两张专辑各有一首以对方名字命名的歌曲。把它们放在一起听，可以留意叙事视角如何变化：从写给某个人，到留下的人如何重新理解这段关系。'),
+    text: t('旅途走到湖畔与海边，艾尔玛不再只是追忆者，而是在模仿与追寻之中写下了属于自己的歌——以《エイミー》遥遥回应《エルマ》，最终沉入《ノーチラス》的深海与月光。'),
     note: t('“回应”和人物内心的具体解释属于听众视角，并非唯一答案。'),
     sources: [official(elma)],
   },
   {
     key: 'plagiarism',
     id: '15',
-    label: '2020.07.29',
-    title: '盗作',
-    text: t('故事转换到另一位人物：一名盗用音乐的男子。官方介绍将专辑与一本描写其独白和与少年相遇的小说联系起来。'),
+    label: t('第六章 · 2020.07.29'),
+    title: t('盗作 · 音乐窃贼的自白'),
+    text: t('故事转向一名盗用音乐的男子。随盘附带约 130 页独白小说与专辑曲目共同描绘他对古典与流行旋律的痴迷、窃取、自白，以及近乎毁灭一切的创作冲动。'),
+    sources: [official('https://yorushika.com/news/detail/11127')],
+  },
+  {
+    key: 'plagiarism-boy',
+    id: '15',
+    label: t('第七章 · 2020.07.29'),
+    title: t('少年、夏夜与逃亡'),
+    text: t('音乐窃贼与一位少年的相遇、关于幼年与朱夏的记忆碎片、在夜行与逃亡中挥之不去的夏日亡灵——在焦躁与暗影之下，藏着反复浮现的前世般的既视感与思念。'),
     sources: [official('https://yorushika.com/news/detail/11127')],
   },
   {
     key: 'creation',
     id: '18',
-    label: '2021.01.27',
-    title: '創作',
-    text: t('以春为主题的 EP。创作者曾在采访中讨论“盗作”与“创作”的关系；概念上的呼应不等于可以直接认定两部作品是同一条人物剧情。'),
+    label: t('第八章 · 2021.01.27'),
+    title: t('創作 · 强盗、花束与春泥棒'),
+    text: t('与《盗作》同期孕育的春季五曲 EP。从盛夏的焦躁转向樱花吹散的春天，“窃贼”的意象化作吹走春光的《春泥棒》，在花瓣落尽前凝视时光流逝。'),
+    sources: [official('https://sp.universal-music.co.jp/yorushika/sousaku/')],
+  },
+  {
+    key: 'creation-moon',
+    id: '18',
+    label: t('第九章 · 2021.01.27'),
+    title: t('创作与谎言之月'),
+    text: t('以无词器乐《創作》与静谧夜曲《嘘月》收束整段旅程——从“盗取”回到“创造”，所有未曾说尽的温柔、告别与余韵，最终沉淀在月色之下。'),
     sources: [official('https://sp.universal-music.co.jp/yorushika/sousaku/')],
   },
 ];
 
 const storyAdditions: Record<StoryChapterKey, string> = {
-  prologue: '专辑的线索从一只寄到艾尔玛手中的木箱展开：里面收有青年旅途中写下的音乐与书信。续作则以她收到信件后的旅行为视角，让两张唱片形成前后呼应。',
-  meeting: '两人的相处并没有被官方解释成一段完整的传记。可以从书信、歌曲和后来留下的日记，感受音乐如何将他们的记忆连接起来。',
-  'amy-journey': '青年在瑞典旅行时写下音乐与信件。专辑以艾尔玛打开木箱、开始阅读的瞬间作为叙事起点，听众也由此逐渐接触他的旅途与心绪。',
-  'elma-journey': '艾尔玛受到青年书信的影响，追寻他曾到过的地方。续作收录以她为视角的歌曲，限定版中的照片与日记则补充了这段旅途的呈现方式。',
-  echo: '《エルマ》延续前作的故事，也改变了观看同一段记忆的角度。两首以人物命名的歌曲可以作为对照的聆听线索；各自的含义仍留给听众理解。',
-  plagiarism: '《盗作》另起一个以音乐窃贼为中心的故事，通过小说与专辑共同呈现人物的独白。它与艾米、艾尔玛的故事并非已确认的同一叙事。',
-  creation: '《創作》是一张以春为主题的五曲 EP，其中包括《春泥棒》和《嘘月》。它延续了对音乐与创作的思考，但人物之间的联系没有被官方确认为同一条故事线。',
+  prologue: '专辑以艾尔玛打开木箱、开始阅读的瞬间作为叙事起点，听众也由此顺着信件与曲目步入两张唱片的镜像结构。',
+  meeting: '两人的相处并没有被官方解释成一段完整的传记。可以从书信、歌曲与后来留下的日记里，感受音乐如何将他们的记忆连接起来。',
+  'amy-departure': '从《五月は花緑青の窓辺から》到《六月は雨上がりの街を書く》，季节与情绪一路下沉，为青年的远行埋下伏笔。',
+  'amy-journey': '青年在瑞典旅行时写下最后的音乐与信件。那些明亮而急促的旋律背后，写信的人早已走到了旅途的尽头。',
+  'elma-journey': '艾尔玛受到青年书信的影响，追寻他曾到过的地方。限定版中的照片与日记，让这段重走北欧的旅途有了触手可及的质感。',
+  echo: '两首以对方名字命名的歌曲彼此咬合，《ノーチラス》则为艾米与艾尔玛的旅途画下深沉而安静的休止符。',
+  plagiarism: '在《音楽泥棒の自白》与同名曲《盗作》中，主角毫不掩饰自己对“原创性”的质疑与艺术至上主义式的偏执。',
+  'plagiarism-boy': '《思想犯》《夜行》《花に亡霊》交织出夏天的透明光线与暗夜逃亡，让整张专辑在阴郁之外仍保有刺眼的夏日余晖。',
+  creation: '《強盗と花束》《春泥棒》《風を食む》延续了“盗作”与“创作”的一体两面，把失去写成一场绚烂的春吹雪。',
+  'creation-moon': '当《嘘月》的月光落下，关于艾米、艾尔玛与盗作之人的记忆回声，也留给每一位听众在旋律里继续回味。',
 };
 
 const ALL_KEEPSAKES: StoryGroup[] = ['march14', 'ainijou', 'august31'];
@@ -296,6 +324,13 @@ export function mountStoryTimeline(
         browse.disabled = !release;
         browse.onclick = () => open(node.id);
         actions.append(browse);
+        // 内嵌创作者访谈实录入口，支持在应用内直接通读完整问答
+        const readInterview = document.createElement('button');
+        readInterview.type = 'button';
+        readInterview.className = 'quiet story-interview-trigger';
+        readInterview.textContent = t('阅读访谈实录');
+        readInterview.onclick = () => openInterviewReader(actions, node.key, readInterview);
+        actions.append(readInterview);
         node.sources.forEach(source => {
           const same = node.sources.filter(item => item.label === source.label);
           actions.append(sourceButton(source, same.indexOf(source), same.length));

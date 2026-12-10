@@ -3,6 +3,7 @@ volume:'<path d="M4 9v6h4l5 4V5L8 9H4ZM17 9c1.5 1.5 1.5 4.5 0 6M19.5 6.5c3 3 3 8
 paths.queue='<path d="M4 6h12M4 11h12M4 16h9M18 14v6l4-3Z"/>';
 paths.disc='<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M6.5 9a6 6 0 0 1 3-3m5 12a6 6 0 0 0 3-3"/>';
 paths.book='<path d="M12 6c-2-2-5-2-9-1v13c4-1 7-1 9 1m0-13c2-2 5-2 9-1v13c-4-1-7-1-9 1m0-13v13"/>';
+paths.bookshelf='<rect x="4" y="4" width="4" height="15" rx=".8"/><rect x="9.5" y="6" width="4" height="13" rx=".8"/><path d="M15.2 6.5 18.8 5.6 21 18.4 17.4 19.2Z"/><path d="M3 19.5h18"/>';
 paths.gallery='<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 3-4 5 6"/>';
 paths.together='<path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="3" y="13" width="3.5" height="6" rx="1.5"/><rect x="17.5" y="13" width="3.5" height="6" rx="1.5"/><circle cx="12" cy="15" r="2.2"/>';
 export function icon(name:string){return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`}

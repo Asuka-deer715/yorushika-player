@@ -15,7 +15,9 @@ export class OnlineSourcesView {
     private current: () => string | undefined,
     private collection: CollectionApi,
     private playOnline: (tracks: NeteaseTrack[], index: number) => void,
-    private openTopSearch?: (query?: string) => void
+    private openTopSearch?: (query?: string) => void,
+    private openOfficialVideo?: (source:OnlineSource)=>void,
+    private playPlatform?: (platform:'netease'|'qq',id:string,title:string)=>void
   ) {}
 
   searchFor(title: string, artist: string) {
@@ -24,13 +26,18 @@ export class OnlineSourcesView {
   }
 
   async mount(host: HTMLElement) {
-    host.innerHTML = localizedMarkup`<h1>在线链接</h1><p>收藏网易云／QQ 单曲或 B 站视频链接；单曲可直接为当前播放歌曲套用歌词，B 站视频可在这里观看。</p><form class="source-form online-source-form"><label>歌曲或视频链接<input name="url" required maxlength="2048" placeholder="完整链接或 BV 号"></label><label>收藏名称<input name="title" maxlength="200" placeholder="歌曲 / MV 名称（选填）"></label><button class="secondary">保存链接</button></form><p class="source-status" role="status"></p><div class="source-list"></div><div class="online-video"></div>`;
+    host.innerHTML = localizedMarkup`<h1>在线链接</h1><p>收藏网易云／QQ 单曲或 B 站视频链接；单曲可直接为当前播放歌曲套用歌词，B 站视频在播放页观看。</p><form class="source-form online-source-form"><label>歌曲或视频链接<input name="url" required maxlength="2048" placeholder="完整链接或 BV 号"></label><label>收藏名称<input name="title" maxlength="200" placeholder="歌曲 / MV 名称（选填）"></label><button class="secondary">保存链接</button></form><p class="source-status" role="status"></p><div class="source-list"></div><div class="online-video"></div>`;
 
     const playNetease = (id: string, title: string) => {
       this.pause();
       openNeteasePlayer(id, title);
     };
     const status = host.querySelector<HTMLElement>('.source-status')!;
+    const account=document.createElement('button');account.className='quiet';account.textContent='登录B站';
+    account.onclick=()=>{account.disabled=true;void this.api.bilibiliLogin().then(s=>{account.textContent=s.loggedIn?'B站已登录 · 退出':'登录B站';if(s.loggedIn)account.onclick=()=>{void this.api.bilibiliLogout().then(()=>this.mount(host));};}).catch(()=>{status.textContent='B站登录未完成，请重试。';}).finally(()=>account.disabled=false);};
+    host.querySelector('h1')!.after(account);
+    void this.api.bilibiliStatus().then(s=>{if(s.loggedIn){account.textContent='B站已登录 · 退出';account.onclick=()=>{void this.api.bilibiliLogout().then(()=>this.mount(host));};}}).catch(()=>{});
+
     const list = host.querySelector<HTMLElement>('.source-list')!;
     const task = async (action: () => Promise<unknown>) => {
       try {
@@ -67,31 +74,9 @@ export class OnlineSourcesView {
         };
 
         if (source.platform === 'bilibili') {
-          button('观看', async () => {
-            this.pause();
-            closeOnlinePlayer();
-            const area = host.querySelector<HTMLElement>('.online-video')!;
-            area.replaceChildren();
-            const close = document.createElement('button');
-            close.type = 'button';
-            close.className = 'quiet';
-            close.textContent = t('关闭视频');
-            close.onclick = () => area.replaceChildren();
-            const frame = document.createElement('iframe');
-            frame.title = source.title;
-            frame.allow = 'fullscreen; autoplay';
-            frame.allowFullscreen = true;
-            frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
-            frame.src = `https://player.bilibili.com/player.html?bvid=${source.remoteId}&p=${source.part}&autoplay=0&danmaku=0`;
-            const hint = document.createElement('p');
-            hint.textContent = t('使用视频内控件播放；如平台限制嵌入，请选择“原平台打开”。');
-            area.append(close, frame, hint);
-            area.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          });
+          button('在播放页观看',async()=>{this.pause();closeOnlinePlayer();this.openOfficialVideo?.(source);});
         } else {
-          if (source.platform === 'netease') {
-            button('应用内播放', async () => playNetease(source.remoteId, source.title));
-          }
+          button('在播放页播放',async()=>{this.playPlatform?.(source.platform as 'netease'|'qq',source.remoteId,source.title);});
           // 直接在同一列表里为当前播放曲目套用该链接对应的平台歌词，消除页面上重复的“平台歌词”表单与列表
           const applyLyric = button('套用歌词', async () => {
             const id = this.current();

@@ -8,6 +8,9 @@ export type MemberStatus = 'yes' | 'no' | 'unknown';
 
 export interface PlatformAccountStatus {
   loggedIn: boolean;
+  /** 状态探测异常时保留本机会话存在性，不代表已验证会员/音源权限。 */
+  hasSession?: boolean;
+  statusError?: string;
   name?: string;
   member?: MemberStatus;
 }
@@ -27,6 +30,7 @@ export interface PlatformTrack {
 }
 
 export interface PlatformAccountsApi {
+  hasSession(platform:PlatformId):Promise<boolean>;
   qr(platform: PlatformId): Promise<string>;
   poll(platform: PlatformId): Promise<number>;
   status(platform: PlatformId, force?: boolean): Promise<PlatformAccountStatus>;

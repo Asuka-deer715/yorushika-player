@@ -57,13 +57,18 @@ test('按歌曲名称精准映射故事篇章与小特典，且不重复触发�
   assert.deepEqual(ev1.newKeepsakes, ['ainijou']);
   assert.equal(mod.applyStoryDiscovery('ヨルシカ - 蓝二乘'), null);
 
-  // 听《雨とカプチーノ》应解锁第三章与 august31 特典
+  // 听《雨とカプチーノ》应仅解锁第四章与 august31 特典（单曲不再连带多章）
   const ev2 = mod.applyStoryDiscovery('ヨルシカ - 雨とカプチーノ');
   assert.ok(ev2);
   assert.deepEqual(ev2.newChapters, ['elma-journey']);
   assert.deepEqual(ev2.newKeepsakes, ['august31']);
 
-  // 听《春泥棒》应解锁創作篇章；无关曲目不解锁任何内容
+  // 扩充后的 10 篇精准单章映射校验
+  assert.deepEqual(mod.resolveStoryDiscovery('ヨルシカ - 五月は花緑青の窓辺から').chapters, ['amy-departure']);
+  assert.deepEqual(mod.resolveStoryDiscovery('ヨルシカ - 思想犯').chapters, ['plagiarism-boy']);
+  assert.deepEqual(mod.resolveStoryDiscovery('ヨルシカ - 嘘月').chapters, ['creation-moon']);
+
+  // 听《春泥棒》应解锁創作第八章；无关曲目不解锁任何内容
   const ev3 = mod.applyStoryDiscovery('ヨルシカ - 春泥棒');
   assert.ok(ev3);
   assert.deepEqual(ev3.newChapters, ['creation']);

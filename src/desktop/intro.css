@@ -10,8 +10,10 @@
 @keyframes intro-clock-turn{0%{transform:rotate(var(--start-angle));opacity:0}8%{transform:rotate(var(--start-angle));opacity:1}70%,82%{transform:rotate(0deg);opacity:1}100%{transform:rotate(0deg);opacity:0}}
 @keyframes intro-home-reveal{0%,82%{clip-path:inset(0)}100%{clip-path:inset(50% 0 50% 0)}}
 
-.intro{inset:0}
-.intro-header-cover{position:fixed;z-index:1001;top:0;left:0;right:0;height:58px;background:#17242c;pointer-events:none}
+/* 开场遮罩与顶部标题栏遮罩跟随当前主题底色，淡出进入主界面时无缝融合 */
+.intro{inset:0;background:var(--bg,#17242c);color:var(--text,#eef1ef)}
+.intro>svg{fill:currentColor;color:var(--text,#eef1ef)}
+.intro-header-cover{position:fixed;z-index:1001;top:0;left:0;right:0;height:58px;background:var(--bg,#17242c);pointer-events:none}
 
 /* Soft water-haze transition, matching the home entrance. */
 .clock-reveal{animation:clock-haze-away 950ms cubic-bezier(.22,1,.36,1) both}.clock-reveal>svg{visibility:hidden}.clock-reveal .intro-skip{z-index:2}
@@ -21,4 +23,29 @@
 @keyframes clock-sidebar-haze{from{opacity:0;filter:blur(7px);transform:translateY(8px) scale(.99)}to{opacity:1;filter:blur(0);transform:translateY(0) scale(1)}}
 @keyframes clock-header-in{from{transform:translateY(-110%)}to{transform:translateY(0)}}@keyframes clock-player-in{from{transform:translateY(calc(100% + 24px))}to{transform:translateY(0)}}
 
-.intro>.intro-wordmark{position:absolute;left:50%;top:calc(50% + clamp(56px,8.2vw,113px));width:clamp(128px,18vw,245px);height:auto;transform:translateX(-50%);color:#eef1ef;overflow:visible}.intro-running:not(.intro-reduced) .intro-wordmark{animation:intro-wordmark-presence var(--intro-duration) linear both}@keyframes intro-wordmark-presence{0%,82%{opacity:1}100%{opacity:0}}
+.intro>.intro-wordmark{position:absolute;left:50%;top:calc(50% + clamp(56px,8.2vw,113px));width:clamp(128px,18vw,245px);height:auto;transform:translateX(-50%);color:var(--text,#eef1ef);overflow:visible}.intro-running:not(.intro-reduced) .intro-wordmark{animation:intro-wordmark-presence var(--intro-duration) linear both}@keyframes intro-wordmark-presence{0%,82%{opacity:1}100%{opacity:0}}
+
+/* 启动动画跳过提示：去掉厚重胶囊边框与首帧焦点圈，跟随当前主题色轻盈淡入 */
+.intro:focus{outline:none}
+.intro .intro-skip{position:absolute;right:36px;bottom:28px;display:inline-flex;align-items:baseline;gap:8px;padding:6px 4px;border:0;border-radius:0;background:transparent;color:var(--muted,rgba(238,241,239,.48));font-family:var(--font-serif,GenWan,GenRyu,serif);font-size:12px;letter-spacing:.22em;line-height:1;cursor:pointer;opacity:0;animation:intro-skip-appear 680ms cubic-bezier(.22,1,.36,1) 360ms forwards;transition:color 260ms ease,opacity 260ms ease,transform 260ms ease}
+.intro .intro-skip::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:currentColor;opacity:.45;transform:scaleX(0);transform-origin:left center;transition:transform 320ms cubic-bezier(.22,1,.36,1),opacity 260ms ease}
+.intro .intro-skip:hover{background:transparent;color:var(--text,#eef1ef);transform:translateX(2px)}
+.intro .intro-skip:hover::after{transform:scaleX(1);opacity:.75}
+.intro .intro-skip:focus:not(:focus-visible){outline:none}
+.intro .intro-skip:focus-visible{outline:1px solid var(--muted,rgba(238,241,239,.42));outline-offset:6px;border-radius:2px;color:var(--text,#eef1ef)}
+.intro .intro-skip-key{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:.14em;opacity:.68}
+.intro.clock-reveal .intro-skip{opacity:0!important;pointer-events:none;transition:opacity 240ms ease}
+.intro.paint-intro .intro-skip{color:rgba(36,61,73,.52)}
+.intro.paint-intro .intro-skip:hover{color:rgba(36,61,73,.92)}
+.intro.paint-intro .intro-skip:focus-visible{outline-color:rgba(36,61,73,.45);color:rgba(36,61,73,.92)}
+@keyframes intro-skip-appear{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.intro.intro-reduced .intro-skip{animation:none;opacity:1}
+@media(prefers-reduced-motion:reduce){.intro .intro-skip{animation:none;opacity:1;transition:none}.intro .intro-skip::after{transition:none}}
+
+/* 451 主题专属烈焰开场与燃尽揭幕动效 */
+.intro-fire451{background:radial-gradient(ellipse 80% 60% at 50% 105%,rgba(198,28,24,.34) 0%,var(--bg,#120e0f) 72%)!important}
+.intro-fire451-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.intro-fire451>svg,.intro-fire451>.intro-wordmark{position:relative;z-index:1;color:#fff0d8;filter:drop-shadow(0 0 18px rgba(255,108,36,.52)) drop-shadow(0 0 38px rgba(204,24,30,.38))}
+.intro-fire451>.intro-wordmark{position:absolute}
+.intro-fire451.clock-reveal{animation:intro-451-burn-away 980ms cubic-bezier(.38,0,.8,1) both!important}
+@keyframes intro-451-burn-away{0%{opacity:1;filter:brightness(1) blur(0)}28%{opacity:1;filter:brightness(1.75) contrast(1.2) blur(1px)}65%{opacity:.55;filter:brightness(1.3) saturate(1.6) blur(5px);transform:scale(1.03)}100%{opacity:0;filter:brightness(.4) blur(12px);transform:scale(1.07)}}

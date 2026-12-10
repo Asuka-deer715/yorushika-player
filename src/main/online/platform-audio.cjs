@@ -129,8 +129,8 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
         lastItem = item;
         if (quality === '320') {
           firstRestrictionKey = String(item?.restriction?.key || '');
-          // 若明确已被标记为加密或试听，无需重复请求；仅在 320 不可用/受限时尝试 128 完整音源
-          if (item?.preview || item?.source?.trial || item?.source?.protocol === 'encrypted-evkey') break;
+          // 高档位试听/加密不代表低档位也无权限；同账号128仍独立校验完整性。
+          // 绝不播放上述片段或解密，若128仍受限则照常拒绝。
         }
       }
       throw Error(describeQqRejection(lastItem));

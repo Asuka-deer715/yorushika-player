@@ -1,3 +1,5 @@
+import {togetherOperationAction,TogetherSeekEcho} from './together-operation.js';
+import {waitForTogetherReady} from './together-ready.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type {
@@ -83,6 +85,9 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
 
   // 远端状态写入本机播放器期间开启回声抑制，防止 HTMLMediaElement 事件反向重发指令形成乒乓循环
   let applyingRemoteState = false;
+  const seekEcho=new TogetherSeekEcho();
+  let alignedTrackKey='';
+  const consumedOperations=new Set<string>();
   let suppressLocalReportUntil = 0;
   let lastLocalCommand: { songId: string; playing: boolean; positionMs: number; at: number } | null = null;
   let commandDebounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -151,49 +156,27 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
     };
   };
 
-  /** 向主进程查询同步校准建议，小误差本机微调倍速、大误差直接 seek，绝不向远端发送变速 */
+  /** 操作同步、播放独立：只在首次接入/切歌或收到一次明确指令时改变本机。 */
   const applySyncAdvice = async () => {
-    if (!isRoomActive() || state.status === 'connecting' || state.status === 'reconnecting') return;
-    const pb = state.playback;
-    if (!pb || !localTrackReady || !player.current) return;
-
-    // 若本机刚刚主动操作过进度/暂停（2.6 秒内），等待下一次心跳落定，不被旧快照拉回
-    if (lastLocalCommand && Date.now() - lastLocalCommand.at < 2600) return;
-
-    try {
-      const currentMs = Math.max(0, Math.round((player.media.currentTime || 0) * 1000));
-      const advice = await api.getSyncAdvice(currentMs, localTrackReady);
-      if (!isRoomActive() || !state.playback) return;
-
-      applyingRemoteState = true;
-      suppressLocalReportUntil = Math.max(suppressLocalReportUntil, Date.now() + 650);
-      try {
-        if (!pb.playing && !player.media.paused) {
-          player.media.pause();
-          if (player.media.playbackRate !== 1) player.media.playbackRate = 1;
-        } else if (pb.playing && player.media.paused) {
-          void player.media.play().catch(() => {});
-        }
-
-        if (advice.action === 'seek' && Number.isFinite(player.media.duration)) {
-          const targetSec = Math.max(0, Math.min(player.media.duration, advice.positionMs / 1000));
-          player.media.currentTime = targetSec;
-          if (player.media.playbackRate !== 1) player.media.playbackRate = 1;
-        } else if (advice.action === 'rate' && pb.playing) {
-          if (Math.abs(player.media.playbackRate - advice.playbackRate) > 0.002) {
-            player.media.playbackRate = advice.playbackRate;
-          }
-        } else if (advice.action === 'none' || !pb.playing) {
-          if (Math.abs(player.media.playbackRate - 1) > 0.002) {
-            player.media.playbackRate = 1;
-          }
-        }
-      } finally {
-        applyingRemoteState = false;
+    if(!isRoomActive()||!localTrackReady||!player.current)return;
+    const pb=state.playback;if(!pb)return;
+    const key=togetherTrackKey(pb.track),operation=pb.operation;
+    const action=togetherOperationAction(pb,key,alignedTrackKey,consumedOperations);
+    if(action==='none')return;
+    if(operation){consumedOperations.add(operation.id);if(consumedOperations.size>500)consumedOperations.delete(consumedOperations.values().next().value!);}
+    alignedTrackKey=key;
+    applyingRemoteState=true;suppressLocalReportUntil=Date.now()+900;
+    try{
+      // 普通 PLAY/PAUSE 只跟随启停，不顺手覆盖进度；SEEK 必须有主进程认证的操作身份。
+      if(action==='align'||action==='seek'){
+        const elapsed=pb.playing?Math.max(0,Date.now()-pb.atMs):0;
+        const seconds=(pb.positionMs+elapsed)/1000;
+        if(player.media.readyState>=1){const target=Number.isFinite(player.media.duration)?Math.min(player.media.duration,seconds):seconds;seekEcho.expect(key,target*1000);player.media.currentTime=target;}
       }
-    } catch {
-      // 忽略房间退出瞬间的竞态调用
-    }
+      player.media.playbackRate=1;
+      if(pb.playing&&player.media.paused)void player.media.play().catch(()=>{});
+      else if(!pb.playing&&!player.media.paused)player.media.pause();
+    }finally{applyingRemoteState=false;}
   };
 
   /** 消费房间最新播放状态（房主与同伴双向共享同一套远端更新逻辑） */
@@ -208,16 +191,6 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
     const remoteSongId = getTrackNeteaseId(pb.track);
     if (!remoteSongId) return;
 
-    // 若正是本机刚刚主动上报的同一曲目与状态，跳过远端回显覆盖
-    if (
-      lastLocalCommand &&
-      Date.now() - lastLocalCommand.at < 2800 &&
-      lastLocalCommand.songId === remoteSongId &&
-      lastLocalCommand.playing === pb.playing
-    ) {
-      return;
-    }
-
     const nextKey = togetherTrackKey(pb.track);
     const currentNeteaseId = player.current ? neteaseIdCache.get(player.current.id) ?? extractNeteaseSongId(player.current.id) : undefined;
 
@@ -225,6 +198,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
     if ((nextKey === activeSyncedTrackKey || currentNeteaseId === remoteSongId) && player.current) {
       activeSyncedTrackKey = nextKey;
       activeSyncedSongId = remoteSongId;
+      if(!localTrackReady&&player.media.readyState>=1)localTrackReady=true;
       if (localTrackReady) {
         void api.setReady(pb.revision, true).catch(() => {});
         await applySyncAdvice();
@@ -256,8 +230,11 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
     applyingRemoteState = true;
     suppressLocalReportUntil = Date.now() + 1200;
     const startSec = Math.max(0, pb.positionMs / 1000);
+    seekEcho.expect(nextKey,startSec*1000);
     try {
-      await player.play(resolved.record, queueRecords, startSec);
+      const ready=waitForTogetherReady(player,()=>seq===resolveSeq&&isRoomActive());
+      void player.play(resolved.record, queueRecords, startSec).catch(()=>{});
+      if(!await ready){localSourceNote='音源加载超时或曲目已切换，请检查歌曲权限与网络后重试；房间仍保持连接。';renderPanel();return;}
     } catch {
       // 交由播放器既有错误处理器提示（如 VIP 无权限）
     } finally {
@@ -336,13 +313,14 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
               : 'PAUSE'
             : kind;
 
+      alignedTrackKey=`netease:${songId}`;
       activeSyncedSongId = songId;
       activeSyncedTrackKey = `netease:${songId}`;
       localTrackReady = true;
       if (!targetItem.id.startsWith('netease:')) {
         localSourceNote = '本机无损播放中 · 已自动关联网易云曲目同步给好友';
       } else {
-        localSourceNote = '已与网易云一起听房间实时同步';
+        localSourceNote = '已连接网易云房间 · 操作同步，播放独立';
       }
       lastLocalCommand = { songId, playing, positionMs: posMs, at: Date.now() };
       renderPanel();
@@ -413,7 +391,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
         <div class="together-head">
           <div>
             <strong>网易云一起听</strong>
-            <small>跨公网与好友实时同步听歌</small>
+            <small>操作同步，平时各自播放</small>
           </div>
           <button type="button" class="together-close" data-together-close aria-label="收起面板">×</button>
         </div>
@@ -612,7 +590,8 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
       busy = true;
       renderPanel();
       try {
-        activeSyncedTrackKey = '';
+        alignedTrackKey='';consumedOperations.clear();seekEcho.clear();
+      activeSyncedTrackKey = '';
         activeSyncedSongId = '';
         localTrackReady = false;
         state = await api.attachCurrentRoom();
@@ -685,7 +664,8 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
       busy = true;
       renderPanel();
       try {
-        activeSyncedTrackKey = '';
+        alignedTrackKey='';consumedOperations.clear();seekEcho.clear();
+      activeSyncedTrackKey = '';
         activeSyncedSongId = '';
         localTrackReady = false;
         localSourceNote = '';
@@ -753,6 +733,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
 
     panel.querySelector<HTMLButtonElement>('[data-together-leave]')?.addEventListener('click', async () => {
       resolveSeq++;
+      alignedTrackKey='';consumedOperations.clear();seekEcho.clear();
       activeSyncedTrackKey = '';
       activeSyncedSongId = '';
       localTrackReady = false;
@@ -818,6 +799,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
 
     if (!isRoomActive() && wasActive) {
       resolveSeq++;
+      alignedTrackKey='';consumedOperations.clear();seekEcho.clear();
       activeSyncedTrackKey = '';
       activeSyncedSongId = '';
       localTrackReady = false;
@@ -835,9 +817,9 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
 
   // 2. 绑定本机用户控播事件（双方均可切歌、启停、拖动进度；绝不按秒强发 seek）
   const onTrackSession = () => reportLocalPlayerAction('GOTO');
-  const onMediaPlay = () => reportLocalPlayerAction('PLAY');
-  const onMediaPause = () => reportLocalPlayerAction('PAUSE');
-  const onMediaSeeked = () => reportLocalPlayerAction('SEEK');
+  const onMediaPlay = (event:Event) => {if(event.target===player.media)reportLocalPlayerAction('PLAY');};
+  const onMediaPause = (event:Event) => {if(event.target===player.media)reportLocalPlayerAction('PAUSE');};
+  const onMediaSeeked = (event:Event) => {if(event.target!==player.media)return;if(seekEcho.consume(activeSyncedTrackKey,(player.media.currentTime||0)*1000))return;reportLocalPlayerAction('SEEK');};
 
   player.addEventListener('play-session', onTrackSession);
   for (const media of [player.audio, player.video]) {
@@ -846,12 +828,12 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
     media.addEventListener('seeked', onMediaSeeked);
   }
 
-  // 3. 稳态进度偏差巡检（仅在本机微调或校准，不向远端发请求）
-  const adviceTicker = setInterval(() => {
-    if (state.status === 'connected' && localTrackReady && state.playback) {
-      void applySyncAdvice();
-    }
-  }, 1200);
+  // 只采样本机真实进度供官方心跳使用，不发控播命令，也不据此校准本机。
+  const sampleTicker=setInterval(()=>{
+    if(!isRoomActive()||!localTrackReady||!player.current)return;
+    const songId=neteaseIdCache.get(player.current.id)??extractNeteaseSongId(player.current.id);
+    if(songId)void api.samplePlayback({songId,positionMs:Math.max(0,Math.round((player.media.currentTime||0)*1000)),playing:!player.media.paused}).catch(()=>{});
+  },1500);
 
   // 初始化读取一次主进程房间快照
   renderToggleButton();
@@ -865,8 +847,9 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
     .catch(() => {});
 
   return () => {
-    clearInterval(adviceTicker);
+    player.audio.playbackRate=player.video.playbackRate=1;
     clearTimeout(commandDebounceTimer);
+    clearInterval(sampleTicker);
     unsubscribeRoom();
     document.removeEventListener('pointerdown', onDocPointerDown);
     document.removeEventListener('keydown', onDocKeyDown, true);

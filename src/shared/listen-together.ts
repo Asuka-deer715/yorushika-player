@@ -4,6 +4,8 @@ export interface TogetherTrack {
   ids?: { netease?: string; qq?: string; kugou?: string };
 }
 export interface TogetherPlayback {
+  /** 明确操作或曲目/启停状态边界；普通心跳不产生新操作。 */
+  operation?:{id:string;type:'PLAY'|'PAUSE'|'GOTO'|'SEEK';origin:'local'|'remote'};
   track: TogetherTrack; playing: boolean; positionMs: number; atMs: number;
   playbackRate: number; revision: number; queue: TogetherTrack[];
 }
@@ -33,7 +35,9 @@ export interface ListenTogetherApi {
   getState(): Promise<TogetherState>;
   reportCommand(command: TogetherCommand): Promise<void>;
   syncPlaylist(songIds: string[]): Promise<void>;
-  syncPlayback(playback: Omit<TogetherPlayback, 'atMs' | 'revision'>): Promise<void>;
+  syncPlayback(playback: Omit<TogetherPlayback, 'atMs' | 'revision' | 'operation'>): Promise<void>;
+  /** 仅供主进程心跳采样，绝不转换为 SEEK 或发布远端操作。 */
+  samplePlayback(value:{songId:string;positionMs:number;playing:boolean}):Promise<void>;
   /** Local buffering hint only; never advertised as peer readiness. */
   setReady(revision: number, ready: boolean): Promise<void>;
   /** Unsupported in official rooms; rejects with a readable error. */

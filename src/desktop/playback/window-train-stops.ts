@@ -21,6 +21,12 @@ export interface TrainStopPhotoController {
   setBlend: (blend: number) => void;
   /** 手动切换到下一张摄影图（有多张素材时生效）。 */
   next: () => void;
+  /** 导入用户本地照片作为停靠静景（自动缩放压缩并持久化到本地存储）。 */
+  addLocalPhotos: (files: FileList | File[]) => Promise<number>;
+  /** 清空用户自定义停靠照片（保留随包 manifest 素材）。 */
+  clearCustomPhotos: () => void;
+  /** 是否存在用户自定义照片。 */
+  hasCustomPhotos: () => boolean;
   /** 是否已加载到可用的停靠摄影素材。 */
   hasPhotos: () => boolean;
   /** 返回当前展示摄影图的标题与副注记。 */
@@ -31,6 +37,67 @@ export interface TrainStopPhotoController {
 
 const MANIFEST_URL = 'assets/window-train-stops/manifest.json';
 const BASE_DIR = 'assets/window-train-stops/';
+const CUSTOM_STORAGE_KEY = 'window-train-stop-custom-photos';
+const MAX_CUSTOM_PHOTOS = 12;
+
+/** 读取用户自定义的停靠观景照片列表。 */
+function loadCustomPhotos(): StopPhotoEntry[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CUSTOM_STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (item): item is StopPhotoEntry =>
+        Boolean(item && typeof item.src === 'string' && item.src.startsWith('data:image/'))
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomPhotos(list: StopPhotoEntry[]): void {
+  try {
+    localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(list.slice(0, MAX_CUSTOM_PHOTOS)));
+  } catch {
+    // 若超出本地存储上限，保留最近几张避免报错中断
+    try {
+      localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(list.slice(-4)));
+    } catch { /* ignore */ }
+  }
+}
+
+/** 将用户选择的本地图片等比缩放压缩为轻量化 DataURL（宽不超过 1600px），保证窗外画质且不占体积。 */
+function compressStopImage(file: File): Promise<StopPhotoEntry | null> {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxW = 1600;
+        const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(null); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+        const baseName = file.name.replace(/\.[^.]+$/, '').trim() || '自定义停靠静景';
+        resolve({ src: dataUrl, title: baseName, caption: '自定义相片' });
+      } catch {
+        resolve(null);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
 
 /** 缓存已解析的清单结果，避免每次进出窗边重复请求。 */
 let cachedManifestPromise: Promise<StopPhotoEntry[]> | null = null;
@@ -140,14 +207,37 @@ export function mountTrainStopPhotos(
     }
   };
 
-  void loadStopManifest().then(list => {
-    if (disposed || !list.length) return;
-    photos = list;
-    showIndex(0);
+  let manifestPhotos: StopPhotoEntry[] = [];
+  let customPhotos: StopPhotoEntry[] = loadCustomPhotos();
+
+  const syncPhotosList = (jumpToIndex?: number) => {
+    photos = [...customPhotos, ...manifestPhotos];
+    if (!photos.length) {
+      layer.style.opacity = '0';
+      imgA.classList.remove('is-visible');
+      imgB.classList.remove('is-visible');
+      renderCaption();
+      syncAutoRotate();
+      onReadyChange?.();
+      return;
+    }
+    showIndex(jumpToIndex ?? 0);
     layer.style.opacity = blend.toFixed(3);
     renderCaption();
     syncAutoRotate();
     onReadyChange?.();
+  };
+
+  if (customPhotos.length) {
+    syncPhotosList(0);
+  }
+
+  void loadStopManifest().then(list => {
+    if (disposed) return;
+    manifestPhotos = list;
+    if (manifestPhotos.length || customPhotos.length) {
+      syncPhotosList(0);
+    }
   });
 
   return {
@@ -168,6 +258,24 @@ export function mountTrainStopPhotos(
       if (photos.length <= 1) return;
       showIndex(index + 1);
     },
+    addLocalPhotos: async (files: FileList | File[]) => {
+      const incoming: StopPhotoEntry[] = [];
+      for (const file of Array.from(files).slice(0, MAX_CUSTOM_PHOTOS)) {
+        const entry = await compressStopImage(file);
+        if (entry) incoming.push(entry);
+      }
+      if (!incoming.length || disposed) return 0;
+      customPhotos = [...incoming, ...customPhotos].slice(0, MAX_CUSTOM_PHOTOS);
+      saveCustomPhotos(customPhotos);
+      syncPhotosList(0);
+      return incoming.length;
+    },
+    clearCustomPhotos: () => {
+      customPhotos = [];
+      try { localStorage.removeItem(CUSTOM_STORAGE_KEY); } catch { /* ignore */ }
+      syncPhotosList(0);
+    },
+    hasCustomPhotos: () => customPhotos.length > 0,
     hasPhotos: () => photos.length > 0,
     currentMeta: () => {
       if (!photos.length) return null;

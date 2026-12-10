@@ -2,6 +2,7 @@ import type { Player } from '../playback/player.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
 import { loadSourceOrder, type SourceId } from './source-routing.js';
+import {recoveryTrackCandidates} from './track-identity.js';
 
 const names: Record<SourceId, string> = { netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐' };
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
@@ -153,7 +154,7 @@ export class OnlinePlaybackFallback {
       }
       if (!current()) return;
 
-      const track = matchOnlineTrack(tracks, state.title, state.artist);
+      const track = recoveryTrackCandidates(tracks, state.title, state.artist).find(track=>`${platform}:${track.id}`!==state.currentId);
       if (!track) {
         state.failures.push(`${names[platform]}没有唯一匹配的同版本歌曲。`);
         continue;

@@ -9,10 +9,11 @@ export class VideoSubtitles {
  private streams:Awaited<ReturnType<LibraryApi['subtitleTracks']>>=[];
  private host:HTMLElement|null=null;private selected='';
  private overlay:SubtitleOverlayPlayer;private selection=0;private preparing=false;private jobId='';private progress:number|null=null;
- constructor(private player:Player,private library:LibraryApi,private report:(message:string)=>void){
+ constructor(private player:Player,private library:LibraryApi,private report:(message:string)=>void,private automatic=true){
   this.overlay=new SubtitleOverlayPlayer(player.video);
   library.onSubtitleProgress(event=>{if(!this.preparing||event.jobId!==this.jobId)return;this.progress=event.duration&&event.duration>0?Math.min(99.9,Math.max(0,Math.floor(event.seconds/event.duration*1000)/10)):null;this.updateProgress();});
-  player.addEventListener('change',()=>{const id=player.current?.kind==='mv'?player.current.id:'';if(id!==this.id)void this.load(id);});
+  player.addEventListener('change',()=>{// MV 歌词模式由外层关闭自动探测，避免在线 ID 或无字幕视频触发提取错误。
+  const id=this.automatic&&player.current?.kind==='mv'?player.current.id:'';if(id!==this.id)void this.load(id);});
  }
  mount(host:HTMLElement){this.host=host;this.overlay.attach();this.render();}
  private clear(){this.track?.remove();this.track=null;if(this.url)URL.revokeObjectURL(this.url);this.url='';this.overlay.clear();}

@@ -1,14 +1,239 @@
-import {mountMiniBackground} from './mini-background.js';
-import {mountLyricsLock} from './lyrics/desktop-lyrics-lock.js';
-import {t,translateStaticUI} from '../../dist/browser/desktop/localization/i18n.js';
-const icons={previous:'<path d="m19 5-11 7 11 7ZM5 5v14"/>',next:'<path d="m5 5 11 7-11 7ZM19 5v14"/>',play:'<path d="m9 5 11 7-11 7Z"/>',pause:'<path d="M8 5v14M16 5v14"/>',lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',settings:'<path d="M9.5 3h5l.6 2.5 1.5.9 2.5-.7 2.4 4.2-1.9 1.8v1.8l1.9 1.8-2.4 4.2-2.5-.7-1.5.9-.6 2.3h-5l-.6-2.3-1.5-.9-2.5.7-2.4-4.2 1.9-1.8v-1.8L2.5 9.9l2.4-4.2 2.5.7 1.5-.9Z"/><circle cx="12" cy="12.5" r="3"/>',close:'<path d="M5 5l14 14M19 5 5 19"/>'};
-const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
-const mode=new URLSearchParams(location.search).get('mode');const root=document.getElementById('content');
-if(mode==='mini'){root.className='mini';root.innerHTML='<div class="art"><img src="assets/elma.svg" alt=""></div><div class="info"><strong>Yorushika</strong><small>选择一首，开始聆听</small><div class="mini-lyric" aria-live="off"><span>暂无同步歌词</span></div></div><div class="controls"><button data-action="previous" aria-label="上一首">◀◀</button><button class="play" data-action="toggle" aria-label="播放或暂停">▶</button><button data-action="next" aria-label="下一首">▶▶</button><button data-action="restore" aria-label="恢复主窗口" title="恢复主窗口">□</button></div><button class="close" data-action="close" aria-label="关闭精简模式">×</button>';}
-else{root.className='desktop-lyrics';root.innerHTML='<div class="lyric-toolbar"><button data-action="previous" title="上一首" aria-label="上一首">⏮</button><button data-action="toggle" class="lyric-play" title="播放或暂停" aria-label="播放或暂停">▶</button><button data-action="next" title="下一首" aria-label="下一首">⏭</button><i></i><button data-action="earlier" title="歌词提前 0.5 秒" aria-label="歌词提前">−0.5</button><button data-action="later" title="歌词延后 0.5 秒" aria-label="歌词延后">+0.5</button><button data-action="lock" title="锁定桌面歌词，显示解锁按钮" aria-label="锁定桌面歌词">🔒</button><button class="lyric-settings-toggle" title="歌词外观" aria-label="歌词外观" aria-expanded="false">⚙</button><button data-action="close" title="关闭桌面歌词" aria-label="关闭桌面歌词">×</button></div><div class="lyric-appearance" hidden><button data-size="smaller" aria-label="缩小歌词">A−</button><button data-size="larger" aria-label="放大歌词">A+</button><button data-translation aria-pressed="true">翻译</button><button data-orientation>竖排</button></div><p class="original">暂无歌词</p><p class="translation"></p>';const panel=root.querySelector('.lyric-appearance');const settings=root.querySelector('.lyric-settings-toggle');settings.onclick=()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));};let size=Number(localStorage.getItem('desktop-lyrics-font-size')||28);const applySize=()=>root.style.setProperty('--desktop-lyric-size',size+'px');applySize();root.querySelectorAll('[data-size]').forEach(button=>button.onclick=()=>{size=Math.max(18,Math.min(48,size+(button.dataset.size==='larger'?2:-2)));localStorage.setItem('desktop-lyrics-font-size',String(size));applySize();});const translation=root.querySelector('[data-translation]');const applyTranslation=()=>{const show=localStorage.getItem('desktop-lyrics-translation')!=='false';root.querySelector('.translation').hidden=!show;translation.setAttribute('aria-pressed',String(show));};translation.onclick=()=>{localStorage.setItem('desktop-lyrics-translation',String(translation.getAttribute('aria-pressed')!=='true'));applyTranslation();};applyTranslation();const orientation=root.querySelector('[data-orientation]');const applyOrientation=()=>{const vertical=localStorage.getItem('desktop-lyrics-vertical')==='true';root.classList.toggle('vertical',vertical);orientation.textContent=t(vertical?'横排':'竖排');window.auxiliary.action(vertical?'vertical':'horizontal');};orientation.onclick=()=>{localStorage.setItem('desktop-lyrics-vertical',String(!root.classList.contains('vertical')));applyOrientation();};applyOrientation();}
-if(mode==='mini')mountMiniBackground(root);
+// 精简播放器与桌面歌词辅助窗口脚本：同步主窗口播放/主题状态，并修复封面更新误覆盖自定义背景图的问题
+import { mountMiniBackground } from './mini-background.js';
+import { mountLyricsLock } from './lyrics/desktop-lyrics-lock.js';
+import { t, translateStaticUI } from '../../dist/browser/desktop/localization/i18n.js';
+
+const icons = {
+  previous: '<path d="m19 5-11 7 11 7ZM5 5v14"/>',
+  next: '<path d="m5 5 11 7-11 7ZM19 5v14"/>',
+  play: '<path d="m8 5 12 7-12 7Z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="2.2"/>',
+  restore: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 12h6M12 9v6"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
+  close: '<path d="M5 5l14 14M19 5 5 19"/>',
+};
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
+
+/** 将「歌手 - 歌名」拆成副标与主标题，避免精简模式重复显示固定 Yorushika 标题。 */
+function splitTrackTitle(raw) {
+  const clean = (raw || '').trim();
+  if (!clean) return { artist: 'YORUSHIKA', title: t('选择一首，开始聆听') };
+  const idx = clean.indexOf(' - ');
+  if (idx > 0 && idx < clean.length - 3) {
+    return { artist: clean.slice(0, idx).trim(), title: clean.slice(idx + 3).trim() };
+  }
+  return { artist: 'YORUSHIKA', title: clean };
+}
+
+/** 根据主题背景亮度同步浅色/深色标记，保证精简播放器在所有主题下都可读。 */
+function applyThemeVars(root, theme) {
+  if (!theme) return;
+  for (const [key, value] of Object.entries(theme)) {
+    if (value) root.style.setProperty('--' + key, value);
+  }
+  const bg = theme.bg;
+  if (typeof bg === 'string' && /^#[0-9a-f]{6}$/i.test(bg)) {
+    const [r, g, b] = bg.slice(1).match(/../g).map(v => parseInt(v, 16) / 255);
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    root.dataset.surfaceTone = luma < 0.36 ? 'dark' : 'light';
+  }
+}
+
+const mode = new URLSearchParams(location.search).get('mode');
+const root = document.getElementById('content');
+
+if (mode === 'mini') {
+  root.className = 'mini';
+  root.innerHTML =
+    '<div class="mini-top-tools">' +
+    `<button type="button" class="mini-util-icon" data-action="restore" aria-label="恢复主窗口" title="恢复主窗口">${icon('restore')}</button>` +
+    `<button type="button" class="mini-util-icon" data-action="close" aria-label="关闭精简模式" title="关闭精简模式">${icon('close')}</button>` +
+    '</div>' +
+    '<div class="art"><img class="mini-cover-img" src="assets/elma.svg" alt=""></div>' +
+    '<div class="info">' +
+    '<span class="mini-artist">YORUSHIKA</span>' +
+    '<strong class="mini-title">选择一首，开始聆听</strong>' +
+    '<div class="mini-lyric" aria-live="off"><span>暂无同步歌词</span></div>' +
+    '</div>' +
+    '<div class="controls">' +
+    `<button type="button" class="mini-ctrl" data-action="previous" aria-label="上一首" title="上一首">${icon('previous')}</button>` +
+    `<button type="button" class="play" data-action="toggle" aria-label="播放或暂停" title="播放或暂停">${icon('play')}</button>` +
+    `<button type="button" class="mini-ctrl" data-action="next" aria-label="下一首" title="下一首">${icon('next')}</button>` +
+    '</div>';
+  mountMiniBackground(root, root.querySelector('.mini-top-tools'));
+} else {
+  // 桌面歌词：单排悬浮柔光工具条（悬停即用，告别被小窗口裁切的二级弹窗），一键切换字号/译文/横竖排/配色预设/微调
+  root.className = 'desktop-lyrics';
+  root.innerHTML =
+    '<div class="lyric-toolbar" role="toolbar" aria-label="桌面歌词控制栏">' +
+    `<button type="button" data-action="previous" title="上一首" aria-label="上一首">${icon('previous')}</button>` +
+    `<button type="button" data-action="toggle" class="lyric-play" title="播放或暂停" aria-label="播放或暂停">${icon('play')}</button>` +
+    `<button type="button" data-action="next" title="下一首" aria-label="下一首">${icon('next')}</button>` +
+    '<i></i>' +
+    '<button type="button" class="lyric-pill-btn" data-translation aria-pressed="true" title="开关中文译文">译</button>' +
+    '<button type="button" class="lyric-pill-btn" data-orientation title="切换横排 / 竖排">竖</button>' +
+    '<button type="button" class="lyric-pill-btn" data-tone title="切换歌词配色（纯白 / 主题 / 暖金）">白</button>' +
+    '<button type="button" class="lyric-pill-btn" data-size="smaller" title="缩小字号（也可 Ctrl+滚轮）" aria-label="缩小歌词">A−</button>' +
+    '<button type="button" class="lyric-pill-btn" data-size="larger" title="放大字号（也可 Ctrl+滚轮）" aria-label="放大歌词">A+</button>' +
+    '<i></i>' +
+    '<button type="button" class="lyric-pill-btn lyric-nudge" data-action="earlier" title="歌词提前 0.5 秒" aria-label="歌词提前">−0.5s</button>' +
+    '<button type="button" class="lyric-pill-btn lyric-nudge" data-action="later" title="歌词延后 0.5 秒" aria-label="歌词延后">+0.5s</button>' +
+    '<i></i>' +
+    `<button type="button" data-action="lock" title="锁定桌面歌词（鼠标穿透）" aria-label="锁定桌面歌词">${icon('lock')}</button>` +
+    `<button type="button" data-action="close" title="关闭桌面歌词" aria-label="关闭桌面歌词">${icon('close')}</button>` +
+    '</div>' +
+    '<div class="lyric-stage">' +
+    '<p class="original">暂无同步歌词</p>' +
+    '<p class="translation"></p>' +
+    '</div>';
+
+  // 1. 字号调节（按钮 + Ctrl 滚轮快捷缩放）
+  let size = Number(localStorage.getItem('desktop-lyrics-font-size') || 28);
+  const applySize = () => root.style.setProperty('--desktop-lyric-size', size + 'px');
+  const stepSize = delta => {
+    size = Math.max(18, Math.min(48, size + delta));
+    localStorage.setItem('desktop-lyrics-font-size', String(size));
+    applySize();
+  };
+  applySize();
+  root.querySelectorAll('[data-size]').forEach(button => {
+    button.onclick = () => stepSize(button.dataset.size === 'larger' ? 2 : -2);
+  });
+  root.addEventListener(
+    'wheel',
+    event => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      stepSize(event.deltaY < 0 ? 2 : -2);
+    },
+    { passive: false }
+  );
+
+  // 2. 译文开关
+  const translation = root.querySelector('[data-translation]');
+  const applyTranslation = () => {
+    const show = localStorage.getItem('desktop-lyrics-translation') !== 'false';
+    root.querySelector('.translation').hidden = !show;
+    translation.setAttribute('aria-pressed', String(show));
+  };
+  translation.onclick = () => {
+    localStorage.setItem('desktop-lyrics-translation', String(translation.getAttribute('aria-pressed') !== 'true'));
+    applyTranslation();
+  };
+  applyTranslation();
+
+  // 3. 横排 / 竖排一键切换
+  const orientation = root.querySelector('[data-orientation]');
+  const applyOrientation = () => {
+    const vertical = localStorage.getItem('desktop-lyrics-vertical') === 'true';
+    root.classList.toggle('vertical', vertical);
+    orientation.textContent = vertical ? '横' : '竖';
+    orientation.setAttribute('aria-pressed', String(vertical));
+    window.auxiliary.action(vertical ? 'vertical' : 'horizontal');
+  };
+  orientation.onclick = () => {
+    localStorage.setItem('desktop-lyrics-vertical', String(!root.classList.contains('vertical')));
+    applyOrientation();
+  };
+  applyOrientation();
+
+  // 4. 歌词配色快捷切换：纯白柔影（通用壁纸清晰） / 主题色 / 暖金墨影
+  const TONES = [
+    { id: 'snow', label: '白', title: '当前：纯白柔影（点击切至主题色）' },
+    { id: 'theme', label: '题', title: '当前：跟随主题色（点击切至暖金）' },
+    { id: 'amber', label: '金', title: '当前：暖金墨影（点击切至纯白）' },
+  ];
+  const toneBtn = root.querySelector('[data-tone]');
+  const applyTone = id => {
+    const entry = TONES.find(item => item.id === id) || TONES[0];
+    root.dataset.lyricTone = entry.id;
+    toneBtn.textContent = entry.label;
+    toneBtn.title = entry.title;
+  };
+  applyTone(localStorage.getItem('desktop-lyrics-tone') || 'snow');
+  toneBtn.onclick = () => {
+    const idx = TONES.findIndex(item => item.id === root.dataset.lyricTone);
+    const next = TONES[(idx + 1) % TONES.length];
+    localStorage.setItem('desktop-lyrics-tone', next.id);
+    applyTone(next.id);
+  };
+}
+
 translateStaticUI(root);
-if(mode!=='mini'){for(const name of ['previous','next','lock','close'])root.querySelector(`[data-action="${name}"]`).innerHTML=icon(name);root.querySelector('.lyric-settings-toggle').innerHTML=icon('settings');}
-if(mode!=='mini')mountLyricsLock(root,window.auxiliary,t);
-root.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>window.auxiliary.action(button.dataset.action)));
-window.auxiliary.onState(state=>{if(mode==='mini'){root.querySelector('small').textContent=state.title||t('选择一首，开始聆听');const lyric=root.querySelector('.mini-lyric span');const text=state.original||t('暂无同步歌词');if(lyric.textContent!==text){lyric.textContent=text;lyric.classList.remove('scrolling');lyric.getAnimations().forEach(animation=>animation.cancel());if(!matchMedia('(prefers-reduced-motion: reduce)').matches)lyric.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:250,easing:'ease-out'});requestAnimationFrame(()=>{const overflow=lyric.scrollWidth-lyric.parentElement.clientWidth;if(overflow>2&&!matchMedia('(prefers-reduced-motion: reduce)').matches){lyric.style.setProperty('--lyric-overflow',overflow+'px');lyric.style.setProperty('--lyric-duration',Math.max(5,overflow/24+3)+'s');lyric.classList.add('scrolling');}});}root.querySelector('.play').textContent=state.paused?'▶':'Ⅱ';const img=root.querySelector('img');img.src=state.cover||'assets/elma.svg';}else{root.querySelector('.lyric-play').innerHTML=icon(state.paused?'play':'pause');if(state.theme)for(const [key,value] of Object.entries(state.theme))root.style.setProperty('--'+key,value);root.querySelector('.original').textContent=state.original||t('暂无同步歌词');root.querySelector('.translation').textContent=state.translation||'';}});
+if (mode !== 'mini') mountLyricsLock(root, window.auxiliary, t);
+root.querySelectorAll('[data-action]').forEach(button => {
+  button.addEventListener('click', () => window.auxiliary.action(button.dataset.action));
+});
+
+let lastMiniCover = '';
+let lastLyricLine = '';
+
+window.auxiliary.onState(state => {
+  applyThemeVars(root, state.theme);
+
+  if (mode === 'mini') {
+    const parsed = splitTrackTitle(state.title);
+    const artistEl = root.querySelector('.mini-artist');
+    const titleEl = root.querySelector('.mini-title');
+    if (artistEl) artistEl.textContent = parsed.artist;
+    if (titleEl) titleEl.textContent = parsed.title;
+
+    const lyric = root.querySelector('.mini-lyric span');
+    const text = state.original || t('暂无同步歌词');
+    if (lyric && lyric.textContent !== text) {
+      lyric.textContent = text;
+      lyric.classList.remove('scrolling');
+      lyric.getAnimations().forEach(animation => animation.cancel());
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        lyric.animate(
+          [
+            { opacity: 0, transform: 'translateY(6px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+          ],
+          { duration: 240, easing: 'ease-out' }
+        );
+      }
+      requestAnimationFrame(() => {
+        const overflow = lyric.scrollWidth - lyric.parentElement.clientWidth;
+        if (overflow > 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          lyric.style.setProperty('--lyric-overflow', overflow + 'px');
+          lyric.style.setProperty('--lyric-duration', Math.max(5, overflow / 24 + 3) + 's');
+          lyric.classList.add('scrolling');
+        }
+      });
+    }
+
+    const playBtn = root.querySelector('.play');
+    if (playBtn) playBtn.innerHTML = icon(state.paused ? 'play' : 'pause');
+
+    // 关键修复：精准定位封面 .art img，绝不误选到前置的自定义背景 .mini-background-media！
+    const coverImg = root.querySelector('.art img');
+    const nextCover = state.cover || 'assets/elma.svg';
+    if (coverImg && nextCover !== lastMiniCover) {
+      lastMiniCover = nextCover;
+      coverImg.src = nextCover;
+    }
+  } else {
+    const playBtn = root.querySelector('.lyric-play');
+    if (playBtn) playBtn.innerHTML = icon(state.paused ? 'play' : 'pause');
+    const originalEl = root.querySelector('.original');
+    const translationEl = root.querySelector('.translation');
+    const nextOriginal = state.original || t('暂无同步歌词');
+    const nextTranslation = state.translation || '';
+    if (originalEl && nextOriginal !== lastLyricLine) {
+      lastLyricLine = nextOriginal;
+      originalEl.textContent = nextOriginal;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        originalEl.getAnimations().forEach(a => a.cancel());
+        originalEl.animate(
+          [
+            { opacity: 0.35, transform: 'translateY(3px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+          ],
+          { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' }
+        );
+      }
+    }
+    if (translationEl) translationEl.textContent = nextTranslation;
+  }
+});

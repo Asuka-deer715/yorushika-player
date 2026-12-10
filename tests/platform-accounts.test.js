@@ -14,6 +14,7 @@ test('QQ 音乐扫码登录、加密隔离、缓存、会员探测与歌单曲�
   let statusCalls = 0;
   let playlistCalls = 0;
   let lastDetailQuery = '';
+  let statusFailed = false;
 
   const electron = {
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
@@ -41,9 +42,10 @@ test('QQ 音乐扫码登录、加密隔离、缓存、会员探测与歌单曲�
       if (url.pathname === '/login/status') {
         statusCalls++;
         assert.equal(req.headers.get('X-QQ-Session'), 'secret-qq-session');
+        if(statusFailed)return new Response(JSON.stringify({code:502}));
         return new Response(JSON.stringify({ code: 200, data: { profile: { nick: 'QQ听众' } } }));
       }
-      if (url.pathname === '/search') return new Response(JSON.stringify({code:200,items:[{mid:'001abc',name:'春泥棒',singer:[{name:'ヨルシカ'}]}]}));
+      if (url.pathname === '/search') return new Response(JSON.stringify({code:200,items:url.searchParams.get('keyword').includes('雲を抜け')?[{mid:'001UsFL62ogT42',name:'雲を抜け風下へ私だけ',title:'雲を抜け風下へ私だけ (Beyond the Clouds, Only Me Downwind)',artists:['ヨルシカ'],album:'雲を抜け風下へ私だけ'}]:[{mid:'001abc',name:'春泥棒',singer:[{name:'ヨルシカ'}]}]}));
       if (url.pathname === '/user/vip') {
         return new Response(JSON.stringify({ code: 200, data: { vipLevel: 'green' } }));
       }
@@ -102,6 +104,8 @@ test('QQ 音乐扫码登录、加密隔离、缓存、会员探测与歌单曲�
     assert.equal(qr, 'data:image/png;base64,QQ==');
     const code = await handlers.get('platform:poll')(event, 'qq');
     assert.equal(code, 803);
+    assert.equal(handlers.get('platform:has-session')(event,'qq'),true);
+    assert.throws(()=>handlers.get('platform:has-session')({senderFrame:{url:'https://evil'},sender:{mainFrame:frame}},'qq'));
 
     // 校验状态、会员探测与 30 秒缓存命中
     const st1 = await handlers.get('platform:status')(event, 'qq');
@@ -126,6 +130,13 @@ test('QQ 音乐扫码登录、加密隔离、缓存、会员探测与歌单曲�
     await assert.rejects(handlers.get('platform:search')(event,'qq','x'.repeat(61)));
     await Promise.all([handlers.get('platform:status')(event,'qq',true),handlers.get('platform:status')(event,'qq',true)]);
     assert.equal(statusCalls,2);
+    statusFailed=true;
+    const uncertain=await handlers.get('platform:status')(event,'qq',true);
+    assert.equal(uncertain.loggedIn,true);assert.equal(uncertain.hasSession,true);assert.ok(uncertain.statusError);
+    const cloud=await handlers.get('platform:search')(event,'qq','雲を抜け風下へ私だけ');
+    assert.deepEqual(cloud,[{id:'001UsFL62ogT42',title:'雲を抜け風下へ私だけ',artist:'ヨルシカ',album:'雲を抜け風下へ私だけ'}]);
+    statusFailed=false;
+    assert.equal((await handlers.get('platform:status')(event,'qq',true)).loggedIn,true);
     // 校验「我喜欢」歌单（dir:201）曲目读取
     const tracks = await handlers.get('platform:tracks')(event, 'qq', 'dir:201');
     assert.match(lastDetailQuery, /dirid=201/);
@@ -137,6 +148,7 @@ test('QQ 音乐扫码登录、加密隔离、缓存、会员探测与歌单曲�
 
     // 登出后清理状态与缓存
     await handlers.get('platform:logout')(event, 'qq');
+    assert.equal(handlers.get('platform:has-session')(event,'qq'),false);
     assert.deepEqual(await handlers.get('platform:status')(event, 'qq'), { loggedIn: false });
     await assert.rejects(handlers.get('platform:search')(event,'qq','春泥棒'));
   } finally {

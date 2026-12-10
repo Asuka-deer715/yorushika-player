@@ -7,11 +7,14 @@ import type { StoryGroup } from './story-material-groups.js';
 export type StoryChapterKey =
   | 'prologue'
   | 'meeting'
+  | 'amy-departure'
   | 'amy-journey'
   | 'elma-journey'
   | 'echo'
   | 'plagiarism'
-  | 'creation';
+  | 'plagiarism-boy'
+  | 'creation'
+  | 'creation-moon';
 
 export interface StoryUnlockRecord {
   unlockedAt: string;
@@ -30,15 +33,48 @@ export interface StoryDiscoveryEvent {
 }
 
 export const STORY_UNLOCK_STORAGE_KEY = 'story-timeline-unlocks';
+export const THEME_451_UNLOCK_KEY = 'theme-451-unlocked';
+
+export const ALL_STORY_CHAPTER_KEYS: StoryChapterKey[] = [
+  'prologue',
+  'meeting',
+  'amy-departure',
+  'amy-journey',
+  'elma-journey',
+  'echo',
+  'plagiarism',
+  'plagiarism-boy',
+  'creation',
+  'creation-moon',
+];
+
+/** 统计当前已拾得的故事篇章数（满分 10 篇）。 */
+export function countUnlockedStoryChapters(): number {
+  const state = loadStoryUnlockState();
+  return ALL_STORY_CHAPTER_KEYS.filter(k => Boolean(state.chapters[k])).length;
+}
+
+/** 校验隐藏主题「451」是否已解锁（集齐全部 10 篇故事线即永久点亮）。 */
+export function is451ThemeUnlocked(): boolean {
+  try {
+    if (globalThis.localStorage?.getItem(THEME_451_UNLOCK_KEY) === 'true') return true;
+  } catch {
+    // 忽略存储读取失败
+  }
+  return countUnlockedStoryChapters() >= ALL_STORY_CHAPTER_KEYS.length;
+}
 
 export const CHAPTER_TITLES: Record<StoryChapterKey, string> = {
-  prologue: '序章 · 两张专辑，一段彼此回应的故事',
-  meeting: '第一章 · 艾米与艾尔玛',
-  'amy-journey': '第二章 · 艾米的旅途',
-  'elma-journey': '第三章 · 艾尔玛的旅途',
-  echo: '第四章 · 从《エルマ》到《エイミー》',
-  plagiarism: '《盗作》 · 音乐窃贼的独白',
-  creation: '《創作》 · 关于春与创作的五曲',
+  prologue: '序章 · 寄往艾尔玛的木箱',
+  meeting: '第一章 · 东京街角、咖啡与夏夜',
+  'amy-departure': '第二章 · 雨后的街与告别之意',
+  'amy-journey': '第三章 · 瑞典尽头的最后一封信',
+  'elma-journey': '第四章 · 沿着足迹启程的艾尔玛',
+  echo: '第五章 · 湖畔、鹦鹉螺与回声',
+  plagiarism: '第六章 · 音乐窃贼的自白',
+  'plagiarism-boy': '第七章 · 少年、夏夜与逃亡',
+  creation: '第八章 · 强盗、花束与春泥棒',
+  'creation-moon': '第九章 · 创作与谎言之月',
 };
 
 export const KEEPSAKE_TITLES: Record<StoryGroup, { date: string; title: string; hint: string }> = {
@@ -47,11 +83,17 @@ export const KEEPSAKE_TITLES: Record<StoryGroup, { date: string; title: string; 
   august31: { date: '8 / 31', title: '斯德哥尔摩老城照片与 8 月 31 日手记', hint: '聆听《8/31》或《エルマ》专辑曲目拾得' },
 };
 
-const MEETING_TRACKS = ['八月、某、月明かり', '詩書きとコーヒー', '7/13', '踊ろうぜ', 'パレード'];
-const AMY_TRACKS = ['六月は雨上がりの街を書く', '五月は花緑青の窓辺から', '夜紛い', '5/6', '4/10', 'だから僕は音楽を辞めた'];
-const ELMA_TRACKS = releases.find(r => r.id === '2')?.tracks ?? [];
-const PLAGIARISM_TRACKS = releases.find(r => r.id === '15')?.tracks ?? [];
-const CREATION_TRACKS = releases.find(r => r.id === '18')?.tracks ?? [];
+// 严格按 10 个叙事站点划分曲目：每首歌只点亮所属的 1 篇，拉长探索节奏
+const PROLOGUE_TRACKS = ['8/31', '藍二乗', '蓝二乘', '藍二乘', '蓝二乗'];
+const MEETING_TRACKS = ['八月、某、月明かり', '詩書きとコーヒー', '7/13', '踊ろうぜ'];
+const AMY_DEPARTURE_TRACKS = ['六月は雨上がりの街を書く', '五月は花緑青の窓辺から', '夜紛い', 'パレード'];
+const AMY_JOURNEY_TRACKS = ['5/6', '4/10', 'だから僕は音楽を辞めた', 'エルマ'];
+const ELMA_JOURNEY_TRACKS = ['車窓', '憂一乗', '夕凪、某、花惑い', '雨とカプチーノ', '心に穴が空いた', '森の教会'];
+const ECHO_TRACKS = ['湖の街', '神様のダンス', '雨晴るる', '歩く', '声', 'エイミー', '海底、月明かり', 'ノーチラス'];
+const PLAGIARISM_TRACKS = ['音楽泥棒の自白', '昼鳶', '春ひさぎ', '青年期、空き巣', '盗作'];
+const PLAGIARISM_BOY_TRACKS = ['爆弾魔', 'レプリカント', '花人局', '朱夏期、音楽泥棒', '思想犯', '逃亡', '幼年期、思い出の中', '夜行', '花に亡霊'];
+const CREATION_TRACKS = ['強盗と花束', '春泥棒', '風を食む'];
+const CREATION_MOON_TRACKS = ['創作', '嘘月'];
 
 /** 从文件名或在线标题中清洗出纯歌曲名，用于与夜鹿作品曲目比对。 */
 export function cleanSongTitleForStory(rawName: string): string {
@@ -74,43 +116,35 @@ export function resolveStoryDiscovery(rawName: string): {
   const chapters = new Set<StoryChapterKey>();
   const keepsakes = new Set<StoryGroup>();
 
-  if (sameSongTitle(cleanTitle, '8/31')) {
+  if (matchesAny(cleanTitle, PROLOGUE_TRACKS)) {
     chapters.add('prologue');
-    keepsakes.add('august31');
-  }
-  if (matchesAny(cleanTitle, ['藍二乗', '蓝二乘', '藍二乘', '蓝二乗'])) {
-    chapters.add('prologue');
-    keepsakes.add('ainijou');
-  }
-  if (matchesAny(cleanTitle, MEETING_TRACKS)) {
-    chapters.add('prologue');
+    if (sameSongTitle(cleanTitle, '8/31')) keepsakes.add('august31');
+    if (matchesAny(cleanTitle, ['藍二乗', '蓝二乘', '藍二乘', '蓝二乗'])) keepsakes.add('ainijou');
+  } else if (matchesAny(cleanTitle, MEETING_TRACKS)) {
     chapters.add('meeting');
-  }
-  if (matchesAny(cleanTitle, AMY_TRACKS)) {
-    chapters.add('prologue');
+  } else if (matchesAny(cleanTitle, AMY_DEPARTURE_TRACKS)) {
+    chapters.add('amy-departure');
+  } else if (matchesAny(cleanTitle, AMY_JOURNEY_TRACKS)) {
     chapters.add('amy-journey');
-    if (sameSongTitle(cleanTitle, 'だから僕は音楽を辞めた')) keepsakes.add('march14');
-  }
-  if (sameSongTitle(cleanTitle, 'エルマ')) {
-    chapters.add('prologue');
-    chapters.add('echo');
-    keepsakes.add('march14');
-  }
-  if (sameSongTitle(cleanTitle, 'エイミー')) {
-    chapters.add('elma-journey');
-    chapters.add('echo');
-    keepsakes.add('march14');
-  }
-  if (matchesAny(cleanTitle, ELMA_TRACKS)) {
+    if (sameSongTitle(cleanTitle, 'だから僕は音楽を辞めた') || sameSongTitle(cleanTitle, 'エルマ')) {
+      keepsakes.add('march14');
+    }
+  } else if (matchesAny(cleanTitle, ELMA_JOURNEY_TRACKS)) {
     chapters.add('elma-journey');
     if (sameSongTitle(cleanTitle, '森の教会')) keepsakes.add('march14');
-    else if (!sameSongTitle(cleanTitle, 'エイミー')) keepsakes.add('august31');
-  }
-  if (matchesAny(cleanTitle, PLAGIARISM_TRACKS)) {
+    else keepsakes.add('august31');
+  } else if (matchesAny(cleanTitle, ECHO_TRACKS)) {
+    chapters.add('echo');
+    if (sameSongTitle(cleanTitle, 'エイミー')) keepsakes.add('march14');
+    else keepsakes.add('august31');
+  } else if (matchesAny(cleanTitle, PLAGIARISM_TRACKS)) {
     chapters.add('plagiarism');
-  }
-  if (matchesAny(cleanTitle, CREATION_TRACKS)) {
+  } else if (matchesAny(cleanTitle, PLAGIARISM_BOY_TRACKS)) {
+    chapters.add('plagiarism-boy');
+  } else if (matchesAny(cleanTitle, CREATION_TRACKS)) {
     chapters.add('creation');
+  } else if (matchesAny(cleanTitle, CREATION_MOON_TRACKS)) {
+    chapters.add('creation-moon');
   }
 
   return { chapters: [...chapters], keepsakes: [...keepsakes], cleanTitle };
@@ -177,7 +211,17 @@ export function applyStoryDiscovery(rawName: string, now = new Date()): StoryDis
   }
 
   if (!newChapters.length && !newKeepsakes.length) return null;
+  const was451 = is451ThemeUnlocked();
   saveStoryUnlockState(state);
+  const now451 = ALL_STORY_CHAPTER_KEYS.every(k => Boolean(state.chapters[k]));
+  if (now451 && !was451) {
+    try {
+      globalThis.localStorage?.setItem(THEME_451_UNLOCK_KEY, 'true');
+    } catch {
+      // 忽略存储写入失败
+    }
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('theme-451-unlocked'));
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('story-unlock-updated', { detail: { newChapters, newKeepsakes } }));
   }
@@ -220,7 +264,7 @@ export function showStoryKeepsakeToast(event: StoryDiscoveryEvent, onOpenStory: 
 
 /**
  * 监听播放器真实聆听进度：
- * 需连续/累计有效聆听满阈值（常规曲目 15 秒，短过场曲取时长的 35% 且至少 5 秒）才触发解锁，防止切歌误触。
+ * 需连续/累计有效聆听满阈值（常规曲目 30 秒，短过场曲取时长的 35% 且至少 8 秒）才触发解锁，防止切歌误触。
  */
 export function installStoryUnlockTracker(player: Player, onOpenStory: () => void) {
   let trackId = '';
@@ -251,8 +295,8 @@ export function installStoryUnlockTracker(player: Player, onOpenStory: () => voi
     }
     lastWall = now;
 
-    const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 45;
-    const threshold = Math.max(5, Math.min(15, duration * 0.35));
+    const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 90;
+    const threshold = Math.max(8, Math.min(30, duration * 0.35));
     if (listened >= threshold) {
       evaluated = true;
       const unlocked = applyStoryDiscovery(current.name);

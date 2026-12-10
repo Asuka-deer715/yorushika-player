@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { ipcMain, safeStorage, net } = require('electron');
+const mediaFetch=process.versions?.electron?require('./media-fetch.cjs').createMediaFetch((url,opts)=>net.fetch(url,opts)):(url,opts)=>net.fetch(url,opts);
 const { InFlightRequests, withinDeadline } = require('./inflight-requests.cjs');
 const { createPlatformAudio, validTrackId } = require('./platform-audio.cjs');
 const { mergeLyricTracks, timedCount, fetchNeteasePublicLyrics } = require('./cross-platform-lyrics.cjs');
@@ -44,9 +45,9 @@ function extractKugouTitle(song) {
 function mapQqTrack(song) {
   const id = String(song?.mid ?? song?.songmid ?? song?.id ?? song?.songid ?? '').trim();
   const title = String(song?.name ?? song?.title ?? song?.songname ?? '').trim();
-  const singers = Array.isArray(song?.singer) ? song.singer : [];
-  const artist = singers.map(s => String(s?.name || s?.title || '').trim()).filter(Boolean).join(' / ');
-  const album = String(song?.album?.name ?? song?.album?.title ?? song?.albumname ?? '').trim();
+  const singers = Array.isArray(song?.singer) ? song.singer : Array.isArray(song?.artists) ? song.artists : [];
+  const artist = singers.map(s => typeof s==='string'?s.trim():String(s?.name || s?.title || '').trim()).filter(Boolean).join(' / ') || String(song?.artist ?? song?.singername ?? song?.singer_name ?? '').trim();
+  const album = String(song?.album?.name ?? song?.album?.title ?? song?.albumname ?? (typeof song?.album==='string'?song.album:'')).trim();
   const albumMid = String(song?.album?.mid ?? song?.albummid ?? '');
   const cover = /^[A-Za-z0-9]{1,80}$/.test(albumMid) ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg` : '';
   return id && title ? { id, title, artist, ...(album ? { album } : {}), ...(cover ? { cover } : {}) } : null;
@@ -74,6 +75,7 @@ function parseKugouMember(body) {
 function registerAccounts(root, entry) {
   const file = path.join(root, 'platform-accounts.enc');
   let state = { secret: crypto.randomBytes(32).toString('hex'), qq: '', kugou: null };
+  let sessionUnreadable=false;
   const keys = { qq: '', kugou: '' };
   const statusCache = { qq: null, kugou: null };
   const statusPending = { qq: null, kugou: null };
@@ -125,7 +127,8 @@ function registerAccounts(root, entry) {
         };
       }
     } catch {
-      // 加密文件损坏时保持默认未登录状态
+      // 不覆盖读不出的文件；明确提示重登，不能伪装为搜索无结果。
+      sessionUnreadable=true;
     }
   }
 
@@ -133,6 +136,7 @@ function registerAccounts(root, entry) {
     if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(file, safeStorage.encryptString(JSON.stringify(state)));
+    sessionUnreadable=false;
   }
 
   function clearCache(p) {
@@ -280,6 +284,7 @@ function registerAccounts(root, entry) {
         const token = state.qq;
         const [r, member] = await Promise.all([qq('/login/status', {}, token), probeQqMember(token)]);
         if (sessionKey(p) !== currentKey) return { loggedIn: false };
+        if(r.json?.code!==200)throw Error('QQ 音乐状态接口暂不可用');
         const profile = r.json?.data?.profile;
         if (profile) {
           if (sessionKey(p) !== currentKey) return { loggedIn: false };
@@ -295,6 +300,11 @@ function registerAccounts(root, entry) {
     statusPending[p] = work;
     try {
       return await work;
+    } catch {
+      // 只暴露会话是否仍在本机，不把网络失败缓存为退出；取流仍需服务端确认完整权限。
+      if(sessionKey(p)!==currentKey)return {loggedIn:false};
+      const previous=statusCache[p]?.key===currentKey?statusCache[p].value:null;
+      return {...(previous?.loggedIn?previous:{loggedIn:false}),hasSession:true,statusError:'账号状态暂无法确认'};
     } finally {
       if (statusPending[p] === work) statusPending[p] = null;
     }
@@ -362,6 +372,8 @@ function registerAccounts(root, entry) {
     return code;
   });
 
+  // 起播只读取本机会话存在性，不依赖可能超时/过期缓存的个人资料接口。
+  ipcMain.handle('platform:has-session', (e,p)=>{auth(e,p);if(sessionUnreadable)throw Error('本机登录凭证无法读取，请重新登录该音乐账号');return Boolean(sessionKey(p));});
   ipcMain.handle('platform:status', async (e, p, force = false) => {
     auth(e, p);
     return readStatus(p, Boolean(force));
@@ -453,7 +465,7 @@ function registerAccounts(root, entry) {
     kugouCall,
     sessionKey,
     getKugouSession: ensureKugouSession,
-    fetch: (url, options) => net.fetch(url, options),
+    fetch: mediaFetch,
   });
   ipcMain.handle('platform:playback-error', (e, p, id) => {
     auth(e, p);

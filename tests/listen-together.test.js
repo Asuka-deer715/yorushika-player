@@ -258,3 +258,52 @@ test('退房丢弃队列中的旧账号检查，不被积压请求拖延',async(
  assert.equal(f.calls.filter(x=>x.name==='listentogether_status').length,1);
  assert.ok((await results).slice(1).every(x=>x.status==='rejected'));
 });
+test('普通心跳进度即使反复倒退也不刷新同曲播放基准或操作修订号',async()=>{
+ const f=fixture();try{await f.room.create();const before=f.room.snapshot().playback;
+ for(const progress of [90000,0,100,20000,5]){f.remote.playback={songId:'11',playStatus:'PAUSE',progress};await f.room.poll();const pb=f.room.snapshot().playback;assert.equal(pb.positionMs,before.positionMs);assert.equal(pb.revision,before.revision);}
+ }finally{await f.room.leave();}
+});
+test('远端明确SEEK只消费一次，重复/乱序命令和后续旧进度不覆盖已执行位置',async()=>{
+ const f=fixture();try{await f.room.create();let seq=10;
+ f.setHook(async name=>name==='listentogether_heatbeat'?ok({commandInfo:{targetSongId:'11',playStatus:'PAUSE',progress:9000,commandType:'seek',userId:'33',serverSeq:seq}}):undefined);
+ await f.room.poll();const pb=f.room.snapshot().playback;assert.equal(pb.positionMs,9000);assert.equal(pb.operation.type,'SEEK');assert.equal(pb.operation.origin,'remote');
+ await f.room.poll();assert.equal(f.room.snapshot().playback.revision,pb.revision);seq=9;await f.room.poll();assert.equal(f.room.snapshot().playback.revision,pb.revision);
+ f.setHook(undefined);await f.room.poll();assert.equal(f.room.snapshot().playback.positionMs,9000);
+ }finally{await f.room.leave();}
+});
+test('本机采样只供官方心跳，不发送控播或改写房间操作；非法输入拒绝',async()=>{
+ const f=fixture();try{await f.room.create();const before=f.room.snapshot().playback;
+ f.room.sample({songId:'11',positionMs:54321,playing:false});await f.room.poll();const heartbeat=f.calls.filter(x=>x.name==='listentogether_heatbeat').at(-1);
+ assert.equal(heartbeat.args.progress,54321);assert.equal(f.room.snapshot().playback.revision,before.revision);assert.equal(f.calls.filter(x=>x.name==='listentogether_play_command').length,0);
+ assert.throws(()=>f.room.sample({songId:'11',positionMs:NaN,playing:true}));assert.throws(()=>f.room.sample({songId:'11',positionMs:1,playing:true,cookie:'no'}));
+ }finally{await f.room.leave();}
+});
+test('本机主动拖动后的普通迟到快照不能回滚，操作标记保留本机来源',async()=>{
+ const f=fixture();try{await f.room.create();await f.room.reportCommand({commandType:'SEEK',songId:'11',positionMs:45000,playing:false});
+ f.remote.playback={songId:'11',playStatus:'PAUSE',progress:1000};await f.room.poll();const pb=f.room.snapshot().playback;assert.equal(pb.positionMs,45000);assert.equal(pb.operation.origin,'local');
+ }finally{await f.room.leave();}
+});
+test('前端决策：入房/换歌对齐一次，普通进度不seek，明确拖动一次，启停不覆盖位置',async()=>{
+ const {togetherOperationAction}=await import('../dist/browser/desktop/online/together-operation.js');
+ const pb={track:{songId:'11'},playing:true,positionMs:10000},seen=new Set();
+ assert.equal(togetherOperationAction(pb,'netease:11','',seen),'align');
+ for(const positionMs of [0,80000,10])assert.equal(togetherOperationAction({...pb,positionMs},'netease:11','netease:11',seen),'none');
+ const seek={...pb,operation:{id:'remote-1',type:'SEEK',origin:'remote'}};assert.equal(togetherOperationAction(seek,'netease:11','netease:11',seen),'seek');seen.add('remote-1');assert.equal(togetherOperationAction(seek,'netease:11','netease:11',seen),'none');
+ for(const type of ['PLAY','PAUSE'])assert.equal(togetherOperationAction({...pb,operation:{id:type,type,origin:'remote'}},'netease:11','netease:11',seen),'state');
+ assert.equal(togetherOperationAction({...seek,operation:{...seek.operation,id:'local',origin:'local'}},'netease:11','netease:11',seen),'none');
+});
+test('已识别的远端暂停/继续不被后续无标识旧状态覆盖；自身SEEK回声不重新执行',async()=>{
+ const f=fixture();try{await f.room.create();await f.room.reportCommand({commandType:'SEEK',songId:'11',positionMs:10000,playing:false});const revision=f.room.snapshot().playback.revision;
+ f.setHook(async name=>name==='listentogether_heatbeat'?ok({commandInfo:{targetSongId:'11',playStatus:'PAUSE',progress:10000,commandType:'SEEK',commandId:'self-echo',userId:'22',clientSeq:1}}):undefined);await f.room.poll();assert.equal(f.room.snapshot().playback.revision,revision);
+ f.setHook(async name=>name==='listentogether_heatbeat'?ok({commandInfo:{targetSongId:'11',playStatus:'PLAY',progress:12000,commandType:'PLAY',commandId:'peer-play',userId:'33',serverSeq:20}}):undefined);await f.room.poll();assert.equal(f.room.snapshot().playback.playing,true);assert.equal(f.room.snapshot().playback.operation.id,'33:peer-play');
+ }finally{await f.room.leave();}
+});
+test('远端seek在长时间缓冲后才触发seeked也不回发，真正用户拖到别处仍可同步',async()=>{
+ const {TogetherSeekEcho}=await import('../dist/browser/desktop/online/together-operation.js');const echo=new TogetherSeekEcho();echo.expect('netease:11',45000);assert.equal(echo.consume('netease:11',45020),true);assert.equal(echo.consume('netease:11',45020),false);
+ echo.expect('netease:11',45000);assert.equal(echo.consume('netease:11',10000),false);echo.expect('netease:11',45000);assert.equal(echo.consume('netease:12',45000),false);
+});
+test('没有顺序信息的进度/随机ID不猜测拖动；有顺序的操作可一次消费',()=>{
+ const {OperationGate}=require('../src/main/listen-together/operation-gate.cjs');const gate=new OperationGate();
+ assert.equal(gate.accept({progress:30000}),null);assert.equal(gate.accept({commandType:'SEEK',commandId:'random-id'}),null);
+ assert.equal(gate.accept({commandType:'SEEK',commandId:'new',userId:33,serverSeq:2}).type,'SEEK');assert.equal(gate.accept({commandType:'SEEK',commandId:'old',userId:33,serverSeq:1}),null);
+});

@@ -44,10 +44,16 @@ const introWindows=new WeakSet();
 const dialogBackdrops=new WeakMap();
 const {captionColors,defaults:captionDefaults}=require('./window/titlebar-colors.cjs');
 function updateCaption(window){
-  if(introWindows.has(window))return;
+  if(introWindows.has(window)){
+    // 开场动画期间让原生标题栏按钮与当前主题底色融合，避免固定深色色块穿帮
+    const introBg=(windowColors.get(window)??captionDefaults).color;
+    window.setTitleBarOverlay({color:introBg,symbolColor:introBg});
+    return;
+  }
   window.setTitleBarOverlay(captionColors(windowColors.get(window)??captionDefaults,dialogBackdrops.get(window)??[]));
 }
 let sourceStore;
+let bilibiliVideo;
 let collectionStore;
 let store;
 const entryPath = path.join(__dirname, '..', 'desktop', 'index.html');
@@ -106,7 +112,7 @@ app.whenReady().then(() => {
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||typeof active!=='boolean')throw new Error('不允许的调用');
     const window=BrowserWindow.fromWebContents(event.sender);
     if(active)introWindows.add(window);else introWindows.delete(window);
-    if(active)window.setTitleBarOverlay({color:'#17242c',symbolColor:'#17242c'});else updateCaption(window);
+    updateCaption(window);
     window.setClosable(!active);window.setMinimizable(!active);window.setMaximizable(!active);
   });
   ipcMain.handle('appearance:colors',(event,background,foreground)=>{
@@ -116,7 +122,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('appearance:dialog-backdrops',(event,layers)=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||!Array.isArray(layers)||layers.length>32||!layers.every(layer=>layer&&['r','g','b','a'].every(key=>Number.isFinite(layer[key])&&layer[key]>=0&&layer[key]<=(key==='a'?1:255))))throw new Error('无效的弹窗遮罩');
-    const window=BrowserWindow.fromWebContents(event.sender);dialogBackdrops.set(window,layers);updateCaption(window);
+    const window=BrowserWindow.fromWebContents(event.sender);dialogBackdrops.set(window,layers);bilibiliVideo?.setObscured(window,layers.length>0);updateCaption(window);
   });
   store = new LibraryStore(path.join(dataRoot, 'library.sqlite'));
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
@@ -124,6 +130,8 @@ app.whenReady().then(() => {
   require('./sharing/sharing-ipc.cjs').registerSharing(entryUrl);
   sourceStore = new OnlineSourceStore(path.join(dataRoot, 'library.sqlite'));
   registerOnlineSourcesIpc(sourceStore, collectionStore, entryUrl);
+  require('./online/bilibili-login.cjs').registerBilibiliLogin(entryUrl);
+  bilibiliVideo=require('./online/bilibili-video.cjs').registerBilibiliVideo(entryUrl,sourceStore);
   registerLibraryIpc(new LibraryService(store), entryUrl);
   const subtitleOverlay=require('./subtitles/subtitle-overlay.cjs').registerSubtitleOverlay(dataRoot,entryUrl,store);
   const platformAccounts=require('./online/platform-accounts.cjs').registerAccounts(dataRoot,entryUrl);

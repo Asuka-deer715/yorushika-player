@@ -28,6 +28,7 @@ function registerListenTogether(entry, account) {
     command: (_event, input) => room.reportCommand(input),
     playlist: (_event, ids) => room.syncPlaylist(ids),
     sync: (_event, input) => room.sync(input),
+    sample: (_event, input) => room.sample(input),
     ready: (_event, revision, value) => room.ready(revision, value),
     reaction: () => room.reaction(),
     advice: (_event, position, ready) => room.advice(position, ready),

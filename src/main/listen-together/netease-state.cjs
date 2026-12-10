@@ -62,4 +62,6 @@ function playback(body) {
   if (!P.id(songId) || !['PLAY', 'PAUSE'].includes(status) || !P.number(positionMs, 0, 86400000)) return undefined;
   return { songId, playing: status === 'PLAY', positionMs };
 }
-module.exports = { data, roomInfo, roomId, ended, check, avatar, members, track, playlist, version, playback };
+// 仅提取命令容器，不把普通 playStatus 的进度字段包装成操作。
+function operation(body){const value=data(body);let command=value?.commandInfo??value?.playCommand?.commandInfo??value?.playCommand;if(typeof command==='string'){try{command=JSON.parse(command);}catch{return null;}}return command;}
+module.exports = { data, roomInfo, roomId, ended, check, avatar, members, track, playlist, version, playback, operation };

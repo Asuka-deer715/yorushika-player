@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('library', library);
 
 import type { CollectionApi } from '../shared/collection';
 const collection: CollectionApi = {
+ chorus:id=>ipcRenderer.invoke('collection:chorus',id).catch(()=>[]),
  autoMetadata:id=>ipcRenderer.invoke('collection:auto-metadata',id),
  catalogVideos:()=>ipcRenderer.invoke('catalog:videos'),addCatalogVideo:(release,track,video)=>ipcRenderer.invoke('catalog:video-add',release,track,video),removeCatalogVideo:(release,track,video)=>ipcRenderer.invoke('catalog:video-remove',release,track,video),
  catalogAssignments:()=>ipcRenderer.invoke('catalog:assignments'),assignCatalog:(media,release,track)=>ipcRenderer.invoke('catalog:assign',media,release,track),unassignCatalog:media=>ipcRenderer.invoke('catalog:unassign',media),
@@ -40,7 +41,12 @@ const collection: CollectionApi = {
 contextBridge.exposeInMainWorld('collection',collection);
 
 import type { OnlineSourcesApi } from '../shared/online-sources';
-const sources:OnlineSourcesApi={list:()=>ipcRenderer.invoke('sources:list'),add:(input,title)=>ipcRenderer.invoke('sources:add',input,title),remove:key=>ipcRenderer.invoke('sources:remove',key),open:key=>ipcRenderer.invoke('sources:open',key),lyrics:(key,mediaId)=>ipcRenderer.invoke('sources:lyrics',key,mediaId)};
+const sources:OnlineSourcesApi={
+ bilibiliVideoOpen:(key,bounds)=>ipcRenderer.invoke('sources:bilibili-video-open',key,bounds),
+ bilibiliVideoBounds:bounds=>ipcRenderer.invoke('sources:bilibili-video-bounds',bounds),
+ bilibiliVideoControl:(action,value)=>ipcRenderer.invoke('sources:bilibili-video-control',action,value),
+ bilibiliVideoStop:()=>ipcRenderer.invoke('sources:bilibili-video-stop'),
+ onBilibiliVideoState:callback=>{const listener:Parameters<typeof ipcRenderer.on>[1]=(_event,state)=>callback(state);ipcRenderer.on('sources:bilibili-video-state',listener);return ()=>ipcRenderer.removeListener('sources:bilibili-video-state',listener);},bilibiliStatus:()=>ipcRenderer.invoke('sources:bilibili-status'),bilibiliLogin:()=>ipcRenderer.invoke('sources:bilibili-login'),bilibiliLogout:()=>ipcRenderer.invoke('sources:bilibili-logout'),list:()=>ipcRenderer.invoke('sources:list'),add:(input,title)=>ipcRenderer.invoke('sources:add',input,title),remove:key=>ipcRenderer.invoke('sources:remove',key),open:key=>ipcRenderer.invoke('sources:open',key),lyrics:(key,mediaId)=>ipcRenderer.invoke('sources:lyrics',key,mediaId)};
 contextBridge.exposeInMainWorld('sources',sources);
 
 contextBridge.exposeInMainWorld('appearance',{setDialogBackdrops:(layers:{r:number;g:number;b:number;a:number}[])=>ipcRenderer.invoke('appearance:dialog-backdrops',layers),setIntro:(active:boolean)=>ipcRenderer.invoke('appearance:intro',active),whenVisible:()=>ipcRenderer.invoke('appearance:visible'),setColors:(background:string,foreground:string)=>ipcRenderer.invoke('appearance:colors',background,foreground)});
@@ -59,11 +65,11 @@ contextBridge.exposeInMainWorld('homeGallery',{get:()=>ipcRenderer.invoke('home-
 
 contextBridge.exposeInMainWorld('storySources',{open:(url:string)=>ipcRenderer.invoke('story:source',url),details:()=>ipcRenderer.invoke('story:details')});
 import type {NeteaseApi} from '../shared/netease';
-const netease:NeteaseApi={songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),qr:()=>ipcRenderer.invoke('netease:qr'),poll:()=>ipcRenderer.invoke('netease:poll'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
+const netease:NeteaseApi={hasSession:()=>ipcRenderer.invoke('netease:has-session'),songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),qr:()=>ipcRenderer.invoke('netease:qr'),poll:()=>ipcRenderer.invoke('netease:poll'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
 contextBridge.exposeInMainWorld('netease',netease);
 
 import type {PlatformAccountsApi} from '../shared/platform-accounts';
-const platformAccounts:PlatformAccountsApi={search:(p,query)=>ipcRenderer.invoke('platform:search',p,query),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:p=>ipcRenderer.invoke('platform:qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
+const platformAccounts:PlatformAccountsApi={hasSession:p=>ipcRenderer.invoke('platform:has-session',p),search:(p,query)=>ipcRenderer.invoke('platform:search',p,query),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:p=>ipcRenderer.invoke('platform:qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
 contextBridge.exposeInMainWorld('platformAccounts',platformAccounts);
 
 import type {ListenTogetherApi} from '../shared/listen-together';
@@ -75,6 +81,7 @@ const listenTogether:ListenTogetherApi={
  syncPlaylist:ids=>ipcRenderer.invoke('listen-together:playlist',ids),
  joinRoom:(invite,name)=>ipcRenderer.invoke('listen-together:join',invite,name),
  leaveRoom:()=>ipcRenderer.invoke('listen-together:leave'),getState:()=>ipcRenderer.invoke('listen-together:state'),
+ samplePlayback:value=>ipcRenderer.invoke('listen-together:sample',value),
  syncPlayback:state=>ipcRenderer.invoke('listen-together:sync',state),setReady:(revision,ready)=>ipcRenderer.invoke('listen-together:ready',revision,ready),
  sendReaction:(kind,seed)=>ipcRenderer.invoke('listen-together:reaction',kind,seed),
  getSyncAdvice:(position,ready)=>ipcRenderer.invoke('listen-together:advice',position,ready),

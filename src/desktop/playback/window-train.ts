@@ -1,6 +1,8 @@
 import type { Player } from './player.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { SharedAudioAnalysis } from './shared-audio-analysis.js';
+import { applyLyricFonts } from '../lyrics/lyric-font-settings.js';
+import { applyLyricColor } from '../lyrics/lyric-color-settings.js';
 import { resolveWindowMvCandidates, resolveOnlineWindowMv, followWindowMv, type WindowMvCandidate } from './window-train-mv.js';
 import { mountTrainScenery, type TrainGripSlice, type TrainSceneryController } from './window-train-scenery.js';
 import { mountTrainStopPhotos, type TrainStopPhotoController } from './window-train-stops.js';
@@ -141,18 +143,147 @@ export function mountWindowTrain(
     stopToggle.type = 'button';
     stopToggle.className = 'train-scene-status train-stop-toggle';
     stopToggle.textContent = '停靠观景';
-    stopToggle.title = '让电车缓缓刹停在海滨夜站，静静赏景（放入停靠摄影素材后将自动展示）';
+    stopToggle.title = '让电车缓缓刹停在海滨夜站，静静赏景';
 
-    const nextPhotoBtn = document.createElement('button');
-    nextPhotoBtn.type = 'button';
-    nextPhotoBtn.className = 'train-scene-status train-stop-next';
-    nextPhotoBtn.textContent = '切换摄影图';
-    nextPhotoBtn.hidden = true;
+    // 电车就地歌词设置入口：点击在左下方浮出轻量面板，边看车窗歌词边实时调整字号、颜色与译/音开关
+    const lyricSettingsBtn = document.createElement('button');
+    lyricSettingsBtn.type = 'button';
+    lyricSettingsBtn.className = 'train-scene-status train-lyric-settings-toggle';
+    lyricSettingsBtn.textContent = '歌词设置';
+    lyricSettingsBtn.setAttribute('aria-expanded', 'false');
 
-    controls.append(status, stopToggle, nextPhotoBtn);
+    const lyricPopover = document.createElement('div');
+    lyricPopover.className = 'train-lyric-popover';
+    lyricPopover.hidden = true;
+    lyricPopover.setAttribute('role', 'dialog');
+    lyricPopover.setAttribute('aria-label', '电车歌词设置');
+    lyricPopover.onclick = e => e.stopPropagation();
+
+    const popHead = document.createElement('div');
+    popHead.className = 'train-lyric-popover-head';
+    popHead.innerHTML = '<strong>车窗歌词设置</strong>';
+    const popClose = document.createElement('button');
+    popClose.type = 'button';
+    popClose.className = 'train-lyric-popover-close';
+    popClose.textContent = '×';
+    popClose.setAttribute('aria-label', '关闭歌词设置');
+    popHead.append(popClose);
+
+    // 1. 译文 / 罗马音快捷开关（联动播放页歌词面板即时生效）
+    const langRow = document.createElement('div');
+    langRow.className = 'train-lyric-lang-row';
+    const makeLangToggle = (key: 'translation' | 'romaji', label: string, shortcutTitle: string) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'train-lyric-chip';
+      const sync = () => {
+        const on = localStorage.getItem('lyrics-' + key) === 'true';
+        btn.textContent = `${label}：${on ? '开' : '关'}`;
+        btn.setAttribute('aria-pressed', String(on));
+      };
+      sync();
+      btn.onclick = () => {
+        const shortcut = host.querySelector<HTMLButtonElement>(`.lyric-shortcuts button[aria-label="${shortcutTitle}"]`);
+        if (shortcut && !shortcut.disabled) {
+          shortcut.click();
+        } else {
+          localStorage.setItem('lyrics-' + key, String(localStorage.getItem('lyrics-' + key) !== 'true'));
+        }
+        sync();
+      };
+      return { btn, sync };
+    };
+    const zhToggle = makeLangToggle('translation', '译文', '显示中文翻译');
+    const roToggle = makeLangToggle('romaji', '罗马音', '显示罗马音');
+    langRow.append(zhToggle.btn, roToggle.btn);
+
+    // 2. 原文 / 译文 / 罗马音字号实时滑块（与全局歌词设置双向同步）
+    const slidersBox = document.createElement('div');
+    slidersBox.className = 'train-lyric-sliders';
+    const sliderSpecs: ReadonlyArray<[string, string, number]> = [
+      ['original', '原文字号', 22],
+      ['translation', '译文字号', 18],
+      ['romaji', '罗马音字号', 18],
+    ];
+    const syncSliders: Array<() => void> = [];
+    for (const [key, label, base] of sliderSpecs) {
+      const row = document.createElement('label');
+      row.className = 'train-lyric-slider-row';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = label;
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = '12';
+      input.max = '48';
+      input.step = '1';
+      const out = document.createElement('output');
+      const sync = () => {
+        const saved = Number(localStorage.getItem('lyric-font-' + key));
+        const val = saved >= 12 && saved <= 48 ? saved : base;
+        input.value = String(val);
+        out.textContent = `${val}px`;
+      };
+      sync();
+      syncSliders.push(sync);
+      input.oninput = () => {
+        localStorage.setItem('lyric-font-' + key, input.value);
+        out.textContent = `${input.value}px`;
+        applyLyricFonts();
+      };
+      row.append(nameSpan, input, out);
+      slidersBox.append(row);
+    }
+
+    // 3. 歌词颜色取色器 + 一键恢复默认
+    const colorRow = document.createElement('div');
+    colorRow.className = 'train-lyric-color-row';
+    const colorLabel = document.createElement('span');
+    colorLabel.textContent = '歌词颜色';
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.setAttribute('aria-label', '车窗歌词颜色');
+    const colorReset = document.createElement('button');
+    colorReset.type = 'button';
+    colorReset.className = 'train-lyric-chip';
+    colorReset.textContent = '默认';
+    const syncColor = () => {
+      const saved = localStorage.getItem('lyric-active-color');
+      colorInput.value = saved && /^#[0-9a-f]{6}$/i.test(saved) ? saved : '#ffffff';
+    };
+    syncColor();
+    colorInput.oninput = () => {
+      localStorage.setItem('lyric-active-color', colorInput.value);
+      applyLyricColor();
+    };
+    colorReset.onclick = () => {
+      localStorage.removeItem('lyric-active-color');
+      applyLyricColor();
+      syncColor();
+    };
+    colorRow.append(colorLabel, colorInput, colorReset);
+
+    lyricPopover.append(popHead, langRow, slidersBox, colorRow);
+
+    const setPopoverOpen = (open: boolean) => {
+      lyricPopover.hidden = !open;
+      lyricSettingsBtn.setAttribute('aria-expanded', String(open));
+      if (open) {
+        zhToggle.sync();
+        roToggle.sync();
+        syncSliders.forEach(fn => fn());
+        syncColor();
+      }
+    };
+    lyricSettingsBtn.onclick = e => {
+      e.stopPropagation();
+      setPopoverOpen(Boolean(lyricPopover.hidden));
+    };
+    popClose.onclick = () => setPopoverOpen(false);
+
+    controls.append(status, stopToggle, lyricSettingsBtn);
 
     stage.append(windows, image, lightSweep, ambientGlow, gripsCanvas, lyric);
-    scene.append(stage, dismiss, controls);
+    scene.append(stage, dismiss, controls, lyricPopover);
     host.append(scene);
     button.setAttribute('aria-pressed', 'true');
     button.textContent = '关闭窗边';
@@ -200,9 +331,6 @@ export function mountWindowTrain(
       stopToggle.hidden = showingMv;
       stopToggle.textContent = manualStop ? '恢复行驶' : '停靠观景';
       stopToggle.setAttribute('aria-pressed', String(manualStop));
-
-      // 若存在多张停靠摄影图且已停靠，显示轻巧切图按钮
-      nextPhotoBtn.hidden = showingMv || !hasPhotos || (photoMeta?.count ?? 0) <= 1 || currentStopBlend < 0.35;
     };
 
     status.onclick = () => {
@@ -217,14 +345,7 @@ export function mountWindowTrain(
       updateStatus();
     };
 
-    nextPhotoBtn.onclick = () => {
-      stopPhotosCtrl?.next();
-      updateStatus();
-    };
-
-    // 挂载停靠摄影图展示槽（位于画布上方、视频下方，自动裁切在三扇车窗内；目前尚无素材时保持透明零干扰）
-    stopPhotosCtrl = mountTrainStopPhotos(windows, scene, updateStatus);
-    windows.insertBefore(windows.lastElementChild!, video);
+    // 蓝调夜色保持纯粹海滨夜站与夏夜花火（相片胶片放映功能已独立归属「败犬不配得到安可」主题）
 
     // 挂载《春泥棒》专属结尾彩蛋：歌曲尾声单朵樱花瓣飘落至车厢座椅月光处（其他歌曲零开销）
     stopPetal = mountHarudorobouPetal(stage, () => player.media, item.name);

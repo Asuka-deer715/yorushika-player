@@ -11,6 +11,7 @@ import {mountLyricColorSettings} from '../lyrics/lyric-color-settings.js';
 import {enhanceSelect} from '../components/soft-select.js';
 import {mountIntroSettings} from './intro-settings.js';
 import {mountThemeSettings} from './theme-settings.js';
+import {showOnboarding} from '../shell/onboarding.js';
 import type {ThemeManager} from './theme.js';
 import type {LyricsView} from '../lyrics/lyrics-view.js';
 import type {ProjectLinkKey} from '../../shared/sharing.js';
@@ -34,6 +35,7 @@ export class SettingsView {
     const select=panel.querySelector<HTMLSelectElement>('select[aria-label="关闭窗口时"]')!;select.disabled=true;
     void window.windowSettings.getCloseBehavior().then(mode=>{if(!select.isConnected)return;select.value=mode;select.disabled=false;enhanceSelect(select);}).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('无法读取关闭行为设置');});
     select.onchange=()=>{const mode=select.value as 'ask'|'tray'|'quit';void window.windowSettings.setCloseBehavior(mode).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('保存失败，请重试');});};
+    const guide=document.createElement('div');guide.className='setting';guide.innerHTML=translateMarkup('<span>界面引导<small>快速回顾播放页沉浸场景、歌词书签与多平台音源的常用入口（不会在启动时自动弹出）。</small></span><button type="button" class="quiet">查看引导</button>');guide.querySelector('button')!.onclick=()=>showOnboarding();panel.append(guide);
     const feedbackShortcut=document.createElement('div');feedbackShortcut.className='setting';
     feedbackShortcut.innerHTML='<span>项目主页与问题反馈<small>访问 GitHub 仓库查看源码更新，或提交 Issue 联系我们修复 Bug 与提出建议。</small></span><div class="row-actions"><button type="button" class="quiet" data-open-issues>反馈 Bug (Issues)</button><button type="button" class="quiet" data-open-about>查看仓库详情</button></div>';
     feedbackShortcut.querySelector<HTMLButtonElement>('[data-open-issues]')!.onclick=()=>{void window.projectLinks?.open('issues').catch(()=>{});};

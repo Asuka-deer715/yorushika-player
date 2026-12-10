@@ -1414,5 +1414,117 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   "导入本机收藏，或在我的主页连接在线音乐账号后，最近听过的歌曲会显示在这里。": [
     "ローカルの楽曲を取り込むか、マイページで音楽アカウントを連携すると、最近聴いた曲がここに表示されます。",
     "Import your local collection or connect an online music account on My Page to see recently played songs here."
+  ],
+  "拾音手記": [
+    "拾音手記",
+    "Recently Heard"
+  ],
+  "作品目録": [
+    "作品目録",
+    "Discography"
+  ],
+  "全部作品": [
+    "すべて見る",
+    "All Works"
+  ],
+  "纸页尚白，还没有留下听歌的刻痕。": [
+    "まだ再生の記録が残っていません。",
+    "No listening marks on this page yet."
+  ],
+  "从此句起播 →": [
+    "この一節から再生 →",
+    "Play from this line →"
+  ],
+  "翻阅作品 →": [
+    "作品を見る →",
+    "Browse Works →"
+  ],
+  "点击从此句时间点起播": [
+    "この一節の位置から再生",
+    "Play from this bookmarked timestamp"
+  ],
+  "点击翻阅下一句收藏书签": [
+    "次のお気に入り歌詞を見る",
+    "View next saved lyric bookmark"
+  ],
+  "查看专辑与作品": [
+    "アルバムと作品を見る",
+    "View Albums & Works"
+  ],
+  "浏览作品集": [
+    "作品一覧を見る",
+    "Browse Works"
+  ],
+  "换一句": [
+    "次の一節",
+    "Next"
+  ],
+  "全部书签": [
+    "すべて管理",
+    "Manage"
+  ],
+  "正在听": [
+    "再生中",
+    "Playing"
+  ],
+  "官方 MV 放映厅": [
+    "公式 MV 上映室",
+    "Official MV Screening"
+  ],
+  "LIVE 放映厅": [
+    "LIVE 上映室",
+    "LIVE Screening"
+  ],
+  "待分类 放映厅": [
+    "未分類 上映室",
+    "Unclassified Screening"
+  ],
+  "正在放映": [
+    "上映中",
+    "Now Screening"
+  ],
+  "等待放映": [
+    "上映待機",
+    "Ready"
+  ],
+  "开始放映…": [
+    "上映を開始…",
+    "Start Screening…"
+  ],
+  "等待入场放映": [
+    "上映待機中",
+    "Waiting for Screening"
+  ],
+  "尚未选择影片": [
+    "映像が選択されていません",
+    "No Video Selected"
+  ],
+  "导入本地视频": [
+    "ローカル動画を取り込む",
+    "Import Local Video"
+  ],
+  "影片胶片列表": [
+    "フィルム一覧",
+    "Video Filmstrip"
+  ],
+  "原稿墨流 · 手书文字流": [
+    "原稿墨流 · 手書き歌詞",
+    "Manuscript Ink · Handwritten Flow"
+  ],
+  "墨": [
+    "墨",
+    "Ink"
+  ],
+  "切换原稿墨流手书视图": [
+    "原稿墨流（手書き方眼）表示に切り替え",
+    "Toggle Manuscript Ink-Flow Lyrics"
+  ],
+  "原稿墨流同步歌词": [
+    "原稿墨流の同期歌詞",
+    "Manuscript Ink-Flow Synchronized Lyrics"
+  ],
+  "当前曲目暂无带时间轴的歌词，无法展开原稿落笔。": [
+    "タイムスタンプ付き歌詞がないため、原稿墨流を表示できません。",
+    "No timed lyrics available for manuscript ink-flow."
   ]
 };

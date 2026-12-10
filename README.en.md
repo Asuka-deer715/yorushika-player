@@ -13,19 +13,29 @@ A local-first Windows music player centered on ヨルシカ and your own collect
 
 </div>
 
-> This project is under development. The latest source contains features not included in the v0.1.2 preview on Releases; this source update is not a new installer release.
+> Latest preview: **v0.1.3 · beta-20261210-r4**. Windows x64 installer: **209.2 MiB**; installed application: approximately **632.4 MiB**. Feedback is welcome through Issues.
+
+## New in v0.1.3
+
+- NetEase, QQ Music and Kugou accounts, search and playlists, with configurable source order and recovery through other signed-in providers. Explicit valid selections play directly; recovery distinguishes artists and versions.
+- Online lyrics, timing offsets and bookmark recovery; persistent artwork and a fix for NetEase covers whose MIME headers disagree with their actual image format.
+- Official NetEase Listen Together rooms. Each participant obtains audio independently; explicit playback operations are synchronized without repeatedly seeking to delayed heartbeat positions. Local tracks must be matched to NetEase songs; local audio files are never shared.
+- Bilibili official login and video playback, lyric sharing cards, gallery favorites and associated songs, inline story clips and manuscript-style playback scenes.
+- Reduced canvas and high-refresh rendering overhead for the spring sakura theme; continuous rendering stops while paused or hidden. Volume and mute settings persist.
+
+Validation: build, static checks, 204 tests, theme/source-routing checks and offline packaged-app startup. Provider permissions, networks and device performance can still vary.
 
 ## Getting started
 
-1. Download the Windows x64 preview from [Releases](https://github.com/Asuka-deer715/yorushika-player/releases) and extract the entire archive.
-2. Run `Yorushika.exe`, then import audio or video files you own.
+1. Download the `beta-20261210-r4-setup.exe` installer from [Releases](https://github.com/Asuka-deer715/yorushika-player/releases/tag/v0.1.3). Fully exit the old player before upgrading.
+2. Install and launch the player, then import media or open your profile to connect music accounts.
 3. Open the full player from the playback bar. Configure fonts, colors, lyrics and the intro in Settings.
 
-The published v0.1.2 preview requires neither Node.js nor a terminal. Keep the extracted files together; the preview is unsigned. Imported media remains in its original location and the application stores a reference to it.
+The unsigned installer includes the runtime, FFmpeg and selected offline fonts. No Node.js or terminal is required. Imported media remains in place; personal media, account credentials and user databases are excluded from the installer.
 
 ## Features
 
-These features describe the current development source; the published preview may differ.
+These features describe v0.1.3. Online availability depends on provider APIs, network conditions and account permissions.
 
 <table>
 <tr>
@@ -48,7 +58,7 @@ These features describe the current development source; the published preview ma
 
 A draggable story timeline connects releases, dates and story details, with animations revealed during browsing and an option to skip them. The gallery separates official covers, collaborations, exhibitions, personal collections and fan art; personal images stay on the device. The interface offers Chinese, Japanese and English, and the onboarding guide can be reopened from Settings.
 
-NetEase songs currently use an embedded platform player, subject to provider availability. Account login, direct streaming and integration with the main playback queue are still in development and are not yet available.
+NetEase, QQ Music and Kugou support account access, search and playlist playback. Manage accounts and source order in your profile. Credentials are encrypted locally; playback requires entitlement to full tracks. There is no VIP/copyright bypass or preview playback. Bilibili uses official login and playback; available quality depends on the video and account.
 
 Video import accepts ordinary files or a Bilibili download cache directory. Bilibili cache conversion and embedded image/styled subtitles use FFmpeg. The current packaging script bundles a developer-provided FFmpeg executable; older published previews may not include it. End users do not need to install `ffprobe`.
 
@@ -67,7 +77,7 @@ Video import accepts ordinary files or a Bilibili download cache directory. Bili
 
 ## Work in progress
 
-Complete release data and the official MV list, matching accuracy, multilingual title aliases, full media codec coverage, and a signed release are not complete. The main screens support Chinese, Japanese and English; messages returned by platforms or the operating system may remain in their original language. Account login and private playlist synchronization are not implemented.
+Release data, official MV coverage, matching accuracy, codec compatibility and signed distribution remain in progress. Main screens support Chinese, Japanese and English; upstream messages may use their original language. Music accounts and official Listen Together integration are experimental and may be affected by upstream changes, expired sessions or permissions.
 
 ## Development
 
@@ -77,6 +87,8 @@ Node.js 24+ is required. Commands use the user's normal system defaults; develop
 npm install
 npm start
 npm test
+python scripts/check_theme_consistency.py
+python scripts/check_source_routing.py
 # Before packaging, point YORUSHIKA_FFMPEG to an existing ffmpeg.exe
 $env:YORUSHIKA_FFMPEG = "<full path to your ffmpeg.exe>"
 npm run package:win
@@ -93,3 +105,5 @@ The current source references `src/renderer/yorushika-official-mark.svg` and `sr
 This is an unofficial fan project, not affiliated with ヨルシカ or music platforms. Music, video, lyrics, artwork, trademarks and fonts belong to their respective rights holders. No source-code license has been selected; public repository visibility does not by itself grant redistribution rights. Official release information is available from the [Yorushika website](https://yorushika.com/discography/).
 
 The interface organization takes inspiration from [Twilight Echo](https://github.com/Px-asen/Twilight_Echo); its source code was not copied.
+
+Lyric cards integrate [spacedge / Lyrics 4U](https://github.com/spacedge/lyric-card-generator) with the maintainer's cooperation authorization. Upstream AGPL-3.0 text, attribution and [third-party notices](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt) are retained.

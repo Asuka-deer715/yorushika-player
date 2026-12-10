@@ -7,6 +7,8 @@ export interface MediaRecord {
   kind: MediaKind;
   url: string;
   missing: boolean;
+  /** 在线找源时保留原始曲目身份和发行提示，切源后继续沿用。 */
+  routing?: {title:string;artist:string;album?:string};
   videoCategory?: VideoCategory;
   sourcePath?: string;
 }

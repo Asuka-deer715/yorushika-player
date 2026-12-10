@@ -1,3 +1,4 @@
+const {OperationGate}=require('./operation-gate.cjs');
 const { EventEmitter } = require('node:events');
 const P = require('./protocol.cjs');
 const N = require('./netease-state.cjs');
@@ -9,6 +10,7 @@ class TogetherRoom extends EventEmitter {
     this.fetcher = fetcher;
     this.interval = interval;
     this.state = this.empty();
+    this.lastLocalInput=null;this.localPlayback=null;this.operations=new OperationGate();this.localBarrierUntil=0;this.operationSerial=0;
     this.tail = Promise.resolve();
     this.queued = 0;
     this.epoch = 0;
@@ -41,6 +43,7 @@ class TogetherRoom extends EventEmitter {
     this.session = null;
     this.tracks.clear();
     this.version = 0;
+    this.lastLocalInput=null;this.localPlayback=null;this.operations=new OperationGate();this.localBarrierUntil=0;
     this.state = { ...this.empty(), ...(error ? { error } : {}) };
     this.publish();
   }
@@ -179,15 +182,30 @@ class TogetherRoom extends EventEmitter {
     const detailIds = [...(ids || []), ...(playback ? [playback.songId] : [])];
     if (detailIds.length) await this.details(detailIds, epoch);
     this.assertEpoch(epoch);
-    if (playback) this.setPlayback(playback, sampledAt);
+    if (playback) {
+      const previous=this.state.playback;
+      const raw=N.operation(body),operation=this.operations.accept(raw);
+      const identified=raw&&(raw.commandId!==undefined||raw.eventId!==undefined||Number.isSafeInteger(raw.serverSeq??raw.clientSeq)||Number.isSafeInteger(raw.commandTime??raw.timestamp));
+      const local=this.lastLocalInput;
+      if(operation&&local&&Date.now()<local.until&&String(raw.userId??raw.operatorId??'')===this.session.userId&&
+        operation.type===local.commandType&&playback.songId===local.songId&&playback.playing===local.playing&&Math.abs(playback.positionMs-local.positionMs)<=250)return;
+      const newSong=previous?.track.ids.netease!==playback.songId;
+      // 本机操作发出后拒绝无操作凭据的迟到覆盖；同曲心跳只保活，不更新进度基准。
+      if(!previous||(operation)||(Date.now()>=this.localBarrierUntil&&(newSong||previous.playing!==playback.playing))){
+       if(identified&&!operation&&previous)return;
+       if(operation)this.localBarrierUntil=Date.now()+10000;
+       const event=operation??{id:`state:${++this.operationSerial}`,type:newSong?'GOTO':playback.playing?'PLAY':'PAUSE',origin:'remote'};
+       this.setPlayback(playback,sampledAt,event);
+      }else if(previous){previous.queue=this.state.songIds.map(id=>this.track(id));}
+    }
     else if (this.state.playback) {
       this.state.playback.track = this.track(this.state.playback.track.ids.netease);
       this.state.playback.queue = this.state.songIds.map(id => this.track(id));
     }
   }
-  setPlayback(value, atMs = Date.now()) {
+  setPlayback(value, atMs = Date.now(),operation) {
     this.state.playback = { track: this.track(value.songId), playing: value.playing, positionMs: value.positionMs,
-      atMs, playbackRate: 1, revision: (this.state.playback?.revision || 0) + 1, queue: this.state.songIds.map(id => this.track(id)) };
+      atMs, ...(operation?{operation}:{}), playbackRate: 1, revision: (this.state.playback?.revision || 0) + 1, queue: this.state.songIds.map(id => this.track(id)) };
   }
   async refresh(epoch, initial = false) {
     const roomId = this.state.roomId;
@@ -214,10 +232,11 @@ class TogetherRoom extends EventEmitter {
       if (!this.state.roomId || epoch !== this.epoch) return;
       try {
         const playback = this.state.playback;
-        const position = playback ? P.advice(playback, playback.positionMs, true).positionMs : 0;
+        const sample=this.localPlayback?.songId===playback?.track.ids.netease?this.localPlayback:null;
+        const position=sample?Math.min(86400000,sample.positionMs+(sample.playing?Date.now()-sample.atMs:0)):playback?P.advice(playback,playback.positionMs,true).positionMs:0;
         const started = Date.now();
         const body = await this.request('listentogether_heatbeat', { roomId: this.state.roomId,
-          songId: playback?.track.ids.netease || '0', playStatus: playback?.playing ? 'PLAY' : 'PAUSE', progress: Math.round(position) });
+          songId: playback?.track.ids.netease || '0', playStatus: (sample?sample.playing:playback?.playing) ? 'PLAY' : 'PAUSE', progress: Math.round(position) });
         this.assertEpoch(epoch);
         this.state.rttMs = Date.now() - started;
         await this.apply(body, epoch, started + this.state.rttMs / 2);
@@ -258,8 +277,11 @@ class TogetherRoom extends EventEmitter {
     this.assertEpoch(epoch);
     const atMs = Date.now();
     await this.details([input.songId], epoch);
-    this.setPlayback(input, atMs);
-    await this.apply(body, epoch);
+    this.localBarrierUntil=Date.now()+10000;
+    this.lastLocalInput={...input,until:this.localBarrierUntil};
+    // 先记住响应中的自身命令指纹，后续服务端回显不会再次消费。
+    this.operations.accept(N.operation(body));
+    this.setPlayback(input, atMs,{id:`local:${this.clientSeq}`,type:input.commandType,origin:'local'});
     this.updateInvite();
     this.publish();
   }
@@ -274,6 +296,10 @@ class TogetherRoom extends EventEmitter {
         P.number(input.positionMs, 0, 86400000) && Math.abs(P.advice(previous, 0, true).positionMs - input.positionMs) <= 250) return Promise.resolve();
     const commandType = previous?.track.ids.netease !== songId ? 'GOTO' : previous.playing !== input.playing ? (input.playing ? 'PLAY' : 'PAUSE') : 'SEEK';
     return this.reportCommand({ commandType, songId, positionMs: input.positionMs, playing: input.playing });
+  }
+  sample(input){
+    if(!P.exact(input,['songId','positionMs','playing'])||!P.id(input.songId)||!P.number(input.positionMs,0,86400000)||typeof input.playing!=='boolean')throw Error('进度采样无效');
+    if(this.state.roomId&&input.songId===this.state.playback?.track.ids.netease)this.localPlayback={...input,atMs:Date.now()};
   }
   ready(revision, value) {
     if (!Number.isSafeInteger(revision) || revision < 0 || typeof value !== 'boolean') throw Error('就绪状态无效');

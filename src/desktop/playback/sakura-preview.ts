@@ -57,6 +57,14 @@ export function mountSakuraPreview(host: HTMLElement, player: Player, analysis?:
   let windTarget = 0;
   let windStrength = 0;
   let gust = 0;
+  let wake=()=>{};
+  let resizeDirty=true,lastDraw=0;
+  const resizeObserver=new ResizeObserver(()=>{resizeDirty=true;wake();});
+  resizeObserver.observe(host);
+  const visibility=()=>{last=0;lastDraw=0;wake();};
+  const mediaChange=()=>{if(player.media.paused)last=0;wake();};
+  document.addEventListener('visibilitychange',visibility);
+  player.addEventListener('change',mediaChange);
 
   const unsubscribe = analysis?.subscribe(sample => {
     const next = sample.available ? Math.min(1, Math.max(0, (sample.energy * 0.55 + sample.low * 0.45 - 0.08) * 1.65)) : 0;
@@ -222,31 +230,48 @@ export function mountSakuraPreview(host: HTMLElement, player: Player, analysis?:
         // 近景轻大瓣（1 朵：柔和拉出前后景纵深，不遮挡画面）
         { size: 0.096, alpha: 0.93, spinScale: 1.16 },
       ];
+      let prevFullWidth = Boolean(host.querySelector('.inkflow-scene'));
       const petals = DEPTH_LAYERS.map(layer => ({
-        particle: createSakuraParticle(),
+        particle: createSakuraParticle(true, prevFullWidth),
         ...layer,
       }));
       // 复用风场状态对象，避免每帧创建临时对象触发 GC
       const windState = { horizontal: 0, strength: 0, gust: 0, time: 0 };
 
       const draw = (now: number) => {
+        frame=0;
         if (stopped) return;
         if (!canvas.isConnected) {
           stop();
           return;
         }
         if (document.hidden) {
-          last = now;
-          frame = requestAnimationFrame(draw);
+          last = 0;
           return;
         }
-        const dpr = Math.min(devicePixelRatio || 1, 2);
-        const w = Math.max(1, Math.round(host.clientWidth * dpr));
-        const h = Math.max(1, Math.round(host.clientHeight * dpr));
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w;
-          canvas.height = h;
+        // 高刷新率屏幕不重复绘制相同的微小运动，暂停时只响应一次重绘。
+        if(!player.media.paused&&lastDraw&&now-lastDraw<1000/60-1){frame=requestAnimationFrame(draw);return;}
+        lastDraw=now;
+        // 进入「原稿墨流」时放开全幅宽度让樱花自由飘遍整个播放页；返回普通分栏播放页时平滑收束回右半区
+        const fullWidth = Boolean(host.querySelector('.inkflow-scene'));
+        if (fullWidth !== prevFullWidth) {
+          resizeDirty=true;
+          prevFullWidth = fullWidth;
+          for (let i = 0; i < petals.length; i++) {
+            const p = petals[i].particle;
+            p.x = fullWidth
+              ? Math.max(-0.92, Math.min(0.92, p.x * 1.9 - 0.95))
+              : Math.max(0.04, Math.min(0.9, (p.x + 1) * 0.44 + 0.04));
+          }
         }
+        if(resizeDirty){
+          resizeDirty=false;
+          const width=canvas.clientWidth||host.clientWidth,height=canvas.clientHeight||host.clientHeight;
+          // 透明全幅画布原来在4K/DPR2时会分配数千万像素；花瓣无需屏幕级超采样。
+          const dpr=Math.min(devicePixelRatio||1,1.5,Math.sqrt(1500000/Math.max(1,width*height)));
+          canvas.width=Math.max(1,Math.round(width*dpr));canvas.height=Math.max(1,Math.round(height*dpr));
+        }
+        const w=canvas.width,h=canvas.height;
         gl.viewport(0, 0, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -266,7 +291,7 @@ export function mountSakuraPreview(host: HTMLElement, player: Player, analysis?:
           const item = petals[i];
           const mesh = data[i % data.length];
           const petal = item.particle;
-          stepSakuraParticle(petal, windState, delta);
+          stepSakuraParticle(petal, windState, delta, fullWidth);
           // 已离开可视区的花瓣直接跳过绘制，不浪费任何 GPU 绘制调用
           if (petal.y < -1.16 || petal.y > 1.16 || petal.x < -1.16 || petal.x > 1.16) continue;
 
@@ -292,9 +317,10 @@ export function mountSakuraPreview(host: HTMLElement, player: Player, analysis?:
           gl.drawElements(gl.LINE_LOOP, mesh.edges, gl.UNSIGNED_SHORT, 0);
         }
 
-        frame = requestAnimationFrame(draw);
+        if(!player.media.paused)frame = requestAnimationFrame(draw);
       };
-      frame = requestAnimationFrame(draw);
+      wake=()=>{if(!stopped&&!document.hidden&&!frame)frame=requestAnimationFrame(draw);};
+      wake();
     } catch (error) {
       console.warn('樱花预览不可用', error);
       stop();
@@ -304,6 +330,9 @@ export function mountSakuraPreview(host: HTMLElement, player: Player, analysis?:
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    resizeObserver.disconnect();
+    document.removeEventListener('visibilitychange',visibility);
+    player.removeEventListener('change',mediaChange);
     unsubscribe?.();
     cancelAnimationFrame(frame);
     buffers.forEach(buffer => gl.deleteBuffer(buffer));
