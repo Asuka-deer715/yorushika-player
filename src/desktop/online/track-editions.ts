@@ -1,0 +1,22 @@
+/** 已核对的跨平台署名与版本字段差异；不做模糊歌手匹配。 */
+const key=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
+const unravel='unravel (n-buna from ヨルシカ Remix Exhibition edit)';
+const ash='ASH feat. Vaundy (n-buna from ヨルシカ Remix)';
+export function canonicalArtist(value:string):string {
+ const normalized=key(value);
+ if(['yorushika','夜鹿','ヨルシカ'].includes(normalized))return 'ヨルシカ';
+ // QQ 使用中文官方艺人名；不能因此接受单独 TK、n-buna 或其他翻唱署名。
+ if([key('TK from 凛として時雨'),key('TK from 凛冽时雨')].includes(normalized))return key('TK from 凛として時雨');
+ return normalized;
+}
+export function editionTitleMatches(actual:string,album:string|undefined,wanted:string):boolean {
+ if(key(actual)===key(wanted))return true;
+ // 合作歌手已由上层artist栏核对；兼容QQ同一Remix单曲发行省略feat.的曲名。
+ if(key(wanted)===key(ash)&&key(actual)===key('ASH (n-buna from ヨルシカ Remix)'))return true;
+ // QQ 把版本说明放在专辑名，曲名只叫 unravel；须有完整版本证据才放行。
+ return key(wanted)===key(unravel)&&key(actual)==='unravel'&&key(album??'')===key(unravel);
+}
+/** 搜索词与身份校验分离：召回用短词，选曲仍核对完整版本与演唱者。 */
+export function recoverySearchQuery(title:string,artist:string):string {
+ return key(title)===key(unravel)?'unravel n-buna':key(title)===key(ash)?'ASH Nulbarich':`${title} ${artist}`;
+}

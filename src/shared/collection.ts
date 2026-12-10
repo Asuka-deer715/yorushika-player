@@ -1,4 +1,5 @@
 export interface LyricCandidate { id:number; title:string; artist:string; album:string; duration:number; synced:boolean }
+import type {MediaRecord} from './library';
 export type LyricLanguage = 'original' | 'translation' | 'romaji';
 export interface LyricLine { time: number | null; text: string }
 export interface Lyrics { offset: number; offsetSet?: boolean; tracks: Record<LyricLanguage, LyricLine[]> }
@@ -9,6 +10,8 @@ export interface CatalogAssignment {mediaId:string;releaseId:string;track:string
 export interface CatalogVideo {releaseId:string;track:string;videoId:string}
 export interface ChorusRange {start:number;end:number}
 export interface CollectionApi {
+ likedTracks?():Promise<MediaRecord[]>;
+ setLikedTrack?(track:MediaRecord,liked:boolean):Promise<MediaRecord[]>;
  /** 平台元信息区间，单位秒；无数据/本地曲目返回空数组。 */
  chorus?(id:string):Promise<ChorusRange[]>;
  autoMetadata(id:string):Promise<{matched:boolean;lyrics:boolean;cover:boolean}>;
@@ -33,6 +36,7 @@ export interface CollectionApi {
  setPlaylistCover(id:string,cover:string):Promise<Playlist[]>;
  playlists(): Promise<Playlist[]>;
  createPlaylist(name: string): Promise<Playlist[]>;
+ deletePlaylist?(id: string): Promise<Playlist[]>;
  addToPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
  removeFromPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
  reorderPlaylist(id:string,mediaIds:string[]):Promise<Playlist[]>;

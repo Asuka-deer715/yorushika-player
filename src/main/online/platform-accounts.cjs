@@ -44,7 +44,8 @@ function extractKugouTitle(song) {
 /** 从 QQ 音乐单曲对象提取规范化的曲目信息。 */
 function mapQqTrack(song) {
   const id = String(song?.mid ?? song?.songmid ?? song?.id ?? song?.songid ?? '').trim();
-  const title = String(song?.name ?? song?.title ?? song?.songname ?? '').trim();
+  // title保留Remix版本；name可能仅有基础曲名（例如ASH），不得优先丢掉版本信息。
+  const title = String(/remix|live|acoustic|instrumental|remaster|edit/i.test(song?.title??'') ? song.title : (song?.name ?? song?.title ?? song?.songname ?? '')).trim();
   const singers = Array.isArray(song?.singer) ? song.singer : Array.isArray(song?.artists) ? song.artists : [];
   const artist = singers.map(s => typeof s==='string'?s.trim():String(s?.name || s?.title || '').trim()).filter(Boolean).join(' / ') || String(song?.artist ?? song?.singername ?? song?.singer_name ?? '').trim();
   const album = String(song?.album?.name ?? song?.album?.title ?? song?.albumname ?? (typeof song?.album==='string'?song.album:'')).trim();
@@ -55,11 +56,14 @@ function mapQqTrack(song) {
 
 /** 从酷狗单曲对象提取规范化的曲目信息。 */
 function mapKugouTrack(song) {
-  const id = String(song?.hash ?? song?.Hash ?? song?.audio_info?.hash ?? song?.audio_id ?? song?.mixsongid ?? song?.id ?? '').trim();
+  // Android v2搜索使用FileHash；MixSongID是数字资料ID，不能当音频hash请求。
+  const id = String(song?.hash ?? song?.Hash ?? song?.FileHash ?? song?.audio_info?.hash ?? song?.audio_id ?? song?.mixsongid ?? song?.id ?? '').trim();
   const title = song?.SongName || extractKugouTitle(song);
   const artist = song?.SingerName || extractKugouArtist(song);
   const album = String(song?.AlbumName ?? song?.albuminfo?.name ?? song?.album_info?.album_name ?? song?.album_name ?? song?.remark ?? '').trim();
-  return id && title ? { id, title, artist, ...(album ? { album } : {}) } : null;
+  let cover='';
+  try{const u=new URL(String(song?.Image??song?.image??song?.album_sizable_cover??song?.sizable_cover??song?.imgurl??'').replace(/\{size\}/g,'500'));if(['http:','https:'].includes(u.protocol)&&/(^|\.)kugou\.com$/i.test(u.hostname)&&!u.username&&!u.password&&!u.port){u.protocol='https:';cover=u.href;}}catch{}
+  return id && title ? { id, title, artist, ...(album ? { album } : {}),...(cover?{cover}:{}) } : null;
 }
 
 /** 保守解析酷狗会员状态：仅在明确读到数值/布尔旗标时返回 yes/no，否则一律 unknown。 */
@@ -465,7 +469,7 @@ function registerAccounts(root, entry) {
     kugouCall,
     sessionKey,
     getKugouSession: ensureKugouSession,
-    fetch: mediaFetch,
+    fetch: require('./audio-file-cache.cjs').createAudioFileCache(mediaFetch,path.join(root,'audio-cache')),
   });
   ipcMain.handle('platform:playback-error', (e, p, id) => {
     auth(e, p);
