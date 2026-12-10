@@ -17,6 +17,13 @@ A local-first Windows music player centered on ヨルシカ and your own collect
 
 > Latest preview: **v0.1.3 · beta-20261210-r4**. Windows x64 installer: **209.2 MiB**; installed application: approximately **632.4 MiB**. Feedback is welcome through Issues.
 
+## New in v0.1.4-rc.1
+
+- Complete audio-file caching (256 MiB total budget), byte-range seeking and bounded recovery for stalled online seeks; account permissions still apply.
+- Correct unravel / ASH Remix identity and version matching, Kugou FileHash parsing and two verified official release covers.
+- A heart on the playback screen saves local or online songs to your local Liked Songs collection, preserving exact IDs across restarts without changing provider favorites.
+- Current home, account, seek appearance and manuscript scene refinements. Provider entitlements still apply; artwork is not fabricated for works without a verified standalone cover.
+
 ## New in v0.1.3
 
 - NetEase, QQ Music and Kugou accounts, search and playlists, with configurable source order and recovery through other signed-in providers. Explicit valid selections play directly; recovery distinguishes artists and versions.
@@ -29,7 +36,7 @@ Validation: build, static checks, 204 tests, theme/source-routing checks and off
 
 ## Getting started
 
-1. Download the `beta-20261210-r4-setup.exe` installer from [Releases](https://github.com/Asuka-deer715/yorushika-player/releases/tag/v0.1.3). Fully exit the old player before upgrading.
+1. Download the `Yorushika-0.1.4-rc.1-setup.exe` installer from [Releases](https://github.com/Asuka-deer715/yorushika-player/releases/tag/v0.1.4-rc.1). Fully exit the old player before upgrading.
 2. Install and launch the player, then import media or open your profile to connect music accounts.
 3. Open the full player from the playback bar. Configure fonts, colors, lyrics and the intro in Settings.
 

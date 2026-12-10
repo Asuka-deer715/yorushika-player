@@ -17,7 +17,7 @@ function environment(){
     querySelector:()=>avatar,addEventListener(){}};
   let calls=0;
   const status=()=>{calls++;throw Error('unexpected login check');};
-  const context={document,localStorage:{getItem:()=>null},window:{netease:{status,playlists:status},platformAccounts:{status,playlists:status}}};
+  const context={document,localStorage:{getItem:()=>null},window:{addEventListener(){},netease:{status,playlists:status},platformAccounts:{status,playlists:status}}};
   const modules=new Map();
   function load(name){
     if(modules.has(name))return modules.get(name);

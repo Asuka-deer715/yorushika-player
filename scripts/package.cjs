@@ -46,4 +46,5 @@ for (const name of ['yorushika-official-mark.svg', 'yorushika-official-album.jpe
 }
 copyFonts(root, app);
 fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'));
+for(const name of ['README.en.md','LICENSE'])fs.copyFileSync(path.join(root,name),path.join(destination,name));
 console.log(destination);

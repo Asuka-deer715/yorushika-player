@@ -1,8 +1,8 @@
 ﻿#ifndef AppVersion
-  #define AppVersion "0.1.3"
+  #define AppVersion "0.1.4"
 #endif
 #ifndef BuildLabel
-  #define BuildLabel "beta-20261201-r3"
+  #define BuildLabel "rc.1"
 #endif
 #define ReleaseName "Yorushika-" + AppVersion + "-" + BuildLabel
 [Setup]
