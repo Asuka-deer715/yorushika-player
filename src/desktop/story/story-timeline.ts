@@ -121,7 +121,7 @@ const storyAdditions: Record<StoryChapterKey, string> = {
   'creation-moon': '当《嘘月》的月光落下，关于艾米、艾尔玛与盗作之人的记忆回声，也留给每一位听众在旋律里继续回味。',
 };
 
-const ALL_KEEPSAKES: StoryGroup[] = ['march14', 'ainijou', 'august31'];
+const ALL_KEEPSAKES: StoryGroup[] = ['march14', 'ainijou'];
 
 function sourceButton(source: Source, index: number, count: number) {
   const button = document.createElement('button');

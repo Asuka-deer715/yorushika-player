@@ -21,7 +21,7 @@ TESTS = [
     'source-recovery', 'recovery-editions', 'gallery-playback', 'bookmark-playback',
     'source-routing', 'source-priority-regression', 'platform-accounts', 'platform-audio',
     'playback-fallback', 'source-routing-gate', 'media-fetch', 'platform-chorus', 'media-cover', 'remix-seek',
-    'audio-file-cache', 'catalog-cover-fallback', 'liked-tracks',
+    'audio-file-cache', 'catalog-cover-fallback', 'liked-tracks', 'platform-video',
 ]
 
 

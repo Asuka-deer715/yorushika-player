@@ -7,6 +7,7 @@ export const presets:Palette[]=[
  {id:'blue-hour',name:'蓝调夜色 · Blue Hour',bg:'#192630',surface:'#233540',text:'#e5eceb',muted:'#a8bbc3',accent:'#97c8cf',line:'#405760'},
  {id:'makeinu',name:'負け犬にアンコールはいらない',bg:'#f2ece2',surface:'#e8dfd1',text:'#231c17',muted:'#6e6054',accent:'#a66336',line:'#d6c8b6'},
  {id:'manuscript',name:'原稿墨流 · 手书文字流',bg:'#dfd7d2',surface:'#ebe4e0',text:'#24272c',muted:'#665c5d',accent:'#8e4c5c',line:'#b7a8a4'},
+ {id:'tsuki',name:'月を歩いている',bg:'#0e1d42',surface:'#152857',text:'#f4ecd4',muted:'#9ab2db',accent:'#f3e4a2',line:'#25407d'},
  {id:'451',name:'451 · 紙が燃える温度',bg:'#120e0f',surface:'#1d1618',text:'#ece7df',muted:'#a39390',accent:'#e64a4f',line:'#3b2b2e'}
 ];
 export const fields=['bg','surface','text','muted','accent','line'] as const;

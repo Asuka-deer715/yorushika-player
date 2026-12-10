@@ -22,8 +22,21 @@ const verifiedCollaborations:Release[]=[
  {id:'collab-n-seishun',name:'青春なんていらないわ',date:'2019-03-13',category:'collab-n',artist:'三月のパンタシア',tracks:['青春なんていらないわ'],credit:'三月のパンタシア · 乐曲创作',source:'https://yorushika.com/news/detail/10360'},
  {id:'collab-n-eien',name:'永遠はきらい',date:'2019-07-10',category:'collab-n',artist:'上白石萌音',tracks:['永遠はきらい'],credit:'上白石萌音 · 作曲、编曲',source:'https://yorushika.com/news/detail/10598'},
  // 演唱者与 Remix 制作者分开：在线匹配必须使用 TK 的艺人身份。
- {id:'collab-n-unravel',name:'unravel (n-buna from ヨルシカ Remix Exhibition edit)',date:'2021-02-10',category:'collab-n',artist:'TK from 凛として時雨',tracks:['unravel (n-buna from ヨルシカ Remix Exhibition edit)'],credit:'TK from 凛として時雨 · n-buna Remix',source:'https://yorushika.com/news/detail/11242'}
+ {id:'collab-n-unravel',name:'unravel (n-buna from ヨルシカ Remix Exhibition edit)',date:'2021-02-10',category:'collab-n',artist:'TK from 凛として時雨',tracks:['unravel (n-buna from ヨルシカ Remix Exhibition edit)'],credit:'TK from 凛として時雨 · n-buna Remix',source:'https://yorushika.com/news/detail/11242'},
+ {id:'collab-band-uresansan',name:'憂、燦々',date:'2024-08-28',category:'band',artist:'ヨルシカ',album:'もしも生まれ変わったならそっとこんな声になって',tracks:['憂、燦々'],credit:'クリープハイプ · 致敬专辑',source:'https://www.creephyp.com/news/detail/108060'},
+ {id:'collab-band-darma',name:'DARMA GRAND PRIX',date:'2025-11-19',category:'band',artist:'ヨルシカ',album:'Dear Jubilee -RADWIMPS TRIBUTE-',tracks:['DARMA GRAND PRIX'],credit:'RADWIMPS · 致敬专辑',source:'https://yorushika.com/news/detail/11733'}
 ];
 releases.push(...verifiedCollaborations,...collaborationReleases);
-for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),source:'https://yorushika.com/discography/'});}
+// 合作曲必须记录实际主唱；制作人/客座歌手不能代替演唱者作为搜索身份。
+const verifiedGuestArtists:Record<string,{artist:string;source:string}>={
+ 'ポップス':{artist:'Jeremy Quartus',source:'https://yorushika.com/news/detail/11825'},
+ 'Synchrome':{artist:'TK from 凛として時雨',source:'https://yorushika.com/news/detail/11675'},
+ 'ナイトルーティーン':{artist:'キタニタツヤ',source:'https://yorushika.com/news/detail/11527'},
+ '宇宙の季節':{artist:'Lanndo',source:'https://yorushika.com/news/detail/11320'},
+ '風のアンセム':{artist:'Eve',source:'https://yorushika.com/news/13/'},
+ 'ソウルズ':{artist:'WurtS',source:'https://yorushika.com/news/13/'},
+ 'vous':{artist:'SennaRin',source:'https://yorushika.com/news/detail/11604'},
+};
+for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';const guest=category==='collab-n'||category==='collab-s'?verifiedGuestArtists[name]:undefined;releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),...(guest?{artist:guest.artist}:{}),source:guest?.source??'https://yorushika.com/discography/'});}
 export function normalize(value:string){return value.normalize('NFKC').trim().toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');}
+

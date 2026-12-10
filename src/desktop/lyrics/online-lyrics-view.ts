@@ -4,6 +4,17 @@ import { t } from '../localization/i18n.js';
 import { enhanceSelect } from '../components/soft-select.js';
 import type { CollectionApi, Lyrics } from '../../shared/collection.js';
 
+/** 已登录 QQ 复用现有账号搜索（含会话失效时的公开目录回退），未登录沿用公开查询。 */
+export async function searchManualLyricCandidates(api:CollectionApi, provider:'netease'|'qq'|'lrclib', title:string, artist:string) {
+  if (provider === 'lrclib') return (await api.searchLyrics(title, artist)).map(c => ({...c, id:String(c.id), cover:''}));
+  if (provider === 'qq' && typeof window.platformAccounts?.search === 'function' && await window.platformAccounts.hasSession('qq')) {
+    const query = [title, artist].filter(Boolean).join(' ');
+    // 主进程账号搜索限制 60 字；过长时交由公开接口处理，不截断歌名造成误匹配。
+    if (query.trim().length <= 60) return (await window.platformAccounts.search('qq', query)).map(c => ({...c, album:c.album ?? '', cover:c.cover ?? ''}));
+  }
+  return api.searchPlatformLyrics(provider, title, artist);
+}
+
 export function onlineLyricsForm(api: CollectionApi, id: string, title: string, save: (lyrics: Lyrics) => void): HTMLElement {
   const section = document.createElement('details');
   const summary = document.createElement('summary');
@@ -57,10 +68,7 @@ export function onlineLyricsForm(api: CollectionApi, id: string, title: string, 
     result.textContent = t('正在查找…');
     try {
       const provider = source.value as 'netease' | 'qq' | 'lrclib';
-      const candidates =
-        provider === 'lrclib'
-          ? (await api.searchLyrics(track.value, artist.value)).map(c => ({ ...c, id: String(c.id), cover: '' }))
-          : await api.searchPlatformLyrics(provider, track.value, artist.value);
+      const candidates = await searchManualLyricCandidates(api, provider, track.value, artist.value);
       if (!section.isConnected) return;
       result.replaceChildren();
       if (!candidates.length) result.textContent = t('没有找到歌词，请修改歌曲名或歌手后重试。');

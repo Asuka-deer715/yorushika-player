@@ -18,7 +18,7 @@ export class Player extends EventTarget implements PlaybackController {
   private cancelOnlineSeek:()=>void=()=>{};
   private bindOnlineSeek(media:HTMLMediaElement,item:MediaRecord){
     this.cancelOnlineSeek();
-    if(!/^(netease|qq|kugou|netease-mv):/.test(item.id))return;
+    if(!/^(netease|qq|kugou)(?:-mv)?:/.test(item.id))return;
     this.cancelOnlineSeek=watchOnlineSeek(media,(message,position)=>{
       if(this.current===item){this.startPosition=position;this.dispatchEvent(new CustomEvent('failure',{detail:message}));}
     });
@@ -30,7 +30,9 @@ export class Player extends EventTarget implements PlaybackController {
     const platform=id.match(/^(qq|kugou):(.+)$/);
     let detail='文件无法播放，请检查路径或媒体格式。';
     try{
-      if(platform)detail=await window.platformAccounts.playbackError(platform[1] as 'qq'|'kugou',platform[2]);
+      const video=id.match(/^(qq|kugou)-mv:(.+)$/);
+      if(video)detail=await window.platformAccounts.mvError(video[1] as 'qq'|'kugou',video[2]);
+      else if(platform)detail=await window.platformAccounts.playbackError(platform[1] as 'qq'|'kugou',platform[2]);
       else if(id.startsWith('netease:')||id.startsWith('netease-mv:'))detail=await window.netease.playbackError(id.startsWith('netease-mv:')?'mv:'+id.slice(11):id.slice(8));
     }catch{detail='在线音源播放失败，请检查登录状态、歌曲权限或网络。';}
     if(generation===this.generation&&this.current?.id===id)this.dispatchEvent(new CustomEvent('failure',{detail}));

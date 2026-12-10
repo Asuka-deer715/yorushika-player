@@ -127,6 +127,7 @@ app.whenReady().then(() => {
   store = new LibraryStore(path.join(dataRoot, 'library.sqlite'));
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
   registerCollectionIpc(collectionStore, entryUrl);
+  require('./updates/update-ipc.cjs').registerUpdates(dataRoot,entryUrl);
   require('./sharing/sharing-ipc.cjs').registerSharing(entryUrl);
   sourceStore = new OnlineSourceStore(path.join(dataRoot, 'library.sqlite'));
   registerOnlineSourcesIpc(sourceStore, collectionStore, entryUrl);
@@ -142,6 +143,7 @@ app.whenReady().then(() => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
     try {
       if(url.host==='qq'||url.host==='kugou')return await platformAccounts.stream(url.host,url.pathname.slice(1),request);
+      if(url.host==='qq-mv'||url.host==='kugou-mv')return await platformAccounts.mvStream(url.host.slice(0,-3),url.pathname.slice(1),request);
       if(url.host==='netease-mv' && /^\/\d{1,20}$/.test(url.pathname))return await netease.mvStream(url.pathname.slice(1),request);
       if(url.host==='netease' && /^\/\d{1,20}$/.test(url.pathname))return await netease.stream(url.pathname.slice(1),request);
       if(url.host==='subtitle')return await mediaResponse(subtitleOverlay.filePath(url.pathname.slice(1)),request);

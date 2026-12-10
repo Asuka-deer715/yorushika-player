@@ -11,14 +11,14 @@ export function bookmarkOnlineMedia(raw:string,name:string):MediaRecord|null {
  if(typeof raw!=='string')return null;
  let value=raw.trim();
  if(value.startsWith('online:'))value=value.slice(7);
- const uri=/^local-media:\/\/(netease|netease-mv|qq|kugou)\/([^/?#]+)$/.exec(value);
+ const uri=/^local-media:\/\/(netease|netease-mv|qq|qq-mv|kugou|kugou-mv)\/([^/?#]+)$/.exec(value);
  if(uri)value=`${uri[1]}:${uri[2]}`;
- const match=/^(netease|netease-mv|qq|kugou):([^:]+)(?::1)?$/.exec(value);
+ const match=/^(netease|netease-mv|qq|qq-mv|kugou|kugou-mv):([^:]+)(?::1)?$/.exec(value);
  if(!match)return null;
  const [,platform,id]=match;
  // 与主进程取流接口保持相同字符集；不支持的旧编号交给元数据找回，不能绕过校验。
- const valid=platform==='qq'?/^[A-Za-z0-9]{1,80}$/.test(id):platform==='kugou'?/^[a-f0-9]{32}$/i.test(id):/^\d{1,20}$/.test(id);
- return valid?{id:`${platform}:${id}`,name,kind:platform==='netease-mv'?'mv':'audio',url:`local-media://${platform}/${id}`,missing:false}:null;
+ const valid=/^qq(?:-mv)?$/.test(platform)?/^[A-Za-z0-9]{1,80}$/.test(id):/^kugou(?:-mv)?$/.test(platform)?/^[a-f0-9]{32}$/i.test(id):/^\d{1,20}$/.test(id);
+ return valid?{id:`${platform}:${id}`,name,kind:platform.endsWith('-mv')?'mv':'audio',url:`local-media://${platform}/${id}`,missing:false}:null;
 }
 
 /** 新 MV 书签同时保存关联音频；旧 MV 没有关联信息时仍能播放原 MV。 */

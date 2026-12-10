@@ -16,10 +16,14 @@ import { releaseCover } from '../catalog/catalog-artwork.js';
 import { bookmarks, type Bookmark } from '../lyrics/bookmarks.js';
 import { greetingAt, mountHomeGreeting } from './home-greeting.js';
 import { mountHomeGallery } from './home-gallery.js';
+import { mountTsukiHomeView } from './tsuki-home-view.js';
 import { likedSourceLabel } from '../playlists/liked-tracks.js';
 import { t } from '../localization/i18n.js';
 
 export interface HomeViewDeps {
+  /** 月夜地平线只读取播放快照、提交一次 seek，不干预音源选择。 */
+  playbackOrigin?: () => string | undefined;
+  playback?: import('./tsuki-home-progress.js').HomePlayback;
   records: MediaRecord[];
   recent: MediaRecord[];
   currentTrackName?: string;
@@ -374,6 +378,10 @@ export function playHomeInkAnimation(scope: ParentNode = document): void {
 
 /** 挂载首页「墨迹与断章」文学界面并绑定所有真实数据与交互。 */
 export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
+  if (document.documentElement.dataset.theme === 'tsuki') {
+    mountTsukiHomeView(host, deps);
+    return;
+  }
   const root = document.createElement('div');
   root.className = 'home-literary';
 

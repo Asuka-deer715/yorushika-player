@@ -660,7 +660,10 @@ function registerAccounts(root, entry) {
       return result;
     });
   });
-  return audio;
+  const video=require('./platform-video.cjs').createPlatformVideo({qq,kugouCall,sessionKey,getKugouSession:ensureKugouSession,fetch:mediaFetch});
+  ipcMain.handle('platform:mv',async(e,p,id,query)=>{auth(e,p);return video.songMv(p,id,query);});
+  ipcMain.handle('platform:mv-error',(e,p,id)=>{auth(e,p);if(!require('./platform-video.cjs').validMv(p,id))throw Error('无效MV编号');return video.playbackError(p,id);});
+  return {...audio,mvStream:video.stream};
 }
 
 module.exports = { registerAccounts };
