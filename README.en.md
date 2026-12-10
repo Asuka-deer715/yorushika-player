@@ -104,7 +104,9 @@ The current source references `src/renderer/yorushika-official-mark.svg` and `sr
 
 ## Assets and licensing
 
-This is an unofficial fan project, not affiliated with ヨルシカ or music platforms. Music, video, lyrics, artwork, trademarks and fonts belong to their respective rights holders. No source-code license has been selected; public repository visibility does not by itself grant redistribution rights. Official release information is available from the [Yorushika website](https://yorushika.com/discography/).
+Project-owned code is licensed under the [MIT License](LICENSE), permitting use, modification, distribution and commercial use with copyright and permission notices retained. Publishing modified source is not required.
+
+This is an unofficial fan project, not affiliated with ヨルシカ or music platforms. Music, video, lyrics, artwork, trademarks and fonts belong to their respective rights holders and are excluded from this project's MIT grant. Third-party code and dependencies retain their own licenses. MIT does not replace the lyric-card component's AGPL-3.0 license or separately granted author permissions; distributions of the integrated application must still comply with applicable third-party terms. Official release information is available from the [Yorushika website](https://yorushika.com/discography/).
 
 The interface organization takes inspiration from [Twilight Echo](https://github.com/Px-asen/Twilight_Echo); its source code was not copied.
 
