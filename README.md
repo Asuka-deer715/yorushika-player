@@ -13,7 +13,7 @@
 
 </div>
 
-![播放器主页截图](docs/player-home.png)
+![播放器主页截图](docs/player-home-20261210.png)
 
 > 最新测试版：**v0.1.3 · beta-20261210-r4**。Windows x64 安装包约 **209.2 MiB**，展开约 **632.4 MiB**。项目仍在开发，欢迎通过 Issues 反馈。
 
