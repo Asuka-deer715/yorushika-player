@@ -1,11 +1,11 @@
 import { importBiliCache,findBiliCacheRoots } from './bili-cache';
 import { app } from 'electron';
-import { join } from 'node:path';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { LibraryService, extensions } from './library-service';
 import type { MediaKind } from '../../shared/library';
 import {probeSubtitles,extractSubtitle} from '../subtitles/video-subtitles';
 import {readAudioInfo} from './audio-info';
+import { biliCacheCandidateRoots, resolveFfmpegBinary } from '../platform';
 
 export function registerLibraryIpc(service: LibraryService, entryUrl: string): void {
   function authorize(event: IpcMainInvokeEvent): void {
@@ -17,7 +17,7 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string): v
   ipcMain.handle('library:rename',(event,id:unknown,name:unknown)=>{authorize(event);if(typeof id!=='string'||typeof name!=='string'||!name.trim()||name.trim().length>200)throw new Error('名称需要为 1–200 个字符');return service.rename(id,name.trim());});
   ipcMain.handle('library:remove-video',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的视频编号');return service.removeVideo(id);});
   ipcMain.handle('library:remove-media',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的媒体编号');return service.removeMedia(id);});
-  const subtitleBinary=()=>app.isPackaged?join(process.resourcesPath,'ffmpeg','ffmpeg.exe'):(process.env.YORUSHIKA_FFMPEG||'ffmpeg');
+  const subtitleBinary=()=>resolveFfmpegBinary({isPackaged:app.isPackaged});
   ipcMain.handle('library:audio-info',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的媒体编号');return readAudioInfo(subtitleBinary(),service.mediaPath(id));});
   ipcMain.handle('library:subtitle-tracks',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的视频编号');return probeSubtitles(subtitleBinary(),service.videoPath(id));});
   ipcMain.handle('library:subtitle-text',(event,id:unknown,index:unknown)=>{authorize(event);if(typeof id!=='string'||!Number.isSafeInteger(index)||(index as number)<0)throw new Error('无效的字幕轨道');return extractSubtitle(subtitleBinary(),service.videoPath(id),index as number);});
@@ -36,13 +36,13 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string): v
       const choice=await dialog.showMessageBox({type:'question',title:'导入视频',message:'选择要导入的视频',detail:'普通视频可直接导入。B 站下载缓存中的音视频需要先合并，并保存为新文件。',buttons:['选择视频文件','选择 B 站缓存目录','取消'],defaultId:0,cancelId:2,noLink:true});
       if(choice.response===2)return {items:await service.list(),failures:[]};
       if(choice.response===1){
-        const roots=await findBiliCacheRoots([join(app.getPath('appData'),'Bilibili','download'),join(app.getPath('downloads'),'bilibili'),join('G:\\','bilimovie'),join('G:\\','Bilibili','download')]);
+        const roots=await findBiliCacheRoots(biliCacheCandidateRoots(app));
         let sourcePath='';
         if(roots.length){const pick=await dialog.showMessageBox({type:'question',title:'找到可能的 B 站缓存目录',message:'请选择要导入的缓存目录',detail:roots.join('\n'),buttons:[...roots,'手动选择','取消'],cancelId:roots.length+1,noLink:true});if(pick.response===roots.length+1)return {items:await service.list(),failures:[]};if(pick.response<roots.length)sourcePath=roots[pick.response];}
         if(!sourcePath){const source=await dialog.showOpenDialog({title:'选择 B 站下载目录',properties:['openDirectory']});if(source.canceled)return {items:await service.list(),failures:[]};sourcePath=source.filePaths[0];}
         const target=await dialog.showOpenDialog({title:'选择保存合并后视频的文件夹',properties:['openDirectory','createDirectory']});
         if(target.canceled)return {items:await service.list(),failures:[]};
-        const binary=app.isPackaged?join(process.resourcesPath,'ffmpeg','ffmpeg.exe'):(process.env.YORUSHIKA_FFMPEG||'ffmpeg');
+        const binary=resolveFfmpegBinary({isPackaged:app.isPackaged});
         const result=await importBiliCache(sourcePath,target.filePaths[0],binary);
         const imported=await service.importFiles(result.done,'mv');
         return {items:imported.items,cache:{found:result.found,converted:result.done.length-imported.failures.length},failures:[...result.failures,...imported.failures,...(!result.found?[{name:'B 站缓存',message:'未找到成对的音视频缓存'}]:[])]};

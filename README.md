@@ -5,7 +5,7 @@
 <img src="src/desktop/assets/elma.svg" width="128" alt="Elma">
 
 **为喜欢的声音留一个位置。**<br>
-一个围绕ヨルシカ及个人收藏的 Windows 本地音乐播放器。
+一个围绕ヨルシカ及个人收藏的 Windows / Linux 本地音乐播放器。
 
 [简体中文](README.md) · [English](README.en.md)
 
@@ -95,6 +95,21 @@ python scripts/check_source_routing.py
 $env:YORUSHIKA_FFMPEG = "<你的 ffmpeg.exe 完整路径>"
 npm run package:win
 ```
+
+Linux 开发与打包（支持 x64 / arm64，默认使用系统 `PATH` 中的 `ffmpeg`，也可通过 `YORUSHIKA_FFMPEG` 随包打包）：
+
+```bash
+npm install
+npm start          # 或运行 ./start.sh
+npm test
+python3 scripts/check_theme_consistency.py
+python3 scripts/check_source_routing.py
+# 可选：随包打包指定 ffmpeg；不设置则运行时调用系统 ffmpeg
+# export YORUSHIKA_FFMPEG="/usr/bin/ffmpeg"
+npm run package:linux
+```
+
+> Linux 提示：在开启 AppArmor 非特权 user namespace 限制的发行版（如 Ubuntu 24.04+）上，开发启动脚本和打包版 `yorushika-player.sh` 会在 `chrome-sandbox` 非 `root:root 4755` 时自动附加 `--no-sandbox`。在线账号加密保存依赖系统密钥环（如 GNOME Keyring / KWallet）。
 
 源码按功能组织：`src/desktop/` 包含播放、歌词、歌单、作品、视频和设置等界面模块；`src/main/` 包含媒体库、收藏、在线服务、字幕和窗口管理；`src/shared/` 保存共享类型与工具。`scripts/` 和 `tests/` 分别存放构建脚本和测试。
 

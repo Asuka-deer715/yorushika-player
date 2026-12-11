@@ -5,7 +5,7 @@
 <img src="src/desktop/assets/elma.svg" width="128" alt="Elma">
 
 **A place for the sounds you love.**<br>
-A local-first Windows music player centered on ヨルシカ and your own collection.
+A local-first Windows / Linux music player centered on ヨルシカ and your own collection.
 
 [简体中文](README.md) · [English](README.en.md)
 
@@ -95,6 +95,21 @@ python scripts/check_source_routing.py
 $env:YORUSHIKA_FFMPEG = "<full path to your ffmpeg.exe>"
 npm run package:win
 ```
+
+Linux development and packaging (x64 / arm64; uses system `ffmpeg` on `PATH` by default, or bundles `YORUSHIKA_FFMPEG` if specified):
+
+```bash
+npm install
+npm start          # or ./start.sh
+npm test
+python3 scripts/check_theme_consistency.py
+python3 scripts/check_source_routing.py
+# Optional: bundle a specific ffmpeg binary; omit to use system ffmpeg
+# export YORUSHIKA_FFMPEG="/usr/bin/ffmpeg"
+npm run package:linux
+```
+
+> Linux note: On distributions that restrict unprivileged user namespaces via AppArmor (e.g., Ubuntu 24.04+), `scripts/start.cjs` and the packaged `yorushika-player.sh` automatically pass `--no-sandbox` when `chrome-sandbox` is not `root:root 4755`. Encrypted online account storage requires a desktop keyring (e.g., GNOME Keyring or KWallet).
 
 Source files are grouped by feature: `src/desktop/` contains player, lyrics, playlists, catalog, video and settings UI; `src/main/` contains the library, collection, online services, subtitles and window management; `src/shared/` holds shared types and utilities. Build scripts and tests live in `scripts/` and `tests/`.
 

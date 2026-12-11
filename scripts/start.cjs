@@ -24,35 +24,69 @@ function resolveElectron() {
   throw new Error('没有找到 Electron。请安装项目依赖，或在 .local-electron.json 中指定已有运行程序。');
 }
 
-try {
-  const executable = resolveElectron();
-  if (!executable || !path.isAbsolute(executable) || !fs.existsSync(executable)) {
-    throw new Error('Electron 路径无效，请检查 ELECTRON_BINARY 或 .local-electron.json。');
+function needsLinuxNoSandbox(executable, options = {}) {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'linux') return false;
+  const statSync = options.statSync ?? fs.statSync;
+  const readFileSync = options.readFileSync ?? fs.readFileSync;
+  const sandboxPath = path.join(path.dirname(executable), 'chrome-sandbox');
+  try {
+    const stat = statSync(sandboxPath);
+    if (stat.uid === 0 && (stat.mode & 0o4000) !== 0) return false;
+  } catch {
+    return false;
   }
-  const adjacentManifest = path.resolve(path.dirname(executable), '..', 'package.json');
-  let foundVersion;
-  if (fs.existsSync(adjacentManifest)) {
-    const manifest = JSON.parse(fs.readFileSync(adjacentManifest, 'utf8'));
-    if (manifest.name === 'electron') {
-      foundVersion = manifest.version;
-      if (foundVersion !== project.devDependencies.electron) {
-        throw new Error(`Electron 版本不匹配：项目需要 ${project.devDependencies.electron}，找到 ${foundVersion}。`);
+  const readSysctl = file => {
+    try { return readFileSync(file, 'utf8').trim(); } catch { return ''; }
+  };
+  return readSysctl('/proc/sys/kernel/apparmor_restrict_unprivileged_userns') === '1'
+    || readSysctl('/proc/sys/kernel/unprivileged_userns_clone') === '0';
+}
+
+function main() {
+  try {
+    const executable = resolveElectron();
+    if (!executable || !path.isAbsolute(executable) || !fs.existsSync(executable)) {
+      throw new Error('Electron 路径无效，请检查 ELECTRON_BINARY 或 .local-electron.json。');
+    }
+    const adjacentManifest = path.resolve(path.dirname(executable), '..', 'package.json');
+    let foundVersion;
+    if (fs.existsSync(adjacentManifest)) {
+      const manifest = JSON.parse(fs.readFileSync(adjacentManifest, 'utf8'));
+      if (manifest.name === 'electron') {
+        foundVersion = manifest.version;
+        if (foundVersion !== project.devDependencies.electron) {
+          throw new Error(`Electron 版本不匹配：项目需要 ${project.devDependencies.electron}，找到 ${foundVersion}。`);
+        }
       }
     }
+    if (process.argv.includes('--check')) {
+      console.log(`Electron ${foundVersion ?? '版本未核验'}: ${executable}`);
+    } else {
+      const env = { ...process.env };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const temp = path.join(root, '.runtime', 'temp');
+      fs.mkdirSync(temp, { recursive: true });
+      env.TEMP = env.TMP = env.TMPDIR = temp;
+      const extraArgs = process.argv.slice(2).filter(arg => arg !== '--check');
+      const launchArgs = [...extraArgs];
+      if (!launchArgs.includes('--no-sandbox') && needsLinuxNoSandbox(executable)) {
+        console.warn('检测到当前 Linux 环境限制非特权 user namespace 且 chrome-sandbox 未设置 root 4755 权限，已自动附加 --no-sandbox 启动。');
+        launchArgs.unshift('--no-sandbox');
+      }
+      launchArgs.push(root);
+      const child = spawn(executable, launchArgs, { cwd: root, env, stdio: 'inherit' });
+      child.on('error', error => { console.error(`启动 Electron 失败：${error.message}`); process.exitCode = 1; });
+      child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
   }
-  if (process.argv.includes('--check')) {
-    console.log(`Electron ${foundVersion ?? '版本未核验'}: ${executable}`);
-  } else {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const temp = path.join(root, '.runtime', 'temp');
-    fs.mkdirSync(temp, { recursive: true });
-    env.TEMP = env.TMP = temp;
-    const child = spawn(executable, [root], { cwd: root, env, stdio: 'inherit' });
-    child.on('error', error => { console.error(`启动 Electron 失败：${error.message}`); process.exitCode = 1; });
-    child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });
-  }
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
 }
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = { resolveElectron, needsLinuxNoSandbox };
