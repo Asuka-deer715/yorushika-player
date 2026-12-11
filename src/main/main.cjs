@@ -24,6 +24,7 @@ const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) {
   app.quit();
 } else {
+const firstGuide = require('./window/first-launch.cjs').createFirstLaunch(dataRoot, app.isPackaged);
 app.on('second-instance', () => {
   const window = BrowserWindow.getAllWindows()[0];
   if (!window) return;
@@ -117,6 +118,14 @@ app.whenReady().then(() => {
     const window=BrowserWindow.fromWebContents(event.sender);
     if(window.isVisible())return;
     return new Promise(resolve=>window.once('show',()=>resolve()));
+  });
+  ipcMain.handle('appearance:first-guide',event=>{
+    if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
+    return firstGuide.pending();
+  });
+  ipcMain.handle('appearance:first-guide-complete',event=>{
+    if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
+    firstGuide.complete();
   });
   ipcMain.handle('appearance:intro',(event,active)=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||typeof active!=='boolean')throw new Error('不允许的调用');

@@ -1,0 +1,63 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+// 独立运行：不访问播放器数据，不上传文件；报告只包含白名单内的诊断信息。
+internal static class InstallerDiagnostics {
+  internal static string Summarize(string log) {
+    var result = new StringBuilder();
+    var errors = new HashSet<string>();
+    foreach (string line in (log ?? "").Split('\n')) {
+      Match op = Regex.Match(line, @"\b(MoveFile|MoveFileEx|DeleteFile|CreateFile|RenameFile)\b", RegexOptions.IgnoreCase);
+      Match number = Regex.Match(line, @"(?:错误代码|error\s+code|code)\s*[:：]?\s*(\d+)|\((\d+)\)", RegexOptions.IgnoreCase);
+      if (op.Success && number.Success) {
+        string code = number.Groups[1].Success ? number.Groups[1].Value : number.Groups[2].Value;
+        errors.Add(op.Value + " / Windows error " + code);
+      }
+      if (line.IndexOf("Installation process succeeded", StringComparison.OrdinalIgnoreCase) >= 0) errors.Add("Installation completed");
+      if (line.IndexOf("User canceled the installation process", StringComparison.OrdinalIgnoreCase) >= 0) errors.Add("Installation canceled or aborted");
+    }
+    foreach (string item in errors) result.AppendLine(item);
+    if (errors.Count == 0) result.AppendLine("No recognized install error found in log.");
+    return result.ToString();
+  }
+
+  [STAThread] private static void Main(string[] args) {
+    if (args.Length == 1 && args[0] == "--self-test") {
+      string sample = "C:\\Users\\Private\\test.txt\nMoveFile 失败；错误代码 5。\nDeleteFile: file in use (32)\nInstallation process succeeded";
+      string summary = Summarize(sample);
+      Environment.Exit(summary.Contains("MoveFile / Windows error 5") && summary.Contains("DeleteFile / Windows error 32") && summary.Contains("Installation completed") && !summary.Contains("Private") ? 0 : 1);
+    }
+    Application.EnableVisualStyles();
+    MessageBox.Show("此工具会让你选择并重新运行安装包，结束后保存一份诊断报告。\n报告只包含系统版本、安装结果和错误码，不包含账号、歌单或完整安装路径，也不会自动上传。", "Yorushika 安装诊断", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    using (var picker = new OpenFileDialog()) {
+      picker.Title = "选择 Yorushika 安装包"; picker.Filter = "Yorushika 安装包 (*.exe)|*.exe";
+      if (picker.ShowDialog() != DialogResult.OK) return;
+      if (!Regex.IsMatch(Path.GetFileName(picker.FileName), @"^Yorushika-[0-9A-Za-z.\-]+-setup\.exe$", RegexOptions.IgnoreCase)) {
+        MessageBox.Show("请选择官方 Yorushika 安装包（Yorushika-版本-setup.exe）。", "安装诊断"); return;
+      }
+      if (MessageBox.Show("即将重新运行所选安装包。请按正常步骤操作；出错时选择取消安装，随后保存报告。\n\n是否继续？", "安装诊断", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+      string log = Path.Combine(Path.GetTempPath(), "yorushika-install-" + Guid.NewGuid().ToString("N") + ".log");
+      try {
+        var start = new ProcessStartInfo(picker.FileName, "/LOG=\"" + log + "\""); start.UseShellExecute = true;
+        using (Process process = Process.Start(start)) {
+          if (process == null) throw new InvalidOperationException("无法启动安装器");
+          process.WaitForExit();
+          string text = File.Exists(log) ? File.ReadAllText(log) : "";
+          using (var save = new SaveFileDialog()) {
+            save.Title = "保存诊断报告"; save.Filter = "文本文件 (*.txt)|*.txt"; save.FileName = "Yorushika-安装诊断.txt";
+            if (save.ShowDialog() != DialogResult.OK) return;
+            string report = "Yorushika installation diagnostics\r\nOS: " + Environment.OSVersion.VersionString + "\r\nInstaller: " + Path.GetFileName(picker.FileName) + "\r\nExit code: " + process.ExitCode + "\r\n" + Summarize(text);
+            File.WriteAllText(save.FileName, report, new UTF8Encoding(true));
+            MessageBox.Show("诊断报告已保存。请检查内容后，自行发送给维护者。", "安装诊断");
+          }
+        }
+      } catch (Exception) { MessageBox.Show("无法运行安装包或保存报告，请检查文件权限后重试。", "安装诊断", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+      finally { try { if (File.Exists(log)) File.Delete(log); } catch (IOException) {} catch (UnauthorizedAccessException) {} }
+    }
+  }
+}
