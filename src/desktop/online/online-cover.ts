@@ -3,9 +3,19 @@ import type { NeteaseTrack } from '../../shared/netease.js';
 import { sameSongTitle } from '../../shared/song-aliases.js';
 import { normalize, releases } from '../catalog/catalog-data.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
+import {trackIdentity} from './track-identity.js';
 
 const known = new Map<string, NeteaseTrack>();
 const pending = new Map<string, Promise<string>>();
+
+/** 书签的旧本地 ID 不一定能找到媒体文件；只对明确属于夜鹿的目录曲目查专辑封面。 */
+export async function catalogCoverForName(api: CollectionApi, name: string): Promise<string> {
+  const identity = trackIdentity(name);
+  if (!identity || !['ヨルシカ', 'yorushika', '夜鹿'].includes(normalize(identity.artist))) return '';
+  const matches = releases.filter(release => release.category === 'band' && release.tracks.some(title => sameSongTitle(title, identity.title)));
+  if (!matches.length) return '';
+  return releaseCover(api, matches[0]);
+}
 
 /** 记住当前在线队列中的曲目元信息（含专辑名），供播放页与封面匹配即时复用。 */
 export function rememberOnlineTracks(tracks: NeteaseTrack[], platform: 'netease' | 'qq' | 'kugou' = 'netease') {
@@ -28,7 +38,9 @@ export function onlineCover(
     const saved = await window.catalogCoverCache.get(key).catch(() => '');
     if (saved) return saved;
     const parts = name.split(' - ');
-    let track = known.get(pendingKey) ?? { id, artist: parts.shift() ?? '', title: parts.join(' - ') };
+    // 老书签可能只有曲名；使用已核对的目录识别歌手，避免把曲名误当歌手。
+    const identity = trackIdentity(name);
+    let track = known.get(pendingKey) ?? (identity ? {id,...identity} : { id, artist: parts.length > 1 ? parts.shift()! : '', title: parts.join(' - ') });
     {
       if (!track.cover) {
         const results = await (platform === 'netease' ? api.searchPlatformLyrics('netease', track.title, track.artist) : window.platformAccounts.search(platform, [track.title, track.artist].filter(Boolean).join(' '))).catch(() => []);

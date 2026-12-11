@@ -45,7 +45,7 @@ function extractKugouTitle(song) {
 function mapQqTrack(song) {
   const id = String(song?.mid ?? song?.songmid ?? song?.id ?? song?.songid ?? '').trim();
   // title保留Remix版本；name可能仅有基础曲名（例如ASH），不得优先丢掉版本信息。
-  const title = String(/remix|live|acoustic|instrumental|remaster|edit/i.test(song?.title??'') ? song.title : (song?.name ?? song?.title ?? song?.songname ?? '')).trim();
+  const title = String(/remix|live|acoustic|instrumental|remaster|edit|piano|ピアノ|钢琴|鋼琴|game\s*(?:ver|version)|游戏版/i.test(song?.title??'') ? song.title : (song?.name ?? song?.title ?? song?.songname ?? '')).trim();
   const singers = Array.isArray(song?.singer) ? song.singer : Array.isArray(song?.artists) ? song.artists : [];
   const artist = singers.map(s => typeof s==='string'?s.trim():String(s?.name || s?.title || '').trim()).filter(Boolean).join(' / ') || String(song?.artist ?? song?.singername ?? song?.singer_name ?? '').trim();
   const album = String(song?.album?.name ?? song?.album?.title ?? song?.albumname ?? (typeof song?.album==='string'?song.album:'')).trim();
@@ -666,4 +666,4 @@ function registerAccounts(root, entry) {
   return {...audio,mvStream:video.stream};
 }
 
-module.exports = { registerAccounts };
+module.exports = { registerAccounts, mapQqTrack };

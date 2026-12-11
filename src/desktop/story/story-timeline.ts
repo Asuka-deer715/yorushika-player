@@ -121,7 +121,7 @@ const storyAdditions: Record<StoryChapterKey, string> = {
   'creation-moon': '当《嘘月》的月光落下，关于艾米、艾尔玛与盗作之人的记忆回声，也留给每一位听众在旋律里继续回味。',
 };
 
-const ALL_KEEPSAKES: StoryGroup[] = ['march14', 'ainijou'];
+const ALL_KEEPSAKES: StoryGroup[] = [];
 
 function sourceButton(source: Source, index: number, count: number) {
   const button = document.createElement('button');
@@ -159,7 +159,7 @@ export function mountStoryTimeline(
     const progressBar = document.createElement('div');
     progressBar.className = 'story-controls story-unlock-bar';
     const progressText = document.createElement('span');
-    progressText.textContent = `已拾得 ${unlockedChapters.length} / ${chapters.length} 篇章 · ${unlockedKeepsakes.length} / ${ALL_KEEPSAKES.length} 份小特典`;
+    progressText.textContent = `已拾得 ${unlockedChapters.length} / ${chapters.length} 篇章`;
 
     const actionGroup = document.createElement('div');
     const toggleAll = document.createElement('button');
@@ -430,7 +430,7 @@ export function mountStoryTimeline(
     }
 
     keepsakeSection.append(ksHeading, ksGrid, ksReader);
-    host.append(keepsakeSection);
+    if (ALL_KEEPSAKES.length) host.append(keepsakeSection);
   };
 
   renderTimeline(animate);

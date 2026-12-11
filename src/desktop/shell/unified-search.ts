@@ -253,7 +253,8 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
           metaEl.textContent = [SOURCE_NAMES[item.platform], item.artist, item.album].filter(Boolean).join(' · ');
           playBtn.append(titleEl, metaEl);
           playBtn.onclick = () => {
-            options.onPlayOnline(item.platform, asNeteaseTracks, idx);
+            // 搜索结果只是候选，不是播放列表；点选单曲时只循环该曲。
+            options.onPlayOnline(item.platform, [asNeteaseTracks[idx]], 0);
             close();
           };
           row.append(playBtn);

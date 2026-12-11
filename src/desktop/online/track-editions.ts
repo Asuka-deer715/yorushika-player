@@ -8,6 +8,8 @@ export function canonicalArtist(value:string):string {
  if(['yorushika','夜鹿','ヨルシカ'].includes(normalized))return 'ヨルシカ';
  // 平台的正式署名与简写是同一位演唱者；不接受其他演唱者的同名翻唱。
  if(['suis','suisfromヨルシカ','suisfromyorushika'].includes(normalized))return 'suis';
+ // 平台对同一位虚拟歌手使用简中、繁中或日文名称。
+ if(['初音未来','初音未來','初音ミク','hatsunemiku'].includes(normalized))return '初音ミク';
  // QQ 使用中文官方艺人名；不能因此接受单独 TK、n-buna 或其他翻唱署名。
  if([key('TK from 凛として時雨'),key('TK from 凛冽时雨')].includes(normalized))return key('TK from 凛として時雨');
  return normalized;

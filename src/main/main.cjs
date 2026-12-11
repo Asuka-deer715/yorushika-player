@@ -19,6 +19,7 @@ for (const name of ['userData', 'sessionData', 'temp', 'logs', 'crashDumps']) {
   fs.mkdirSync(directory, { recursive: true });
   app.setPath(name, directory);
 }
+require('./window/diagnostics.cjs').installDiagnostics(app, app.getPath('logs'));
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) {
   app.quit();

@@ -16,6 +16,9 @@ export function trackIdentity(name:string):{title:string;artist:string}|null{
  const clean=name.replace(/\.(mp3|flac|wav|m4a|mp4|mkv|webm)$/i,'').replace(/[\[【(（](?:official\s*(?:music\s*)?(?:video|mv)|mv|music video|\d{3,4}p|4k|8k|高清|中字)[\]】)）]/gi,'').trim();
  const known=(title:string)=>{const canonical=key(canonicalTitle(title));const found=releases.filter(r=>r.tracks.some(t=>key(t)===canonical));const artists=[...new Set(found.map(r=>r.artist??(r.category==='band'?'ヨルシカ':r.category==='nbuna'?'n-buna':r.category==='suis'?'suis':'')))].filter(Boolean);return artists.length===1?artists[0]:null;};
  const author=known(clean);if(author)return identity(clean,author);
+ // 平台合作署名可能含“ / ”：优先按带空格的横线分开歌手和歌名。
+ const credited=/^(.+?)\s+[-—]\s+(.+)$/.exec(clean);
+ if(credited&&/[\/／、&,，×]/u.test(credited[1]))return identity(credited[2],credited[1]);
  const named=/^(ヨルシカ|夜鹿|Yorushika|n-buna|suis)\s*[-—/]\s*(.+)$/i.exec(clean);if(named)return identity(named[2],named[1]);
  const reversed=/^(.+?)\s*[-—/]\s*(ヨルシカ|夜鹿|Yorushika|n-buna|suis)$/i.exec(clean);if(reversed)return identity(reversed[1],reversed[2]);
  const parts=clean.split(/\s+[-—/]\s+|(?<=[^0-9])[-—/](?=[^0-9])/).map(s=>s.trim()).filter(Boolean);
@@ -34,6 +37,12 @@ export function recoveryTrackCandidates(tracks:NeteaseTrack[],title:string,artis
  // 每轮只计算一次目录优先级，避免在filter/sort内部反复扫描与规范化整份目录。
  const formalAlbums=new Set(releases.filter(row=>row.tracks.length>1&&row.tracks.some(song=>key(song)===key(canonical))).map(row=>key(row.name)));
  const candidates=tracks.filter(track=>{
+  // 平台有时将曲名写成原名，只在专辑标注钢琴演奏；不能当作原版自动播放。
+  const piano=/(?:\bpiano\b|ピアノ|钢琴|鋼琴)/i;
+  if(piano.test(track.title+' '+(track.album??''))&&!piano.test(title+' '+(albumHint??'')))return false;
+  // 游戏剪辑版和完整原曲不可互相替换。
+  const game=/(?:game\s*(?:ver(?:sion)?\.?|edit)|ゲーム版|游戏版|遊戲版)/i;
+  if(game.test(track.title)&&!game.test(title))return false;
   const actual=versions(track.title+' '+(track.album??''));
   if(actual.some((flag,index)=>flag!==wanted[index]))return false;
   // 每个候选单独核对身份，不让多个合法发行ID触发唯一匹配函数的歧义分支。
