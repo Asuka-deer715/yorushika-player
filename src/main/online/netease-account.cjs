@@ -32,6 +32,7 @@ function createNetease(root, entryUrl) {
   fs.mkdirSync(tmp, { recursive: true });
   process.env.TEMP = tmp;
   process.env.TMP = tmp;
+  process.env.TMPDIR = tmp;
   // 按需单模块加载会绕开 main.js，须提前补齐 util/request.js 依赖的 anonymous_token 文件，防止干净目录 ENOENT
   for (const dir of new Set([tmp, os.tmpdir()])) {
     const tokenFile = path.join(dir, 'anonymous_token');

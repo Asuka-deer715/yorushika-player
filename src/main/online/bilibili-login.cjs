@@ -1,4 +1,5 @@
 const {BrowserWindow,session,ipcMain}=require('electron');
+const {appIconPath}=require('../../../dist/main/platform.js');
 /** 使用平台自己登录页；凭证仅保留在 Electron 持久会话，不向页面 IPC 暴露 Cookie。 */
 function allowedBiliNavigation(raw){try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(u.hostname==='bilibili.com'||u.hostname.endsWith('.bilibili.com'));}catch{return false;}}
 function registerBilibiliLogin(entryUrl){
@@ -14,7 +15,7 @@ function registerBilibiliLogin(entryUrl){
  ipcMain.handle('sources:bilibili-status',e=>{auth(e);return status();});
  ipcMain.handle('sources:bilibili-login',e=>{auth(e);if(pending)return pending;
   pending=new Promise((resolve,reject)=>{
-   const win=new BrowserWindow({parent:BrowserWindow.fromWebContents(e.sender)??undefined,width:1000,height:760,title:'哔哩哔哩官网登录',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+   const win=new BrowserWindow({icon:appIconPath(),parent:BrowserWindow.fromWebContents(e.sender)??undefined,width:1000,height:760,title:'哔哩哔哩官网登录',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
    let timer;const end=()=>{clearInterval(timer);clearTimeout(deadline);pending=undefined;void status().then(resolve,reject);};
    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
    for(const event of ['will-navigate','will-redirect'])win.webContents.on(event,(ev,url)=>{if(!allowedBiliNavigation(url))ev.preventDefault();});

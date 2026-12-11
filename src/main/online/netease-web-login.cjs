@@ -1,10 +1,11 @@
 const {BrowserWindow,session}=require('electron');
+const {appIconPath}=require('../../../dist/main/platform.js');
 
 // A temporary, isolated session lets the user authenticate on the official site.
 async function openNeteaseLogin(validate){
  const partition='netease-login-'+require('node:crypto').randomUUID();
  const loginSession=session.fromPartition(partition);
- const window=new BrowserWindow({icon:require('node:path').join(__dirname,'../../desktop/assets/elma.ico'),title:'网易云官网登录',width:880,height:780,minWidth:720,minHeight:600,backgroundColor:'#f6f6f6',autoHideMenuBar:true,show:false,webPreferences:{session:loginSession,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ const window=new BrowserWindow({icon:appIconPath(),title:'网易云官网登录',width:880,height:780,minWidth:720,minHeight:600,backgroundColor:'#f6f6f6',autoHideMenuBar:true,show:false,webPreferences:{session:loginSession,contextIsolation:true,nodeIntegration:false,sandbox:true}});
  window.webContents.setZoomFactor(0.8);
  window.once('ready-to-show',()=>window.show());
  window.on('page-title-updated',event=>event.preventDefault());

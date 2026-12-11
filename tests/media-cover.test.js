@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {readFileSync} from 'node:fs';import vm from 'node:vm';
+import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {existsSync,readFileSync} from 'node:fs';import vm from 'node:vm';
 const require=createRequire(import.meta.url),{MediaCover}=require('../dist/main/collection/media-cover.js');
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
 const image=()=>new Response(png,{headers:{'content-type':'image/png'}});
@@ -6,7 +6,8 @@ function store(){const data=new Map();return {cover:id=>data.get(id)??'',setCove
 test('网易云jpg地址及JPEG响应头实际返回PNG时按字节存PNG，不误报无效图片',async()=>{
  const db=store(),api=new MediaCover(db,async()=>new Response(png,{headers:{'content-type':'image/jpg'}}));
  await api.set('qq:ABC','https://p1.music.126.net/cover.jpg');assert.equal(db.cover('qq:ABC'),`data:image/png;base64,${png.toString('base64')}`);
- const jpeg=Buffer.concat([readFileSync('src/renderer/yorushika-official-album.jpeg'),Buffer.from([0,0])]);
+ const sampleJpeg=existsSync('src/renderer/yorushika-official-album.jpeg')?readFileSync('src/renderer/yorushika-official-album.jpeg'):Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00,0x01,0x01,0x00,0x00,0x01,0x00,0x01,0x00,0x00,0xff,0xd9]);
+ const jpeg=Buffer.concat([sampleJpeg,Buffer.from([0,0])]);
  await new MediaCover(db,async()=>new Response(jpeg,{headers:{'content-type':'image/png'}})).set('local','https://p1.music.126.net/a.png');assert.match(db.cover('local'),/^data:image\/jpeg;/);
 });
 

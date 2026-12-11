@@ -8,10 +8,11 @@
   "scripts": {
     "start": "node scripts/build.cjs && node scripts/start.cjs",
     "verify:electron": "node scripts/start.cjs --check",
-    "check": "node --check scripts/start.cjs && node --check src/main/main.cjs && node --check src/renderer/app.js && node --check src/core/lyrics.js && node --check src/core/playback.js",
+    "check": "node --check scripts/start.cjs && node --check scripts/package-linux.cjs && node --check src/main/main.cjs && node --check src/renderer/app.js && node --check src/core/lyrics.js && node --check src/core/playback.js",
     "test": "node scripts/build.cjs && node --test tests/*.test.js",
     "build": "node scripts/build.cjs",
-    "package:win": "node scripts/package.cjs"
+    "package:win": "node scripts/package.cjs",
+    "package:linux": "node scripts/package-linux.cjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

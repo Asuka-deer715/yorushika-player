@@ -42,8 +42,10 @@ let playerTray;
 const windowColors=new WeakMap();
 const introWindows=new WeakSet();
 const dialogBackdrops=new WeakMap();
+const { appIconPath } = require('../../dist/main/platform.js');
 const {captionColors,defaults:captionDefaults}=require('./window/titlebar-colors.cjs');
 function updateCaption(window){
+  if (typeof window.setTitleBarOverlay !== 'function') return;
   if(introWindows.has(window)){
     // 开场动画期间让原生标题栏按钮与当前主题底色融合，避免固定深色色块穿帮
     const introBg=(windowColors.get(window)??captionDefaults).color;
@@ -61,8 +63,9 @@ const entryUrl = pathToFileURL(entryPath).href;
 
 function createWindow() {
   Menu.setApplicationMenu(null);
+  const windowIcon = appIconPath();
   const window = new BrowserWindow({
-    icon: path.join(__dirname, '../desktop/assets/elma.ico'),
+    icon: windowIcon,
     width: 1440,
     height: 900,
     minWidth: 960,
@@ -89,7 +92,11 @@ function createWindow() {
   closeBehavior.attach(window);
   window.once('ready-to-show', () => window.show());
   window.loadFile(entryPath);
-  playerTray=new PlayerTray(path.join(__dirname,'../desktop/assets/elma.ico'),window,()=>app.quit(),()=>{app.relaunch();app.quit();});
+  try {
+    playerTray=new PlayerTray(windowIcon,window,()=>app.quit(),()=>{app.relaunch();app.quit();});
+  } catch (error) {
+    console.warn('系统托盘初始化失败，已降级为无托盘运行：', error instanceof Error ? error.message : String(error));
+  }
 }
 
 app.whenReady().then(() => {
