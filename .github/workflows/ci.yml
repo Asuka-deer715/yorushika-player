@@ -25,6 +25,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      # 提前完成 Electron 首次解压，避免并行测试同时初始化造成目录冲突。
+      - run: npm run verify:electron
       - run: npm run check
       - run: npm test
       - run: python scripts/check_theme_consistency.py
