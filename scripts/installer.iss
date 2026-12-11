@@ -13,6 +13,9 @@ AppVerName=Yorushika Player {#AppVersion} ({#BuildLabel})
 DefaultDirName={code:DefaultInstallDirectory}
 DefaultGroupName=Yorushika Player
 PrivilegesRequired=lowest
+; 覆盖安装时启用系统占用检测；不自动重启旧进程，避免和新安装冲突。
+CloseApplications=yes
+RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableDirPage=no
