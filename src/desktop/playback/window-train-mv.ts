@@ -2,6 +2,7 @@ import type { MediaRecord } from '../../shared/library.js';
 import { matchingVideos, pickBestLocalVideo } from './mv-matching.js';
 import { releases } from '../catalog/catalog-data.js';
 import { findCatalogOnlineMatch } from '../online/catalog-online-match.js';
+import {resolveOnlineMv} from '../online/resolve-online-mv.js';
 
 export interface WindowMvCandidate {
   url: string;
@@ -10,19 +11,20 @@ export interface WindowMvCandidate {
   record?: MediaRecord;
 }
 
-/** 判断一条视频记录是否为本地 MV（排除在线流媒体协议与网易云在线 MV）。 */
+/** 判断一条视频记录是否为本地 MV（排除在线流媒体协议与各平台在线 MV）。 */
 export function isLocalVideoRecord(record: MediaRecord): boolean {
   return (
     record.kind === 'mv' &&
     !record.missing &&
-    !record.id.startsWith('netease-mv:') &&
-    !record.url.startsWith('local-media://netease-mv/')
+    !/^(netease|qq|kugou)-mv:/.test(record.id) &&
+    !/^local-media:\/\/(netease|qq|kugou)-mv\//.test(record.url)
   );
 }
 
-/** 仅在无可用本地 MV（或本地 MV 解码失败）时按需解析网易云在线 MV 兜底地址。 */
+/** 仅在无可用本地 MV（或本地 MV 解码失败）时按音源顺位解析在线 MV 兜底地址。 */
 export async function resolveOnlineWindowMv(item: MediaRecord): Promise<string | null> {
   if (item.kind === 'mv' && !isLocalVideoRecord(item)) return item.url;
+  if(typeof window.platformAccounts?.songMv==='function')return resolveOnlineMv(item);
   try {
     let songId = item.id.startsWith('netease:') ? item.id.slice(8) : null;
     if (!songId) {
@@ -158,7 +160,7 @@ export async function findLocalMvForCatalog(
 /**
  * 解析窗边聆听可用的 MV 候选列表（严格保证：优先本地 MV，其次才是在线 MV）：
  * - 本地命中时直接返回本地候选列表（零多余网络请求）；
- * - 仅当本地无任何匹配时，才查询网易云在线 MV 作为兜底。
+ * - 仅当本地无任何匹配时，才查询已登录平台在线 MV 作为兜底。
  */
 export async function resolveWindowMvCandidates(
   item: MediaRecord,

@@ -21,7 +21,7 @@ const iconResult = spawnSync(process.execPath,[path.join(__dirname,'apply-window
 if(iconResult.status!==0)throw new Error('Windows icon generation failed');
 const app = path.join(destination, 'resources', 'app');
 fs.mkdirSync(app, { recursive: true });
-for (const folder of ['dist/main', 'dist/shared', 'dist/desktop/catalog', 'dist/browser', 'src/main', 'src/desktop']) fs.cpSync(path.join(root, folder), path.join(app, folder), { recursive: true, filter: source => source !== path.join(root, 'src/desktop/assets/tram-prototype') });
+for (const folder of ['dist/main', 'dist/shared', 'dist/desktop/catalog', 'dist/browser', 'src/main', 'src/desktop']) fs.cpSync(path.join(root, folder), path.join(app, folder), { recursive: true, filter: source => source !== path.join(root, 'src/desktop/assets/tram-prototype') && !['photograph.jpg','august-31.jpg','august-31-letter.jpg'].some(name => source === path.join(root,'src/desktop/assets/story-local',name)) });
 // The optional online account integration runs locally and needs its production dependencies.
 const npmExecutable=process.platform==='win32'?'npm.cmd':'npm';
 const dependencies=spawnSync(npmExecutable,['ls','--omit=dev','--all','--parseable'],{cwd:root,encoding:'utf8',shell:process.platform==='win32',maxBuffer:16*1024*1024});
@@ -46,4 +46,5 @@ for (const name of ['yorushika-official-mark.svg', 'yorushika-official-album.jpe
 }
 copyFonts(root, app);
 fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'));
+for(const name of ['README.en.md','LICENSE'])fs.copyFileSync(path.join(root,name),path.join(destination,name));
 console.log(destination);

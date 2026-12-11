@@ -77,6 +77,7 @@ test('一起听建房在登出后才返回仍可补偿退房；原始网络错�
 
 
 test('网易云冷流首个 GET 与后续非零 Range 共用直链，透传分段/416/HEAD 且刷新过期缓存',async()=>{
+ rmSync(path.join(root,'audio-cache'),{recursive:true,force:true});
  const oldFetch=electron.net.fetch,oldUrl=api.song_url_v1;let lookups=0;const seen=[];let expire=false;
  Module._load=function(request,parent,isMain){if(request==='@neteasecloudmusicapienhanced/api')return api;if(request==='@neteasecloudmusicapienhanced/api/util/xeapiKey')return {getXeapiPublicKey:async()=>{throw Error('offline')}};return original.apply(this,arguments);};
  try{
@@ -85,7 +86,7 @@ test('网易云冷流首个 GET 与后续非零 Range 共用直链，透传分�
    seen.push(options);const range=options.headers.Range;
    if(expire){expire=false;return new Response(null,{status:410});}
    if(range==='bytes=100-')return new Response(null,{status:416,headers:{'Content-Range':'bytes */10'}});
-   const partial=Boolean(range);return new Response(options.method==='HEAD'?null:partial?'56789':'0123456789',{status:partial?206:200,headers:{'Content-Type':'audio/mpeg','Content-Length':partial?'5':'10',...(partial?{'Content-Range':'bytes 5-9/10'}:{}),'Set-Cookie':'private'}});
+   const partial=Boolean(range);return new Response(options.method==='HEAD'?null:partial?'56789':'0123456789',{status:partial?206:200,headers:{'Cache-Control':'no-store','Content-Type':'audio/mpeg','Content-Length':partial?'5':'10',...(partial?{'Content-Range':'bytes 5-9/10'}:{}),'Set-Cookie':'private'}});
   };
   const service=createNetease(root,'file:///app');await handler('netease:qr')(event);await handler('netease:poll')(event);
   const req=(range,method='GET')=>new Request('local-media://netease/321',{method,headers:range?{Range:range}:{}});

@@ -37,7 +37,7 @@ export const collaborationReleases:Release[]=[
  n('natsu-no-kyokai','夏の境界','2016-12-01','田中あいみ','作词、作曲、编曲 · Project LUX',official('11119')),
  n('gunjou','その群青が愛しかったようだった','2016-08-01','ヤギヌマカナ','作词、作曲、编曲 · CHUNITHM AIR',official('11118')),
  n('suisogaku','水奏楽','2021-02-22','Cornelius','广告音乐合作',official('11247')),
- s('tomoshiboshi','灯星','2025-06-27','haruka nakamura','演唱',official('11814'),['灯星','スターライト','この夏の光']),
+ s('tomoshiboshi','灯星','2025-06-27','haruka nakamura','演唱',official('11692'),['灯星','スターライト','この夏の光']),
  s('romance','先日はロマンス','2023-03-22','平畑徹也','演唱',official('11459')),
  s('balk','B∀LK','2023-01-18','SawanoHiroyuki[nZk]','演唱；n-buna 吉他',official('11458')),
  s('last-heart','最後の心臓','2022-02-09','MONDO GROSSO','演唱',official('11365')),

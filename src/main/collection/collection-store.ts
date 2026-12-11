@@ -1,14 +1,19 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import {likedTrack} from '../../shared/liked-track';
+import type {MediaRecord} from '../../shared/library';
 import type { Playlist, Lyrics, LyricLanguage, LyricLine } from '../../shared/collection';
 export class CollectionStore {
  private db: DatabaseSync;
+ likedTracks():MediaRecord[]{return this.db.prepare('SELECT track FROM liked_tracks ORDER BY added_at DESC,rowid DESC').all().flatMap(row=>{try{return [likedTrack(JSON.parse(row.track as string))];}catch{return [];}});}
+ setLikedTrack(input:unknown,liked:boolean){const track=likedTrack(input);if(liked)this.db.prepare('INSERT INTO liked_tracks VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET track=excluded.track').run(track.id,JSON.stringify(track),Date.now());else this.db.prepare('DELETE FROM liked_tracks WHERE id=?').run(track.id);return this.likedTracks();}
  constructor(filename: string) {
   this.db=new DatabaseSync(filename);
   this.db.exec(`PRAGMA foreign_keys=ON;
    CREATE TABLE IF NOT EXISTS media_video_links(audio_id TEXT NOT NULL REFERENCES media(id),video_id TEXT NOT NULL REFERENCES media(id),PRIMARY KEY(audio_id,video_id));
    CREATE TABLE IF NOT EXISTS media_covers(media_id TEXT PRIMARY KEY REFERENCES media(id),url TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS liked_tracks(id TEXT PRIMARY KEY,track TEXT NOT NULL,added_at INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS playlist_details(playlist_id TEXT PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,created_at TEXT,cover TEXT NOT NULL DEFAULT '');
    CREATE TABLE IF NOT EXISTS playlist_descriptions(playlist_id TEXT PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,description TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS playlist_entries(playlist_id TEXT REFERENCES playlists(id) ON DELETE CASCADE,media_id TEXT REFERENCES media(id),position INTEGER NOT NULL,PRIMARY KEY(playlist_id,media_id));
@@ -38,6 +43,7 @@ export class CollectionStore {
  setPlaylistDescription(id:string,description:string){if(!this.db.prepare('SELECT 1 FROM playlists WHERE id=?').get(id))throw new Error('歌单不存在');this.db.prepare('INSERT INTO playlist_descriptions VALUES(?,?) ON CONFLICT(playlist_id) DO UPDATE SET description=excluded.description').run(id,description);return this.playlists();}
  create(name:string){const id=randomUUID();this.db.exec('BEGIN');try{this.db.prepare('INSERT INTO playlists VALUES(?,?)').run(id,name);this.db.prepare('INSERT INTO playlist_details(playlist_id,created_at) VALUES(?,?)').run(id,new Date().toISOString());this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}return this.playlists();}
  renamePlaylist(id:string,name:string){const result=this.db.prepare('UPDATE playlists SET name=? WHERE id=?').run(name,id);if(!result.changes)throw new Error('歌单不存在');return this.playlists();}
+ deletePlaylist(id:string){this.db.exec('BEGIN');try{this.db.prepare('DELETE FROM playlist_entries WHERE playlist_id=?').run(id);this.db.prepare('DELETE FROM playlist_descriptions WHERE playlist_id=?').run(id);this.db.prepare('DELETE FROM playlist_details WHERE playlist_id=?').run(id);const result=this.db.prepare('DELETE FROM playlists WHERE id=?').run(id);if(!result.changes)throw new Error('歌单不存在');this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}return this.playlists();}
  setPlaylistCover(id:string,cover:string){this.db.prepare('INSERT INTO playlist_details(playlist_id,cover) VALUES(?,?) ON CONFLICT(playlist_id) DO UPDATE SET cover=excluded.cover').run(id,cover);return this.playlists();}
  add(id:string,mediaIds:string[]){
   this.db.exec('BEGIN');
@@ -51,7 +57,7 @@ export class CollectionStore {
   const existing=new Set(current);if(!this.db.prepare('SELECT 1 FROM playlists WHERE id=?').get(id)||mediaIds.length!==current.length||new Set(mediaIds).size!==current.length||mediaIds.some(item=>!existing.has(item)))throw new Error('歌单内容已变化，请刷新后重试');
   this.db.exec('BEGIN');try{const update=this.db.prepare('UPDATE playlist_entries SET position=? WHERE playlist_id=? AND media_id=?');mediaIds.forEach((media,index)=>update.run(index,id,media));this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}return this.playlists();
  }
- private isOnlineMedia(id:string){return /^(?:netease|netease-mv|qq|kugou):/.test(id);}
+ private isOnlineMedia(id:string){return /^(?:netease|qq|kugou)(?:-mv)?:/.test(id);}
  lyrics(id:string):Lyrics{const online=this.isOnlineMedia(id);const trackTable=online?'online_lyric_tracks':'lyric_tracks';const offsetTable=online?'online_lyric_offsets':'lyric_offsets';const result:Lyrics={offset:0,tracks:{original:[],translation:[],romaji:[]}};const offset=this.db.prepare(`SELECT offset FROM ${offsetTable} WHERE media_id=?`).get(id);if(offset){result.offset=offset.offset as number;result.offsetSet=true;}for(const row of this.db.prepare(`SELECT language,lines FROM ${trackTable} WHERE media_id=?`).all(id))result.tracks[row.language as LyricLanguage]=JSON.parse(row.lines as string) as LyricLine[];return result;}
  saveLyrics(id:string,language:LyricLanguage,lines:LyricLine[]){const table=this.isOnlineMedia(id)?'online_lyric_tracks':'lyric_tracks';this.db.prepare(`INSERT INTO ${table} VALUES(?,?,?) ON CONFLICT(media_id,language) DO UPDATE SET lines=excluded.lines`).run(id,language,JSON.stringify(lines));return this.lyrics(id);}
  saveLyricsBundle(id:string,tracks:Lyrics['tracks']){this.db.exec('BEGIN');try{for(const language of ['original','translation','romaji'] as const){if(tracks[language].length)this.saveLyrics(id,language,tracks[language]);}this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}return this.lyrics(id);}

@@ -1,0 +1,5 @@
+import type {MediaRecord} from '../../shared/library.js';
+/** 专辑顺序保留全部曲目，唯一有效本地文件优先；其他曲目延迟解析。 */
+export function buildAlbumQueue(releaseId:string,album:string,artist:string,tracks:string[],matches:(track:string)=>MediaRecord[]):MediaRecord[]{
+ return tracks.map((track,index)=>{const local=matches(track).filter(item=>item.kind==='audio'&&!item.missing);return local.length===1?local[0]:{id:`catalog-audio:${releaseId}:${index}`,name:`${artist} - ${track}`,routing:{title:track,artist,album},kind:'audio',url:'',missing:true};});
+}

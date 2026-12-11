@@ -1,3 +1,4 @@
+import {mountLikedTracks} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
 import { editPlaylistDescription } from './playlist-description-dialog.js';
@@ -212,6 +213,7 @@ export class PlaylistsView {
     tools.append(searchWrap, segmented);
     masthead.append(left, tools);
     root.append(masthead);
+    mountLikedTracks(root, this.api, records, this.play, this.report);
 
     const stage = document.createElement('div');
     stage.className = 'pl-stage';
@@ -725,11 +727,75 @@ export class PlaylistsView {
         playBtn.onclick = () => this.play(tracks[0], tracks);
         actionRow.append(playBtn);
       }
+      if (this.api.deletePlaylist) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'pl-btn-mini pl-delete-btn';
+        delBtn.textContent = t('删除歌单');
+        delBtn.onclick = () => this.confirmDeletePlaylist(active, container, records);
+        actionRow.append(delBtn);
+      }
       inspector.append(actionRow);
     }
 
     wrap.append(shelf, inspector);
     stage.append(wrap);
+  }
+
+  /** 弹窗二次确认后删除歌单（仅删除歌单目录，不会移除本机音频文件）。 */
+  private confirmDeletePlaylist(playlist: Playlist, container: HTMLElement, records: MediaRecord[]) {
+    if (!this.api.deletePlaylist) return;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'edit-dialog pl-delete-dialog';
+
+    const title = document.createElement('h2');
+    title.textContent = t('删除歌单');
+
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = playlist.name;
+
+    const desc = document.createElement('p');
+    desc.textContent = t('此操作仅移除歌单目录，不会删除本机音频文件。');
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'quiet';
+    cancel.textContent = t('取消');
+    cancel.onclick = () => dialog.close();
+
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'primary';
+    confirm.textContent = t('确认删除');
+    confirm.onclick = async () => {
+      confirm.disabled = true;
+      try {
+        this.playlists = await this.api.deletePlaylist!(playlist.id);
+        this.inferredCovers.delete(playlist.id);
+        if (this.active === playlist.id) {
+          this.active = '';
+          this.editing = false;
+        }
+        if (this.selectedSpineId === playlist.id) {
+          this.selectedSpineId = '';
+        }
+        dialog.close();
+        this.report(`已删除歌单「${playlist.name}」`);
+        this.render(container, records);
+      } catch (error) {
+        confirm.disabled = false;
+        this.report((error as Error).message);
+      }
+    };
+
+    actions.append(confirm, cancel);
+    dialog.append(title, nameEl, desc, actions);
+    dialog.addEventListener('close', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   /** 渲染歌单详情页（完整保留播放、封面更换、简介编辑、排序与歌曲管理）。 */
@@ -824,6 +890,14 @@ export class PlaylistsView {
     };
 
     actions.append(play, rename, editDescription, add, manage);
+    if (this.api.deletePlaylist) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'quiet pl-delete-btn';
+      del.textContent = t('删除歌单');
+      del.onclick = () => this.confirmDeletePlaylist(playlist, container, records);
+      actions.append(del);
+    }
     if (playlist.createdAt) {
       const meta = document.createElement('p');
       meta.className = 'playlist-created-at';

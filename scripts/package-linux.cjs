@@ -109,17 +109,6 @@ const launcherScript = `#!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_ARGS=("--class=yorushika-player")
-SANDBOX="$DIR/chrome-sandbox"
-NEED_NO_SANDBOX=0
-if [ -f "$SANDBOX" ] && { [ ! -u "$SANDBOX" ] || [ "$(stat -c '%u' "$SANDBOX" 2>/dev/null || echo 1)" != "0" ]; }; then
-  if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ] || \\
-     [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)" = "0" ]; then
-    NEED_NO_SANDBOX=1
-  fi
-fi
-if [ "$NEED_NO_SANDBOX" = "1" ]; then
-  EXTRA_ARGS+=("--no-sandbox")
-fi
 exec "$DIR/yorushika-player" "\${EXTRA_ARGS[@]}" "$@"
 `;
 const launcherPath = path.join(destination, 'yorushika-player.sh');

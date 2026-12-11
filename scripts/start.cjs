@@ -71,8 +71,9 @@ function main() {
       const extraArgs = process.argv.slice(2).filter(arg => arg !== '--check');
       const launchArgs = [...extraArgs];
       if (!launchArgs.includes('--no-sandbox') && needsLinuxNoSandbox(executable)) {
-        console.warn('检测到当前 Linux 环境限制非特权 user namespace 且 chrome-sandbox 未设置 root 4755 权限，已自动附加 --no-sandbox 启动。');
-        launchArgs.unshift('--no-sandbox');
+        console.warn('检测到当前 Linux 环境限制非特权 user namespace 且 chrome-sandbox 未设置 root 4755 权限，不会自动关闭沙箱。');
+        // 不自动关闭沙箱；提示用户修复系统配置。
+        console.warn('请配置 Chromium 沙箱后重试。');
       }
       launchArgs.push(root);
       const child = spawn(executable, launchArgs, { cwd: root, env, stdio: 'inherit' });

@@ -114,4 +114,5 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
     manage.onclick = () => void refresh();
     area.append(manage);
   } else void refresh();
+  return () => refresh(false, true);
 }

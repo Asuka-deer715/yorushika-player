@@ -1,7 +1,10 @@
+import {sessionRecord,restoreSessionRecord} from './playback/playback-session.js';
+import {mountPlayerLikeButton} from './playlists/liked-tracks.js';
 import {canTryPlatform,sourceNames,routingReason} from './online/routing-status.js';
 import {GalleryPlayback} from './gallery/gallery-playback.js';
 import {mountOfficialVideo} from './online/official-video.js';
 import {recoverSource,prepareSelectedSource,type RecoverySources} from './online/source-recovery.js';
+import {recoverySearchQuery} from './online/track-editions.js';
 import {VolumePreferences} from './playback/volume-preferences.js';
 import {bookmarkMedia,resolveBookmarkMedia} from './lyrics/bookmark-playback.js';
 import {displayedCardCover} from './lyrics/card-cover.js';
@@ -14,11 +17,13 @@ import {OnlinePlaybackFallback,matchOnlineTrack} from './online/playback-fallbac
 import {mountUnifiedSearch,searchOnlineByPriority} from './shell/unified-search.js';
 import {installStoryUnlockTracker} from './story/story-unlock.js';
 import {loadSourceOrder,type SourceId} from './online/source-routing.js';
-import {onlineCover,rememberOnlineTracks} from './online/online-cover.js';
+import {catalogCoverForName,onlineCover,rememberOnlineTracks} from './online/online-cover.js';
 import {mountRainCity} from './playback/rain-city.js';
 import {mountWindowTrain} from './playback/window-train.js';
 import {mountFilmProjectorScene} from './playback/film-projector-scene.js';
 import {mountFire451Scene} from './playback/fire-451-scene.js';
+import {mountTsukiScene} from './playback/tsuki-scene.js';
+import {mountTsukiFootprintSeek} from './playback/tsuki-footprints.js';
 import {mountInkflowScene} from './playback/inkflow-scene.js';
 import {SharedAudioAnalysis} from './playback/shared-audio-analysis.js';
 import {mountSakuraPreview} from './playback/sakura-preview.js';
@@ -62,6 +67,7 @@ import {VideoSubtitles} from './video/video-subtitles.js';
 import { installCloseDialog } from './shell/close-dialog.js';
 import {VideosView} from './video/videos-view.js';
 import { SettingsView } from './settings/settings-view.js';
+import {scheduleUpdateNotice} from './settings/update-notice.js';
 import { matchingVideos } from './playback/mv-matching.js';
 import { findLocalMvForCatalog, resolveLocalMvCandidates, resolveOnlineWindowMv } from './playback/window-train-mv.js';
 import { CatalogView } from './catalog/catalog-view.js';
@@ -69,6 +75,7 @@ import { onlineLyricsForm } from './lyrics/online-lyrics-view.js';
 import { enhanceSelect } from './components/soft-select.js';
 import { ThemeManager } from './settings/theme.js';
 import { playIntro } from './shell/intro.js';
+import { showOnboarding } from './shell/onboarding.js';
 import { OnlineSourcesView } from './online/online-sources-view.js';
 import type { OnlineSourcesApi } from '../shared/online-sources.js';
 import { LyricsDisplay } from './lyrics/lyrics-display.js';
@@ -103,6 +110,7 @@ async function resolveCoverUrlForId(id:string,rawName:string):Promise<string>{
  const onlineMatch=id.match(/^(netease|qq|kugou):(.+)$/);
  let url=await window.collection.cover(id).catch(()=>'');
  if(!url&&onlineMatch)url=await onlineCover(window.collection,onlineMatch[2],rawName,onlineMatch[1] as 'netease'|'qq'|'kugou');
+ if(!url)url=await catalogCoverForName(window.collection,rawName);
  return url||'';
 }
 const lyricsDisplay=new LyricsDisplay(window.collection,time=>{if(Number.isFinite(player.media.duration))player.media.currentTime=Math.min(time,player.media.duration)},async(lyricsData,currentTime)=>{
@@ -127,8 +135,8 @@ const playOnlineTracks=(tracks:import('../shared/netease.js').NeteaseTrack[],ind
 const playOnlineByPlatform=(platform:SourceId,tracks:import('../shared/netease.js').NeteaseTrack[],index:number)=>{if(platform==='netease'){playOnlineTracks(tracks,index);return;}rememberOnlineTracks(tracks,platform);const valid=(id:string)=>platform==='qq'?/^[A-Za-z0-9]{1,80}$/.test(id):/^[a-f0-9]{32}$/i.test(id);const target=tracks[index];const queue=tracks.filter(track=>valid(track.id)).map(track=>({id:`${platform}:${track.id}`,name:`${track.artist} - ${track.title}`,kind:'audio' as const,url:`local-media://${platform}/${track.id}`,missing:false}));const item=queue.find(row=>row.id===`${platform}:${target?.id}`);if(item){void window.platformAccounts.lyrics(platform,target.id,target.title,target.artist).catch(()=>{});void player.play(item,queue);}else notify(`${platform==='qq'?'QQ 音乐':'酷狗音乐'}这首歌曲缺少有效编号，无法直连播放。`);};
 let openTopSearch=(initialQuery?:string)=>{void initialQuery;};
 const sourcesView=new OnlineSourcesView(window.sources,notify,()=>{player.audio.pause();player.video.pause();},()=>player.current?.id,window.collection,playOnlineTracks,q=>openTopSearch(q),source=>{officialSource=source;open('now');},(platform,id,title)=>{officialSource=null;void player.play({id:platform+':'+id,name:title,kind:'audio',url:`local-media://${platform}/${id}`,missing:false},[]);open('now');});
-async function playCatalogOnline(title:string,artist:string,albumHint?:string){
- await player.play({id:'catalog-audio:'+title,name:`${artist} - ${title}`,routing:{title,artist,album:albumHint},kind:'audio',url:'',missing:true},[]);open('now');
+async function playCatalogOnline(title:string,artist:string,albumHint?:string,queue?:MediaRecord[],index?:number){
+ const item=queue?.[index??-1]??{id:'catalog-audio:'+title,name:`${artist} - ${title}`,routing:{title,artist,album:albumHint},kind:'audio' as const,url:'',missing:true};await player.play(item,queue??[item]);open('now');
 }
 async function playCatalogMv(title:string,artist:string,releaseId?:string){
  const local=await findLocalMvForCatalog(title,records,releaseId);if(local){await player.play(local,[local]);open('now');return;}
@@ -147,7 +155,7 @@ async function playBookmark(item:Bookmark){
  const media=await resolveBookmarkMedia(item,records,{
   order:loadSourceOrder(),preferOrder:true,onFallback:message=>notify(message),
   connected:async platform=>platform==='netease'?window.netease.hasSession():window.platformAccounts.hasSession(platform),
-  search:async(platform,title,artist)=>platform==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(platform,`${title} ${artist}`),
+  search:async(platform,title,artist)=>platform==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(platform,recoverySearchQuery(title,artist)),
   linkedAudio:id=>window.collection.audioForVideo(id),
  });
  if(generation!==bookmarkGeneration)return;
@@ -219,7 +227,7 @@ function closePlayer(){
  });
 }
 
-function rows(items:MediaRecord[]){return localizedMarkup`<div class="media-list">${items.map((item,index)=>localizedMarkup`<div class="track"><button data-play="${item.id}" aria-label="播放 ${escape(item.name)}" >${icon('play')}</button><button class="name" data-play="${item.id}" >${escape(item.name)}</button><small>${item.missing?t('文件不可用'):item.kind==='audio'?(route==='home'||route==='imports'?formatText('播放 {1} 次',playbackStats.count(item.id)):t('本地音频')):mvAudioOnly?t('MV 音频'):item.id.startsWith('netease-mv:')?'网易云在线 MV':t('本地视频')}</small><details class="catalog-more"><summary>更多</summary><div class="catalog-more-panel"><button data-rename="${item.id}">重命名</button><button data-relink="${item.id}">重新关联</button>${route==='imports'?localizedMarkup`<button data-remove-media="${item.id}">从播放器移除</button>`:''}${item.kind==='audio'?`<span data-song-menu="${item.id}"></span>`:''}</div></details></div>`).join('')}</div>`}
+function rows(items:MediaRecord[]){return localizedMarkup`<div class="media-list">${items.map((item,index)=>localizedMarkup`<div class="track"><button data-play="${item.id}" aria-label="播放 ${escape(item.name)}" >${icon('play')}</button><button class="name" data-play="${item.id}" >${escape(item.name)}</button><small>${item.missing?t('文件不可用'):item.kind==='audio'?(route==='home'||route==='imports'?formatText('播放 {1} 次',playbackStats.count(item.id)):t('本地音频')):mvAudioOnly?t('MV 音频'):/^(netease|qq|kugou)-mv:/.test(item.id)?(onlineLabel(item.id)+' MV'):t('本地视频')}</small><details class="catalog-more"><summary>更多</summary><div class="catalog-more-panel"><button data-rename="${item.id}">重命名</button><button data-relink="${item.id}">重新关联</button>${route==='imports'?localizedMarkup`<button data-remove-media="${item.id}">从播放器移除</button>`:''}${item.kind==='audio'?`<span data-song-menu="${item.id}"></span>`:''}</div></details></div>`).join('')}</div>`}
 function empty(kind:MediaKind){return localizedMarkup`<div class="empty"><h3>${kind==='audio'?t('把喜欢的声音留在这里'):t('把音乐的画面收进来')}</h3><p>${kind==='audio'?t('导入你持有的本地音乐，随时翻阅、聆听。文件会保留在原来的位置。'):t('导入本地 MV 或现场视频，在完整播放页中观看。')}</p><button class="primary" data-import="${kind}">${kind==='audio'?t('导入音乐'):t('导入视频')}</button>${kind==='audio'?localizedMarkup`<button class="quiet" data-import-folder>导入文件夹</button>`:''}</div>`}
 let stopSakuraPreview:()=>void=()=>{};
 function render(){
@@ -234,6 +242,8 @@ function render(){
  const page=element('page');page.classList.remove('profile-page');page.classList.toggle('home-page',route==='home');
  if(route==='home'){
   mountHomeView(page,{
+   playback:player,
+   playbackOrigin:()=>mvOrigin?.id,
    records,
    recent:playbackStats.recent(records),
    currentTrackName:player.current?.name??'',
@@ -244,6 +254,7 @@ function render(){
    onPlayBookmark:item=>playBookmark(item),
    onOpenRoute:(next,audioSource)=>{if(audioSource)importKind='audio';open(next);},
    onOpenRelease:id=>{catalogView.openRelease(id);open('catalog');},
+   onNotify:notify,
   });
  }
  else if(route==='story'){page.innerHTML='<div id="story-page"></div>';mountStoryTimeline(element('story-page'),id=>{catalogView.openRelease(id);open('catalog');},animateStoryOnRender,()=>player.current,player);animateStoryOnRender=false;}
@@ -253,7 +264,7 @@ function render(){
  else if(route==='catalog'){page.innerHTML='<div id="catalog-page"></div>';catalogView.mount(element('catalog-page'),records);}
  else if(route==='videos'){page.innerHTML='<div id="videos-page"></div>';videosView.mount(element('videos-page'),records);}
 
- else if(route==='online'){page.innerHTML=translateMarkup('<div id="online-sources"></div><section class="lyrics-settings"><h2>在线歌词与封面</h2><div id="online-lyrics"></div></section>');void sourcesView.mount(element('online-sources'));const target=element('online-lyrics');if(player.current&&!player.current.id.startsWith('netease-mv:'))target.append(onlineLyricsForm(window.collection,player.current.id,player.current.name,()=>{window.dispatchEvent(new Event('lyrics-updated'));notify(t('歌词已保存'));}));else target.textContent=t('先播放一首歌曲，再查找或替换对应歌词。');}
+ else if(route==='online'){page.innerHTML=translateMarkup('<div id="online-sources"></div><section class="lyrics-settings"><h2>在线歌词与封面</h2><div id="online-lyrics"></div></section>');void sourcesView.mount(element('online-sources'));const target=element('online-lyrics');if(player.current)target.append(onlineLyricsForm(window.collection,player.current.id,player.current.name,()=>{window.dispatchEvent(new Event('lyrics-updated'));notify(t('歌词已保存'));}));else target.textContent=t('先播放一首歌曲，再查找或替换对应歌词。');}
  else if(route==='imports'){
   mountImportsView(page,{
    records,
@@ -290,7 +301,8 @@ function render(){
  else if(route==='playlists'){page.innerHTML='<div id="playlists-page"></div>';void playlistsView.mount(element('playlists-page'),records);}
  else if(route==='bookmarks'){mountBookmarkManager(page,playBookmark,()=>open('home'),async item=>{
   const {artist,title}=parseArtistAndTitle(item.title||item.id);
-  const coverUrl=await resolveCoverUrlForId(item.id,item.title).catch(()=>'');
+  // MV 书签优先沿用关联歌曲的封面，兼容旧书签没有 audioId。
+  const coverUrl=await resolveCoverUrlForId(item.audioId||item.id,item.title).catch(()=>'');
   const nid=extractNeteaseSongId(item.id);
   openLyricCardModal({
    title:songDisplayName(title)||title,
@@ -302,10 +314,10 @@ function render(){
    onNotify:notify,
   });
  });}
- else if(route==='profile'){page.innerHTML='';mountProfileView(page,playOnlineByPlatform);}
+ else if(route==='profile'){page.innerHTML='';mountProfileView(page,playOnlineByPlatform,{api:window.collection,records,displayName:raw=>songDisplayName(raw),onPlayTrack:(item,queue)=>{if(item.kind==='mv')mvOrigin=null;void player.play(item,queue);if(item.kind==='mv')open('now');},onNotify:notify});}
  else if(route==='settings'){page.innerHTML='<div id="settings-page"></div>';settingsView.mount(element('settings-page'));}
  else if(route==='now'&&officialSource){stopOfficialPage=mountOfficialVideo(page,officialSource,window.sources,closePlayer);}
- else if(route==='now'){const item=player.current;page.innerHTML=localizedMarkup`<div class="section-heading"><h1>正在播放</h1><button class="icon-button" id="close-player" aria-label="收起播放页，返回浏览" title="返回浏览（Esc）">${icon('down')}</button></div>${item?localizedMarkup`<section class="listening ${item.kind==='mv'&&!mvAudioOnly&&videoLayout==='background'?'background-video':''}"><div id="visual" class="${item.kind==='audio'||mvAudioOnly?'listening-art':''}">${item.kind==='audio'||mvAudioOnly?'<img src="../renderer/yorushika-official-mark.svg" alt="夜鹿">':''}</div><div><h1>${escape(item.kind==='audio'?songDisplayName(item.name):item.name)}</h1><p>${item.kind==='audio'?(onlineLabel(item.id)||t('本地音频')):mvAudioOnly?t('MV 音频'):item.id.startsWith('netease-mv:')?'网易云在线 MV':t('本地视频')}</p><div id="lyrics-panel"></div></div></section>`:empty('audio')}`;if(item){if(item.kind==='audio'||mvAudioOnly){const scene=page.querySelector<HTMLElement>('.listening')!;const stopPetals=mountSakuraPreview(scene,player,audioAnalysis);const stopRain=mountRainCity(scene,player);const stopTrain=mountWindowTrain(scene,player,()=>records,audioAnalysis);const stopFilm=mountFilmProjectorScene(scene,player,()=>lyricsDisplay.currentLyrics);const stopInkflow=mountInkflowScene(scene,player,()=>lyricsDisplay.currentLyrics);const stop451=mountFire451Scene(scene,player,()=>lyricsDisplay.currentLyrics,audioAnalysis);stopSakuraPreview=()=>{stopPetals();stopRain();stopTrain();stopFilm();stopInkflow();stop451();};}void updateCover();void lyricsDisplay.mount(element('lyrics-panel'),item.id,item.kind==='mv'?mvOrigin?.id:undefined,item.kind==='mv',item.name);if(item.kind==='mv'&&!mvAudioOnly){element('visual').append(player.video);const subtitlesHost=document.createElement('aside');subtitlesHost.className='video-subtitles-host';page.querySelector('.listening')!.append(subtitlesHost);if(!item.id.startsWith('netease-mv:'))videoSubtitles.mount(subtitlesHost);if(videoLayout==='background'){const info=page.querySelector('#visual + div')!;const title=info.querySelector('h1')!;const subtitle=info.querySelector('p')!;const centered=document.createElement('div');centered.className='background-track-title';centered.title=item.name;centered.append(title,subtitle);page.querySelector('.section-heading')!.append(centered);}const layouts=document.createElement('button');layouts.className='quiet';layouts.textContent=videoLayout==='split'?t('切换为背景视频'):t('切换为左右布局');layouts.onclick=()=>{videoLayout=videoLayout==='split'?'background':'split';render()};page.querySelector('.section-heading')!.append(layouts,installVideoFullscreen(page.querySelector<HTMLElement>('.listening')!,player.video,notify));}}}
+ else if(route==='now'){const item=player.current;page.innerHTML=localizedMarkup`<div class="section-heading"><h1>正在播放</h1><button class="icon-button" id="close-player" aria-label="收起播放页，返回浏览" title="返回浏览（Esc）">${icon('down')}</button></div>${item?localizedMarkup`<section class="listening ${item.kind==='mv'&&!mvAudioOnly&&videoLayout==='background'?'background-video':''}"><div id="visual" class="${item.kind==='audio'||mvAudioOnly?'listening-art':''}">${item.kind==='audio'||mvAudioOnly?'<img src="../renderer/yorushika-official-mark.svg" alt="夜鹿">':''}</div><div><h1>${escape(item.kind==='audio'?songDisplayName(item.name):item.name)}</h1><p>${item.kind==='audio'?(onlineLabel(item.id)||t('本地音频')):mvAudioOnly?t('MV 音频'):/^(netease|qq|kugou)-mv:/.test(item.id)?(onlineLabel(item.id)+' MV'):t('本地视频')}</p><div id="lyrics-panel"></div></div></section>`:empty('audio')}`;if(item){if(item.kind==='audio'||mvAudioOnly){const scene=page.querySelector<HTMLElement>('.listening')!;const stopPetals=mountSakuraPreview(scene,player,audioAnalysis);const stopRain=mountRainCity(scene,player);const stopTrain=mountWindowTrain(scene,player,()=>records,audioAnalysis);const stopFilm=mountFilmProjectorScene(scene,player,()=>lyricsDisplay.currentLyrics);const stopInkflow=mountInkflowScene(scene,player,()=>lyricsDisplay.currentLyrics);const stopTsuki=mountTsukiScene(scene,player,()=>lyricsDisplay.currentLyrics);const stop451=mountFire451Scene(scene,player,()=>lyricsDisplay.currentLyrics,audioAnalysis);stopSakuraPreview=()=>{stopPetals();stopRain();stopTrain();stopFilm();stopInkflow();stopTsuki();stop451();};}void updateCover();void lyricsDisplay.mount(element('lyrics-panel'),item.id,item.kind==='mv'?mvOrigin?.id:undefined,item.kind==='mv',item.name);if(item.kind==='mv'&&!mvAudioOnly){element('visual').append(player.video);const subtitlesHost=document.createElement('aside');subtitlesHost.className='video-subtitles-host';page.querySelector('.listening')!.append(subtitlesHost);if(!/^(netease|qq|kugou)-mv:/.test(item.id))videoSubtitles.mount(subtitlesHost);if(videoLayout==='background'){const info=page.querySelector('#visual + div')!;const title=info.querySelector('h1')!;const subtitle=info.querySelector('p')!;const centered=document.createElement('div');centered.className='background-track-title';centered.title=item.name;centered.append(title,subtitle);page.querySelector('.section-heading')!.append(centered);}const layouts=document.createElement('button');layouts.className='quiet mv-layout-toggle';layouts.textContent=videoLayout==='split'?t('切换为背景视频'):t('切换为左右布局');layouts.onclick=()=>{videoLayout=videoLayout==='split'?'background':'split';render()};page.querySelector('.section-heading')!.append(layouts,installVideoFullscreen(page.querySelector<HTMLElement>('.listening')!,player.video,notify));}}}
  document.querySelectorAll<HTMLButtonElement>('[data-route]').forEach(button=>button.onclick=()=>{if(button.hasAttribute('data-audio-source'))importKind='audio';const next=button.dataset.route!;if(next==='catalog'&&route!=='catalog'&&button.closest('#navigation'))catalogView.reset();if(next==='story'){storyMenuExpanded=route==='story'?!storyMenuExpanded:true;storyMenuAnimate=storyMenuExpanded;if(route==='story'){render();return;}}if(next==='personal-story')storyMenuExpanded=true;open(next);});
  if(route!=='imports'){
   document.querySelectorAll<HTMLButtonElement>('[data-import]').forEach(button=>button.onclick=()=>void importFiles(button.dataset.import as MediaKind));
@@ -316,13 +328,13 @@ function render(){
  }
  if(route==='now')element('close-player').onclick=closePlayer;
  if(route==='now'&&player.current)mountStoryCue(page.querySelector<HTMLElement>('.section-heading')!,player.current.id,player.current.name);
- if(route==='now'&&player.current)mountListeningMode(page);
+ if(route==='now'&&player.current){mountListeningMode(page);}
  if(route==='now'){const button=document.createElement('button');button.className='icon-button playback-settings';button.innerHTML=icon('settings');button.title=t('歌词设置');button.setAttribute('aria-label',t('歌词设置'));button.onclick=()=>{settingsView.category='lyrics';open('settings');};page.append(button);}
 
 }
 function updateRecords(items:MediaRecord[]){records=items;if(player.current){const updated=items.find(item=>item.id===player.current!.id);if(updated)player.current.name=updated.name;}for(const item of player.queue){const updated=items.find(row=>row.id===item.id);if(updated)item.name=updated.name;}}
 function bindRows(){document.querySelectorAll<HTMLButtonElement>('[data-remove-media]').forEach(button=>button.onclick=()=>{const item=records.find(row=>row.id===button.dataset.removeMedia)!;removeMediaDialog(item.name,async()=>{const items=await window.library.removeMedia(item.id);if(player.current?.id===item.id){player.media.pause();player.current=null;player.queue=[];player.dispatchEvent(new Event('change'));}else player.queue=player.queue.filter(row=>row.id!==item.id);updateRecords(items);render();});});document.querySelectorAll<HTMLElement>('[data-song-menu]').forEach(host=>{host.replaceChildren(playlistSongMenu(window.collection,host.dataset.songMenu!,notify,'移动至列表'));});document.querySelectorAll<HTMLButtonElement>('[data-rename]').forEach(button=>button.onclick=()=>{const item=records.find(row=>row.id===button.dataset.rename)!;renameDialog('重命名'+(item.kind==='audio'?t('歌曲'):t('视频')),item.name,async name=>{updateRecords(await window.library.rename(item.id,item.kind==='audio'?applyAudioPrefix(name,localStorage.getItem('audio-import-prefix')??'ヨルシカ'):name));render();});});document.querySelectorAll<HTMLButtonElement>('[data-play]').forEach(button=>button.onclick=()=>{const item=records.find(item=>item.id===button.dataset.play)!;if(item.kind==='mv')mvOrigin=null;void player.play(item,records.filter(row=>row.kind===item.kind));if(item.kind==='mv')open('now')});document.querySelectorAll<HTMLButtonElement>('[data-relink]').forEach(button=>button.onclick=async()=>{try{records=await window.library.relink(button.dataset.relink!);render()}catch(error){notify((error as Error).message)}})}
-async function load(){try{records=await window.library.list();if(!player.current){const saved=localStorage.getItem('playback-session');if(saved){try{const session=JSON.parse(saved);const item=records.find(row=>row.id===session.id&&!row.missing);const queue=(Array.isArray(session.queue)?session.queue:[]).map((id:string)=>records.find(row=>row.id===id&&!row.missing)).filter(Boolean) as MediaRecord[];if(item)player.restore(item,queue.length?queue:[item],Number.isFinite(session.position)?Math.max(0,session.position):0);}catch{localStorage.removeItem('playback-session');}}}render()}catch(error){notify(formatText("无法读取收藏：{1}",(error as Error).message))}}
+async function load(){try{records=await window.library.list();if(!player.current){const saved=localStorage.getItem('playback-session');if(saved){try{const session=JSON.parse(saved);const queue=(Array.isArray(session.queue)?session.queue:[]).slice(0,1000).map((row:unknown)=>restoreSessionRecord(row,records)).filter((row:MediaRecord|null):row is MediaRecord=>!!row);const item=restoreSessionRecord(session.item??session.id,records);if(item&&!item.missing)player.restore(item,queue.length?queue:[item],Number.isFinite(session.position)?Math.max(0,session.position):0);}catch{localStorage.removeItem('playback-session');}}}render()}catch(error){notify(formatText("无法读取收藏：{1}",(error as Error).message))}}
 const metadataInFlight=new Set<string>();const playbackMetadataAttempted=new Set<string>();
 async function autoFindMetadata(ids:string[],announce=true){let lyrics=0,cover=0;for(const id of ids){if(metadataInFlight.has(id))continue;metadataInFlight.add(id);try{const result=await window.collection.autoMetadata(id);if(result.lyrics)lyrics++;if(result.cover)cover++;if(result.cover)window.dispatchEvent(new CustomEvent('cover-changed',{detail:id}));if(result.lyrics){window.dispatchEvent(new Event('lyrics-updated'));if(route==='now'&&player.current?.id===id)void lyricsDisplay.mount(element('lyrics-panel'),id);}}catch(error){console.warn('自动查找失败',error);}finally{metadataInFlight.delete(id);}}if(announce)notify(formatText("自动查找完成：{1} 首歌词、{2} 张封面；未匹配的可在在线链接手动查找。",lyrics,cover),6000);}
 async function importAudioFolder(button:HTMLButtonElement){
@@ -376,13 +388,13 @@ async function showMvChoices(){
   try{
    const onlineUrl=await resolveOnlineWindowMv(audio);
    if(!onlineUrl){
-    if(triggerBtn){triggerBtn.disabled=false;triggerBtn.textContent='网易云暂无对应在线 MV';}
-    else line('本地与网易云均未找到这首歌的 MV。');
+    if(triggerBtn){triggerBtn.disabled=false;triggerBtn.textContent='未找到已登录平台的歌曲关联 MV';}
+    else line('本地与已登录平台均未找到这首歌的 MV。');
     return;
    }
-   const mvId=onlineUrl.replace(/^local-media:\/\/netease-mv\//,'');
+   const mvUrl=new URL(onlineUrl);const mvId=mvUrl.pathname.slice(1);const mvPlatform=mvUrl.host;
    if(current?.kind==='audio'){mvOrigin=audio;mvOriginQueue=player.queue.slice();}
-   const video:MediaRecord={id:'netease-mv:'+mvId,name:audio.name,kind:'mv',url:onlineUrl,missing:false};
+   const video:MediaRecord={id:mvPlatform+':'+mvId,name:audio.name,kind:'mv',url:onlineUrl,missing:false};
    mvPanel.hidden=true;mvButton.setAttribute('aria-expanded','false');
    void player.play(video,[video]);open('now');
   }catch{
@@ -413,7 +425,7 @@ async function showMvChoices(){
  // 在线 MV 作为次级兜底选项排在本地 MV 之后
  const onlineBtn=document.createElement('button');
  onlineBtn.className='quiet';
- onlineBtn.textContent=t('播放在线 MV（网易云兜底）');
+ onlineBtn.textContent=t('播放在线 MV（按音源顺位）');
  onlineBtn.onclick=()=>void playOnlineFallback(onlineBtn);
  mvPanel.append(onlineBtn);
  const candidateIds=new Set(localCandidates.map(v=>v.id));
@@ -465,22 +477,28 @@ installStoryUnlockTracker(player,()=>open('story'));
 mountProfileMenu(()=>open('profile'));
 element('settings').innerHTML=icon('settings');element('settings').setAttribute('aria-label',t('设置'));
 installPlaybackMode(player);element('previous').innerHTML=icon('previous');element('next').innerHTML=icon('next');element('toggle').innerHTML=icon('play');
-element('previous').onclick=()=>player.next(-1);element('next').onclick=()=>player.next(1);element('toggle').onclick=()=>{if(bilibiliState?.active)void window.sources.bilibiliVideoControl('toggle').catch(()=>notify('视频暂未就绪，请稍后重试。'));else player.toggle();};element('open-player').onclick=()=>open('now');element('settings').onclick=()=>open('settings');element('mini-mode').onclick=()=>{void window.auxWindows.open('mini')};mountBookmarks(document.querySelector<HTMLElement>('.sidebar-bottom')!,()=>open('bookmarks'));
+element('previous').onclick=()=>player.next(-1);element('next').onclick=()=>player.next(1);element('toggle').onclick=()=>{if(bilibiliState?.active)void window.sources.bilibiliVideoControl('toggle').catch(()=>notify('视频暂未就绪，请稍后重试。'));else player.toggle();};element('open-player').onclick=()=>open('now');const syncPlayerLike=mountPlayerLikeButton(element('open-player'),player,window.collection,notify,()=>Boolean(bilibiliState?.active));element('settings').onclick=()=>open('settings');scheduleUpdateNotice(()=>{settingsView.category='general';open('settings');});element('mini-mode').onclick=()=>{void window.auxWindows.open('mini')};mountBookmarks(document.querySelector<HTMLElement>('.sidebar-bottom')!,()=>open('bookmarks'));
 const playerControls=document.createElement('div');playerControls.className='player-side-controls';const playerBar=document.querySelector<HTMLElement>('.player')!;const desktopLyricsButton=playerBar.querySelector<HTMLElement>('.desktop-lyrics-toggle')!;playerControls.append(document.querySelector<HTMLElement>('.volume')!,desktopLyricsButton,lyricOffsetControl.element,playbackMore,mvButton,queueButton);playerBar.append(playerControls);
-mountVolumePopup(document.querySelector<HTMLElement>('.volume')!);applySeekAppearance();applySeekColors();
+mountVolumePopup(document.querySelector<HTMLElement>('.volume')!);const syncTsukiFootprints=mountTsukiFootprintSeek(element<HTMLInputElement>('seek'));applySeekAppearance();applySeekColors();
 const volumeInput=element<HTMLInputElement>('volume');const volumeToggle=element<HTMLButtonElement>('volume-toggle');const volumePreferences=new VolumePreferences(localStorage);
 function updateVolume(value:number){player.volume(value/100);if(bilibiliState?.active)void window.sources.bilibiliVideoControl('volume',value/100).catch(()=>{});volumeInput.value=String(value);element('volume-value').textContent=value+'%';volumeToggle.innerHTML=icon(value===0?'mute':'volume');element('volume-open').innerHTML=icon(value===0?'mute':'volume');volumeToggle.setAttribute('aria-label',value===0?t('恢复音量'):t('静音'));volumeToggle.title=value===0?t('恢复音量'):t('静音');}
 // 启动时先恢复有效音量；滑到 0 和点击静音都不会丢失静音前音量。
 volumeInput.oninput=()=>updateVolume(volumePreferences.setVolume(Number(volumeInput.value)).volume);
 volumeToggle.onclick=()=>updateVolume(volumePreferences.toggleMute().volume);
 updateVolume(volumePreferences.state.volume);
-element<HTMLInputElement>('seek').oninput=event=>{const seek=event.target as HTMLInputElement;seek.style.setProperty('--seek-progress',Number(seek.value)/10+'%');if(bilibiliState?.active)void window.sources.bilibiliVideoControl('seek',(bilibiliState.duration??0)*Number(seek.value)/1000).catch(()=>{});else player.seek(Number(seek.value)/1000);};
+let seekAdjusting=false;
+player.addEventListener('play-session',()=>{seekAdjusting=false;});
+element<HTMLInputElement>('seek').addEventListener('pointercancel',()=>{seekAdjusting=false;});
+element<HTMLInputElement>('seek').addEventListener('blur',()=>{seekAdjusting=false;});
+// 拖动时仅预览进度，释放鼠标/键盘提交后才定位，避免连续Range请求互相取消。
+element<HTMLInputElement>('seek').oninput=event=>{seekAdjusting=true;const seek=event.target as HTMLInputElement;seek.style.setProperty('--seek-progress',Number(seek.value)/10+'%');};
+element<HTMLInputElement>('seek').onchange=event=>{seekAdjusting=false;const seek=event.target as HTMLInputElement;if(bilibiliState?.active)void window.sources.bilibiliVideoControl('seek',(bilibiliState.duration??0)*Number(seek.value)/1000).catch(()=>{});else player.seek(Number(seek.value)/1000);};
 for(const media of [player.audio,player.video])media.addEventListener('play',()=>document.querySelector('.online-video')?.replaceChildren());
 let coverRevision=0;
 async function updateCover(){const revision=++coverRevision;if(bilibiliState?.active)return;const id=player.current?.id;const mini=document.querySelector<HTMLImageElement>('.mini-art img')!;const fallback='../renderer/yorushika-official-mark.svg';if(!id){mini.src=fallback;return;}const onlineMatch=id.match(/^(netease|qq|kugou):(.+)$/);let url=await window.collection.cover(id);if(!url&&onlineMatch)url=await onlineCover(window.collection,onlineMatch[2],player.current?.name??'',onlineMatch[1] as 'netease'|'qq'|'kugou');if(!url&&player.current?.kind==='mv'){const audio=mvOrigin?.id??await window.collection.audioForVideo(id);if(audio)url=await window.collection.cover(audio);}if(revision!==coverRevision||player.current?.id!==id||bilibiliState?.active)return;for(const img of [mini,document.querySelector<HTMLImageElement>('.listening-art img')])if(img){img.onerror=()=>{img.onerror=null;img.src=fallback;img.classList.remove('cover-image');};img.src=url||fallback;img.classList.toggle('cover-image',!!url);}}
 window.addEventListener('cover-changed',()=>void updateCover());
 let lastSessionSave=0;
-function saveSession(){if(player.current&&!player.restoring&&!/^(?:netease|qq|kugou):/.test(player.current.id))localStorage.setItem('playback-session',JSON.stringify({id:player.current.id,queue:player.queue.map(item=>item.id),position:Number.isFinite(player.media.currentTime)?player.media.currentTime:0}));}
+function saveSession(){if(player.current&&!player.restoring)localStorage.setItem('playback-session',JSON.stringify({item:sessionRecord(player.current),queue:player.queue.map(sessionRecord),position:Number.isFinite(player.media.currentTime)?player.media.currentTime:0}));}
 // 集齐 10 篇故事时间线后弹出「451」隐藏主题启封仪式弹窗
 window.addEventListener('theme-451-unlocked',()=>{
  if(document.querySelector('.unlock-451-dialog'))return;
@@ -492,7 +510,7 @@ window.addEventListener('theme-451-unlocked',()=>{
  document.body.append(dialog);dialog.showModal();
 });
 window.addEventListener('beforeunload',saveSession);
-const onlineLabel=(id?:string)=>id?.startsWith('qq:')?'QQ 音乐':id?.startsWith('kugou:')?'酷狗音乐':id?.startsWith('netease:')?'网易云音乐':'';
+const onlineLabel=(id?:string)=>/^qq(?:-mv)?:/.test(id??'')?'QQ 音乐':/^kugou(?:-mv)?:/.test(id??'')?'酷狗音乐':/^netease(?:-mv)?:/.test(id??'')?'网易云音乐':'';
 const recoveryOrigins=new Map<string,MediaRecord>();
 const connectedPlatforms=new Set<SourceId>();
 let lastRoutingDiagnostic='',lastPlaybackFailure='';
@@ -501,9 +519,9 @@ const recoverySources:RecoverySources={
  onFallback:message=>{lastRoutingDiagnostic=message;notify(message);},
  relatedIds:async item=>{if(item.kind!=='mv')return [];const audioId=await window.collection.audioForVideo(item.id);return audioId?window.collection.videos(audioId):[];},
  connected:async p=>{const ok=p==='netease'?await window.netease.hasSession():await window.platformAccounts.hasSession(p);if(ok)connectedPlatforms.add(p);return ok;},
- search:async(p,title,artist)=>p==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(p,`${title} ${artist}`),
- // 目前只有网易云接入官方 MV 协议；其他平台绝不伪造视频接口，转其合法音频。
- mv:async(p,track)=>{if(p!=='netease')return null;const id=await window.netease.songMv(track.id);if(id){recoveryOrigins.set('netease-mv:'+id,{id:'netease:'+track.id,name:`${track.artist} - ${track.title}`,kind:'audio',url:'local-media://netease/'+track.id,missing:false});if(recoveryOrigins.size>100)recoveryOrigins.delete(recoveryOrigins.keys().next().value!);}return id||null;},
+ search:async(p,title,artist)=>p==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(p,recoverySearchQuery(title,artist)),
+ // 主进程按平台歌曲 ID 解析关联 MV。
+ mv:async(p,track)=>{const id=p==='netease'?await window.netease.songMv(track.id):await window.platformAccounts.songMv(p,track.id,recoverySearchQuery(track.title,track.artist));if(id){recoveryOrigins.set(p+'-mv:'+id,{id:p+':'+track.id,name:`${track.artist} - ${track.title}`,kind:'audio',url:`local-media://${p}/${track.id}`,missing:false});if(recoveryOrigins.size>100)recoveryOrigins.delete(recoveryOrigins.keys().next().value!);}return id||null;},
  prefetch:(p,track)=>{if(p==='netease')void window.netease.lyrics(track.id).catch(()=>{});else void window.platformAccounts.lyrics(p,track.id,track.title,track.artist).catch(()=>{});},
 };
 const galleryPlayback=new GalleryPlayback(player,recoverySources,notify);
@@ -543,14 +561,14 @@ function updateBilibiliBar(){
  element('track-description').textContent='哔哩哔哩'+(state.ready&&state.height?' · '+state.height+'p':state.ready?' · 官方视频':' · 正在加载');
  element('toggle').innerHTML=icon(state.paused?'play':'pause');
  element('elapsed').textContent=time(state.position??0);element('duration').textContent=time(state.duration??0);
- const seek=element<HTMLInputElement>('seek');seek.value=String(state.duration?(state.position??0)/state.duration*1000:0);seek.style.setProperty('--seek-progress',Number(seek.value)/10+'%');seek.disabled=!state.ready;
+ const seek=element<HTMLInputElement>('seek');seek.value=String(state.duration?(state.position??0)/state.duration*1000:0);seek.style.setProperty('--seek-progress',Number(seek.value)/10+'%');seek.disabled=!state.ready;syncTsukiFootprints();
  for(const id of ['previous','next'])element<HTMLButtonElement>(id).disabled=true;
- const image=document.querySelector<HTMLImageElement>('.mini-art img');if(image){image.src='./assets/bili-video.svg';image.classList.remove('cover-image');}
+ const image=document.querySelector<HTMLImageElement>('.mini-art img');if(image){image.src='./assets/bili-video.svg';image.classList.remove('cover-image');}syncPlayerLike();
 }
 function clearBilibiliBar(){
  bilibiliState=null;document.body.classList.remove('bilibili-playing');
  for(const id of ['previous','next','seek'])element<HTMLButtonElement>(id).disabled=false;
- void updateCover();
+ void updateCover();syncPlayerLike();
 }
 window.sources.onBilibiliVideoState(state=>{
  if(!state.active){if(bilibiliState?.key===state.key){clearBilibiliBar();player.dispatchEvent(new Event('change'));}return;}
@@ -567,12 +585,12 @@ player.addEventListener('play-request',()=>{
  if(route==='now')queueMicrotask(()=>render());
 });
 let displayedTrack:string|null=null;
-player.addEventListener('change',()=>{if(bilibiliState?.active){updateBilibiliBar();return;}lyricOffsetControl.sync(player.current?.id??null);if(player.current&&(Date.now()-lastSessionSave>1500||displayedTrack!==player.current.id)){saveSession();lastSessionSave=Date.now();}if(displayedTrack!==player.current?.id){mvAudioOnly=false;mvButton.innerHTML=player.current?.kind==='mv'?icon('music'):'MV';mvButton.title=player.current?.kind==='mv'?t('切换为音频画面'):t('选择本地 MV');mvButton.setAttribute('aria-label',mvButton.title);displayedTrack=player.current?.id??null;if(player.current?.kind==='audio'&&!/^(?:netease|qq|kugou):/.test(player.current.id)&&!playbackMetadataAttempted.has(player.current.id)){playbackMetadataAttempted.add(player.current.id);void autoFindMetadata([player.current.id],false);}if(route==='now'||route==='settings'||route==='online')render();void updateCover();}const media=player.media;lyricsDisplay.update(media.currentTime);element('track-title').textContent=player.current?(player.current.kind==='audio'?songDisplayName(player.current.name):player.current.name):'选择一首，开始聆听';element('track-description').textContent=onlineLabel(player.current?.id)||(player.current?.kind==='mv'?t('本地视频'):t('本地音乐 · Yorushika'));element('toggle').innerHTML=icon(media.paused?'play':'pause');element('elapsed').textContent=time(media.currentTime);element('duration').textContent=time(media.duration);element<HTMLInputElement>('seek').value=String(Number.isFinite(media.duration)&&media.duration>0?media.currentTime/media.duration*1000:0);element<HTMLInputElement>('seek').style.setProperty('--seek-progress',Number(element<HTMLInputElement>('seek').value)/10+'%')});
+player.addEventListener('change',()=>{if(bilibiliState?.active){updateBilibiliBar();return;}lyricOffsetControl.sync(player.current?.id??null);if(player.current&&(Date.now()-lastSessionSave>1500||displayedTrack!==player.current.id)){saveSession();lastSessionSave=Date.now();}if(displayedTrack!==player.current?.id){mvAudioOnly=false;mvButton.innerHTML=player.current?.kind==='mv'?icon('music'):'MV';mvButton.title=player.current?.kind==='mv'?t('切换为音频画面'):t('选择本地 MV');mvButton.setAttribute('aria-label',mvButton.title);displayedTrack=player.current?.id??null;if(player.current?.kind==='audio'&&!/^(?:netease|qq|kugou):/.test(player.current.id)&&!playbackMetadataAttempted.has(player.current.id)){playbackMetadataAttempted.add(player.current.id);void autoFindMetadata([player.current.id],false);}if(route==='now'||route==='settings'||route==='online')render();void updateCover();}const media=player.media;lyricsDisplay.update(media.currentTime);element('track-title').textContent=player.current?(player.current.kind==='audio'?songDisplayName(player.current.name):player.current.name):'选择一首，开始聆听';element('track-description').textContent=onlineLabel(player.current?.id)||(player.current?.kind==='mv'?t('本地视频'):t('本地音乐 · Yorushika'));element('toggle').innerHTML=icon(media.paused?'play':'pause');element('elapsed').textContent=time(media.currentTime);element('duration').textContent=time(media.duration);if(!seekAdjusting){element<HTMLInputElement>('seek').value=String(Number.isFinite(media.duration)&&media.duration>0?media.currentTime/media.duration*1000:0);element<HTMLInputElement>('seek').style.setProperty('--seek-progress',Number(element<HTMLInputElement>('seek').value)/10+'%');syncTsukiFootprints();}});
 setInterval(updateHomeGreeting,60000);document.addEventListener('visibilitychange',updateHomeGreeting);applyLyricFonts();applyLyricColor();document.documentElement.lang=localStorage.getItem('desktop-language')??'zh-CN';document.body.dataset.font=localStorage.getItem('desktop-font')??'sans';render();void load();
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.fullscreenElement){event.preventDefault();void document.exitFullscreen();}else if(event.key==='Escape'&&route==='now'){event.preventDefault();closePlayer();}});
 
-void (async()=>{await window.appearance.whenVisible();const intro=playIntro();document.body.classList.remove('boot-pending');const played=await intro;if(played&&route==='home')homeEntrancePlayed=true;else animateHome();if(route==='home')playHomeInkAnimation();})();
+void (async()=>{await window.appearance.whenVisible();const demo=(window.appearance as typeof window.appearance & {recordingDemo?:boolean}).recordingDemo===true;const intro=playIntro(demo);document.body.classList.remove('boot-pending');const played=await intro;if(played&&route==='home')homeEntrancePlayed=true;else animateHome();if(route==='home')playHomeInkAnimation();if(demo)setTimeout(()=>showOnboarding(false),1800);})();
 
 installCloseDialog();
 installAuxiliarySync(player,window.collection,()=>mvOrigin?.id);
