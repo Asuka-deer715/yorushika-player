@@ -25,9 +25,9 @@ CI 自动检查代码；发布由维护者审核并操作，当前不会自动�
 在未安装播放器的隔离 Windows 测试账户或虚拟机中，使用实际候选安装包运行：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-installer-release.ps1 -Installer "安装包完整路径" -IsolatedMachine
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-installer-release.ps1 -Installer "候选安装包完整路径" -PreviousInstaller "旧版安装包完整路径" -IsolatedMachine
 ```
 
-脚本会检查首次安装、覆盖安装、测试数据保留、DLL 占用和 ACL 拒绝，并记录各场景的安装日志。存在现有安装记录时会中止，测试结束只卸载它自己安装到隔离目录的版本；运行前仍需确认测试环境没有个人数据。额外实测真实旧版覆盖升级、账号数据以及安全软件环境。
+脚本会检查首次安装、同版本覆盖、旧版覆盖、测试数据保留、DLL 占用和 ACL 拒绝，并记录各场景的安装日志。存在现有安装记录时会中止，测试结束只卸载它自己安装到隔离目录的版本；运行前仍需确认测试环境没有个人数据。省略 `-PreviousInstaller` 将跳过跨版本检查，不能作为正式发版的完整验证。额外实测账号数据以及安全软件环境。
 
 运行 `scripts/build-installer-diagnostics.ps1` 可生成独立的 `Yorushika-Install-Diagnostics.exe`，作为发布附件与安装包一同提供。用户选择安装包重试，报告只包含系统版本、安装包文件名、退出码及筛选过的错误，不含原始路径，不自动上传。安装器原始日志只在本机临时生成并尝试清理；不能保证异常强制结束时清理成功。

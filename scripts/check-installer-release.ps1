@@ -1,5 +1,6 @@
 ﻿param(
   [Parameter(Mandatory=$true)][string]$Installer,
+  [string]$PreviousInstaller,
   [switch]$IsolatedMachine
 )
 $ErrorActionPreference = 'Stop'
@@ -24,10 +25,10 @@ $env:TEMP = $env:TMP = $temp
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $denySet = $false
 $dll = Join-Path $target 'd3dcompiler_47.dll'
-function Install-Case([string]$name, [string[]]$extra = @()) {
+function Install-Case([string]$name, [string]$executable = $installerPath) {
   $log = Join-Path $caseRoot ($name + '.log')
-  $arguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/NOCLOSEAPPLICATIONS',"/DIR=`"$target`"","/LOG=`"$log`"") + $extra
-  $process = Start-Process -FilePath $installerPath -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+  $arguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/NOCLOSEAPPLICATIONS',"/DIR=`"$target`"","/LOG=`"$log`"")
+  $process = Start-Process -FilePath $executable -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
   return @{ ExitCode = $process.ExitCode; Log = $log }
 }
 try {
@@ -49,6 +50,20 @@ try {
   if ($denied.ExitCode -eq 0) { throw '权限受限场景意外成功，请检查测试' }
   $logText = Get-Content -LiteralPath $denied.Log -Raw
   if ($logText -notmatch '(?i)(错误代码\s*5|error code\s*5|\(5\))') { throw '权限测试未观察到拒绝访问（代码 5），请查看 denied.log' }
+  & icacls.exe $dll /remove:d $user | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw '无法恢复测试文件权限' }; $denySet = $false
+  if ($PreviousInstaller) {
+    $oldPath = (Resolve-Path -LiteralPath $PreviousInstaller).Path
+    $location = (Get-ItemProperty $registryKey).InstallLocation
+    if (-not $location -or [IO.Path]::GetFullPath($location).TrimEnd('\') -ne [IO.Path]::GetFullPath($target).TrimEnd('\')) { throw '卸载记录不属于测试目录' }
+    $uninstall = Start-Process -FilePath (Join-Path $target 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -WindowStyle Hidden -Wait -PassThru
+    if ($uninstall.ExitCode -ne 0) { throw '清理首次安装测试失败' }
+    $old = Install-Case 'previous-version' $oldPath
+    if ($old.ExitCode -ne 0) { throw '旧版本安装失败，请查看 previous-version.log' }
+    $upgrade = Install-Case 'version-upgrade'
+    if ($upgrade.ExitCode -ne 0) { throw '跨版本覆盖升级失败，请查看 version-upgrade.log' }
+    if ([IO.File]::ReadAllText($marker) -ne 'keep-user-data') { throw '跨版本升级更改了测试用户数据' }
+  }
   Write-Output "yes: 首次、覆盖、占用、权限拒绝；日志目录 $caseRoot"
 } finally {
   if ($denySet -and (Test-Path -LiteralPath $dll)) { & icacls.exe $dll /remove:d $user | Out-Null }
@@ -57,7 +72,7 @@ try {
     $location = (Get-ItemProperty $registryKey).InstallLocation
     if ($location -and [IO.Path]::GetFullPath($location).TrimEnd('\') -eq [IO.Path]::GetFullPath($target).TrimEnd('\')) {
       $uninstaller = Join-Path $target 'unins000.exe'
-      if (Test-Path -LiteralPath $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -WindowStyle Hidden -Wait | Out-Null }
+      if (Test-Path -LiteralPath $uninstaller) { $result = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -WindowStyle Hidden -Wait -PassThru; if ($result.ExitCode -ne 0) { Write-Warning '测试卸载失败，请检查隔离目录' } }
     }
   }
   $env:TEMP = $previousTemp; $env:TMP = $previousTmp
