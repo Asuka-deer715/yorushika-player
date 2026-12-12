@@ -12,7 +12,7 @@
 **QQ 交流群：671581324** · 欢迎交流使用体验与反馈问题
 [简体中文](README.md) · [English](README.en.md)
 
-[下载 Windows 版](https://github.com/Asuka-deer715/yorushika-player/releases) · [快速开始](#快速开始) · [功能一览](#功能一览) · [开发](#开发) · [问题反馈](https://github.com/Asuka-deer715/yorushika-player/issues)
+[下载 Windows 版](https://github.com/Asuka-deer715/yorushika-player/releases) · [快速开始](#快速开始) · [功能一览](#功能一览) · [开发者文档](docs/developer/README.md) · [开发](#开发) · [问题反馈](https://github.com/Asuka-deer715/yorushika-player/issues)
 
 </div>
 
@@ -130,6 +130,13 @@ npm run package:linux
 
 歌词分享卡片集成 [spacedge / Lyrics 4U](https://github.com/spacedge/lyric-card-generator)，已获维护者合作授权；保留上游 AGPL-3.0 文本、署名及第三方声明，见 [组件声明](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt)。
 
+## 支持项目与参与开发
+
+如果 Yorushika Player 陪伴了你的听歌时光，欢迎给项目点一颗 Star，或分享给喜欢音乐的朋友。你的建议、反馈和代码贡献，都会帮助项目变得更好。
+
+想要报告问题、提出想法，或参与 Windows、Linux、macOS 等平台的开发？欢迎先查看文档，再通过 Issue 和 Pull Request 与我们交流。macOS 支持目前尚未合入主线。
+
+[开发者文档中心](docs/developer/README.md) · [参与贡献指南](CONTRIBUTING.md) · [提交问题与建议](https://github.com/Asuka-deer715/yorushika-player/issues) · QQ 交流群：**671581324**
 ## 致谢
 
 感谢 [Close245](https://github.com/Close245) 为项目贡献 Linux 支持。
