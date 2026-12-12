@@ -30,6 +30,8 @@ export interface PlatformTrack {
 }
 
 export interface PlatformAccountsApi {
+  songMv(platform:PlatformId,id:string,query:string):Promise<string|null>;
+  mvError(platform:PlatformId,id:string):Promise<string>;
   hasSession(platform:PlatformId):Promise<boolean>;
   qr(platform: PlatformId): Promise<string>;
   poll(platform: PlatformId): Promise<number>;

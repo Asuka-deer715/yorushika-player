@@ -137,10 +137,13 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
     }
 
     const cookie = await getKugouSession();
-    const r = await kugouCall('song_url', { hash: id, cookie, quality: '320', free_part: false });
+    let lastError;
+    for (const quality of ['320','128']) { try {
+    const r = await kugouCall('song_url', { hash: id, cookie, quality, free_part: false });
     const body = r?.body;
     const data = body?.data && !Array.isArray(body.data) ? body.data : body;
     const raw = Array.isArray(data?.url) ? data.url[0] : data?.url;
+    if(data?.priv_status===0)throw Error('当前酷狗账号未获该曲完整播放权限，请检查账号或切换音源。');
     if (
       body?.status !== 1 ||
       (body.error_code !== undefined && body.error_code !== 0) ||
@@ -161,6 +164,8 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
       /\/full\//i.test(new URL(raw).pathname);
     if (!full) throw Error('无法确认音源为完整歌曲，已停止播放并尝试其他音源。');
     return checkedAudioUrl(p, raw);
+    } catch(error) { lastError=error; } }
+    throw lastError;
   }
 
   async function resolveWithCache(p, id, key, bypassCache = false) {
@@ -205,7 +210,7 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
       response = await fetchWithHeaderTimeout(
         fetch,
         resolved.url,
-        { method: request.method, headers, redirect: 'manual', signal: request.signal },
+        { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
         15000
       );
       // 命中的缓存直链若已被 CDN 提前失效（403/410），自动清缓存重取一次再转发
@@ -221,7 +226,7 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
         response = await fetchWithHeaderTimeout(
           fetch,
           resolved.url,
-          { method: request.method, headers, redirect: 'manual', signal: request.signal },
+          { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
           15000
         );
       }

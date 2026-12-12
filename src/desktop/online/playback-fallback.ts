@@ -3,10 +3,11 @@ import type { MediaRecord } from '../../shared/library.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
 import { loadSourceOrder, type SourceId } from './source-routing.js';
 import {recoveryTrackCandidates} from './track-identity.js';
+import {canonicalArtist,editionTitleMatches} from './track-editions.js';
 
 const names: Record<SourceId, string> = { netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐' };
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
-const artistKey = (value: string) => (['yorushika', '夜鹿', 'ヨルシカ'].includes(normalize(value)) ? 'ヨルシカ' : normalize(value));
+const artistKey = canonicalArtist;
 const isLiveText = (value?: string) => Boolean(value && /\blive\b|ライブ|现场|現場/i.test(value));
 
 const splitArtists = (value: string) => value.split(/\s*[\/／、&,，×]\s*/u).map(artistKey).filter(Boolean);
@@ -25,10 +26,11 @@ export function matchOnlineTrack<T extends NeteaseTrack>(
   albumHint?: string
 ): T | null {
   if (!artist.trim()) return null;
-  const wantedTitle = normalize(title);
-  const wantedArtist = artistKey(artist);
+  // 合作条目可能以「A × B」署名；逐个核对，不能把整体当作单个歌手。
+  const wantedArtists = splitArtists(artist);
+  if (!wantedArtists.length) return null;
   let matches = tracks.filter(
-    track => normalize(track.title) === wantedTitle && splitArtists(track.artist).includes(wantedArtist)
+    track => editionTitleMatches(track.title,track.album,title) && wantedArtists.every(name => splitArtists(track.artist).includes(name))
   );
   // 若目录标题写着 `曲名 feat. 合作歌手`，而平台把合作歌手放进歌手栏，则要求基础曲名 + 主歌手 + 合作歌手全部命中
   if (!matches.length) {
@@ -41,7 +43,7 @@ export function matchOnlineTrack<T extends NeteaseTrack>(
           const credits = splitArtists(track.artist);
           return (
             normalize(track.title) === baseTitle &&
-            credits.includes(wantedArtist) &&
+            wantedArtists.every(name => credits.includes(name)) &&
             featArtists.every(fa => credits.includes(fa))
           );
         });

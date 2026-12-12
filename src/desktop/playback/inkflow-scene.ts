@@ -1,4 +1,4 @@
-import {relativeInkTop,inkCamera,inkBandColumns,inkActiveIndex} from './inkflow-layout.js';
+import {relativeInkTop,inkCamera,inkBandColumns,inkActiveIndex,shouldShowInkFinale} from './inkflow-layout.js';
 import type { Player } from './player.js';
 import type { Lyrics } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
@@ -43,7 +43,28 @@ function ensureInkBleedFilter(): void {
   svg.id = 'inkflow-bleed-filter';
   svg.setAttribute('aria-hidden', 'true');
   svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none;overflow:hidden';
-  svg.innerHTML = `<defs><filter id="inkflow-bleed" x="-25%" y="-25%" width="150%" height="150%"><feTurbulence type="fractalNoise" baseFrequency="0.065" numOctaves="3" seed="7" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="5" xChannelSelector="R" yChannelSelector="G"/></filter></defs>`;
+  svg.innerHTML = `<defs>
+    <filter id="inkflow-bleed" x="-24%" y="-24%" width="148%" height="148%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.058" numOctaves="4" seed="11" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="6.5" xChannelSelector="R" yChannelSelector="G" result="torn"/>
+      <feGaussianBlur in="torn" stdDeviation="0.55"/>
+    </filter>
+    <linearGradient id="inkflow-wash-outer" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.46"/>
+      <stop offset="55%" stop-color="var(--accent)" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.44"/>
+    </linearGradient>
+    <linearGradient id="inkflow-wash-inner" x1="35%" y1="0%" x2="55%" y2="100%">
+      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.68"/>
+      <stop offset="52%" stop-color="var(--accent)" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="inkflow-wash-tail" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.56"/>
+      <stop offset="58%" stop-color="var(--accent)" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>`;
   document.body.append(svg);
 }
 
@@ -61,6 +82,14 @@ function cleanSongTitle(raw: string): string {
   return base.replace(/\.[^.]+$/, '').trim() || raw;
 }
 
+/** 计算单句落笔耗时（秒）：取「句间时长的 72%」与「按字数估算的合理唱完时长」较小值 */
+function computeWriteSpan(jp: string, duration: number): number {
+  const chars = [...jp];
+  if (!chars.length) return 0.65;
+  const totalWeight = chars.reduce((sum, ch) => sum + (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1), 0);
+  return Math.max(0.65, Math.min(duration * 0.72, totalWeight * 0.25));
+}
+
 /** 按字数封顶单字落笔速度 + 标点自然换气权重，避免短句后接长间奏时落笔过慢拖尾。 */
 function computeRevealedCount(jp: string, elapsed: number, duration: number, reduced: boolean): number {
   const chars = [...jp];
@@ -69,8 +98,7 @@ function computeRevealedCount(jp: string, elapsed: number, duration: number, red
   // 标点与空格给予轻微换气停顿权重，汉字/假名保持自然手书节奏
   const weights = chars.map(ch => (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
-  // 取「句间时长的 72%」与「按字数估算的合理唱完时长（约 0.25s/字）」两者较小值
-  const writeSpan = Math.max(0.65, Math.min(duration * 0.72, totalWeight * 0.25));
+  const writeSpan = computeWriteSpan(jp, duration);
   const progress = Math.max(0, elapsed) / writeSpan;
   if (progress >= 1) return total;
   let acc = 0;
@@ -139,6 +167,8 @@ export function mountInkflowScene(
   let bandEls: HTMLElement[] = [];
   let scrollWall: HTMLElement | null = null;
   let viewportEl: HTMLElement | null = null;
+  let finaleEl: HTMLElement | null = null;
+  let finaleActive = false;
   let resumeBtn: HTMLButtonElement | null = null;
   let activeIndex = -1;
   let currentTranslateY = 0;
@@ -184,6 +214,8 @@ export function mountInkflowScene(
     scene = null;
     scrollWall = null;
     viewportEl = null;
+    finaleEl = null;
+    finaleActive = false;
     resumeBtn = null;
     renderedCols = [];
     bandEls = [];
@@ -199,7 +231,33 @@ export function mountInkflowScene(
     const data = getLyrics();
     verses = buildTimedVerses(data);
     lastTime=NaN;lastTrackId=player.current?.id??'';
-    const title=scene.querySelector('.inkflow-title-pillar span');if(title)title.textContent=cleanSongTitle(player.current?.name??'');
+    const cleanTitle = cleanSongTitle(player.current?.name ?? '');
+    const title=scene.querySelector('.inkflow-title-pillar span');if(title)title.textContent=cleanTitle;
+    // 同步重建尾声横排大字标题（切歌/重载歌词时重置结算态）
+    finaleActive = false;
+    scene.classList.remove('is-finale');
+    if (finaleEl) {
+      const finaleTitle = finaleEl.querySelector('.inkflow-finale-title');
+      if (finaleTitle) {
+        finaleTitle.replaceChildren();
+        const chars = [...cleanTitle];
+        finaleTitle.classList.toggle('is-long', chars.length > 11);
+        const focalIdx = pickFocalIndex(cleanTitle);
+        chars.forEach((ch, ci) => {
+          const span = document.createElement('span');
+          span.className = 'inkflow-finale-char' + (ci === focalIdx ? ' is-focal' : '');
+          span.style.setProperty('--fi', String(ci));
+          if (ci === focalIdx) {
+            span.innerHTML = `<svg class="inkflow-finale-splash" viewBox="0 0 120 120" aria-hidden="true"><path d="M62 12 C83 11, 102 26, 105 49 C110 62, 106 82, 92 94 C78 106, 56 110, 39 101 C23 93, 15 74, 19 54 C21 31, 41 13, 62 12 Z" fill="url(#inkflow-wash-outer)" stroke="var(--accent)" stroke-opacity="0.22" stroke-width="1.1"/><path d="M56 14 C75 13, 93 27, 97 48 C100 68, 89 89, 70 97 C51 104, 28 96, 20 77 C12 58, 19 34, 36 22 C43 17, 49 14, 56 14 Z" fill="url(#inkflow-wash-inner)" stroke="var(--accent)" stroke-opacity="0.18" stroke-width="1"/></svg>`;
+          }
+          const glyph = document.createElement('span');
+          glyph.className = 'inkflow-finale-glyph';
+          glyph.textContent = ch === ' ' ? '\u00A0' : ch;
+          span.append(glyph);
+          finaleTitle.append(span);
+        });
+      }
+    }
     canvasWidth=viewportEl?.clientWidth??0;
     const padding=viewportEl?getComputedStyle(viewportEl):null;
     colsPerBand=inkBandColumns(canvasWidth-parseFloat(padding?.paddingLeft||'0')-parseFloat(padding?.paddingRight||'0'));
@@ -265,7 +323,7 @@ export function mountInkflowScene(
           cell.style.setProperty('--tilt', `${tilt.toFixed(2)}deg`);
 
           if (isFocal) {
-            cell.innerHTML = `<svg class="inkflow-splash" viewBox="0 0 94 94" aria-hidden="true"><circle cx="47" cy="47" r="34" fill="var(--inkflow-halo)"/><circle cx="47" cy="47" r="24" fill="var(--accent)"/><circle cx="78" cy="24" r="3.2" fill="var(--accent)"/><circle cx="18" cy="70" r="2.6" fill="var(--accent)"/></svg>`;
+            cell.innerHTML = `<svg class="inkflow-splash" viewBox="0 0 120 120" aria-hidden="true"><path d="M62 12 C83 11, 102 26, 105 49 C110 62, 106 82, 92 94 C78 106, 56 110, 39 101 C23 93, 15 74, 19 54 C21 31, 41 13, 62 12 Z" fill="url(#inkflow-wash-outer)" stroke="var(--accent)" stroke-opacity="0.22" stroke-width="1.1"/><path d="M56 14 C75 13, 93 27, 97 48 C100 68, 89 89, 70 97 C51 104, 28 96, 20 77 C12 58, 19 34, 36 22 C43 17, 49 14, 56 14 Z" fill="url(#inkflow-wash-inner)" stroke="var(--accent)" stroke-opacity="0.18" stroke-width="1"/></svg>`;
           }
           const glyph = document.createElement('span');
           glyph.className = 'inkflow-glyph';
@@ -278,7 +336,7 @@ export function mountInkflowScene(
         if (verse.drip) {
           col.insertAdjacentHTML(
             'beforeend',
-            `<svg class="inkflow-drip" viewBox="0 0 58 88" aria-hidden="true"><g class="inkflow-drip-head"><circle cx="29" cy="15" r="15" fill="var(--inkflow-halo)"/><circle cx="29" cy="14" r="10" fill="var(--accent)"/><circle cx="43" cy="29" r="2.4" fill="var(--accent)"/></g><g class="inkflow-drip-stream" stroke="var(--accent)" stroke-linecap="round"><line x1="25" y1="18" x2="25" y2="82" stroke-width="3.6"/><line x1="33" y1="18" x2="33" y2="60" stroke-width="2.2"/></g></svg>`,
+            `<svg class="inkflow-drip" viewBox="0 0 58 88" aria-hidden="true"><g class="inkflow-drip-head"><path d="M28 6 C36 6, 42 12, 41 20 C40 28, 34 33, 27 33 C20 33, 16 27, 17 19 C18 11, 22 6, 28 6 Z" fill="url(#inkflow-wash-inner)"/></g><g class="inkflow-drip-stream"><path d="M30 8 C39 8, 45 15, 43 24 C45 28, 43 35, 38 36 C36 40, 36 50, 35 74 C35 79, 33 79, 33 74 C33 51, 33 41, 31 37 C29 37, 29 47, 29 82 C29 86, 26 86, 26 82 C26 48, 26 39, 23 36 C18 34, 17 25, 20 18 C22 12, 25 8, 30 8 Z" fill="url(#inkflow-wash-tail)" stroke="var(--accent)" stroke-opacity="0.24" stroke-width="0.9"/></g></svg>`,
           );
         }
 
@@ -439,6 +497,28 @@ export function mountInkflowScene(
         }
       }
       scrollWall.style.transform = `translate3d(0, ${(-currentTranslateY).toFixed(1)}px, 0)`;
+
+      // 尾声结算：最后一句歌词落笔完毕并留出余韵后，横排大字展示曲目名称；用户手动翻阅长卷时暂时让位
+      const lastCol = renderedCols[renderedCols.length - 1];
+      const nextFinale =
+        !browsing &&
+        shouldShowInkFinale({
+          hasVerses: renderedCols.length > 0,
+          atLastVerse: idx === renderedCols.length - 1,
+          lastFinished: Boolean(lastCol?.finished),
+          now,
+          lastActual: lastCol?.verse.actual ?? 0,
+          lastWriteSpan: lastCol ? computeWriteSpan(lastCol.verse.jp, lastCol.verse.duration) : 0,
+          duration: player.media.duration,
+          ended: Boolean(player.media.ended),
+        });
+      if (nextFinale !== finaleActive) {
+        finaleActive = nextFinale;
+        scene.classList.toggle('is-finale', finaleActive);
+      }
+    } else if (finaleActive) {
+      finaleActive = false;
+      scene.classList.remove('is-finale');
     }
 
     rafId = requestAnimationFrame(syncFrame);
@@ -466,6 +546,19 @@ export function mountInkflowScene(
     scrollWall = document.createElement('div');
     scrollWall.className = 'inkflow-scroll-wall';
     viewportEl.append(scrollWall);
+
+    // 尾声结算层：歌词全部落笔后横排大字展示歌名
+    finaleEl = document.createElement('div');
+    finaleEl.className = 'inkflow-finale';
+    finaleEl.setAttribute('aria-hidden', 'true');
+    const finaleTitleEl = document.createElement('div');
+    finaleTitleEl.className = 'inkflow-finale-title';
+    const finaleRuleEl = document.createElement('div');
+    finaleRuleEl.className = 'inkflow-finale-rule';
+    const finaleMetaEl = document.createElement('div');
+    finaleMetaEl.className = 'inkflow-finale-meta';
+    finaleMetaEl.textContent = 'ヨルシカ  ·  FIN';
+    finaleEl.append(finaleTitleEl, finaleRuleEl, finaleMetaEl);
 
     // 底部微垂细电线
     const wire = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -598,7 +691,7 @@ export function mountInkflowScene(
     };
 
     controls.append(zhBtn, roBtn, gridBtn, resumeBtn);
-    scene.append(viewportEl, titlePillar, wire, dismiss, controls);
+    scene.append(viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
     host.append(scene);
 
     button.setAttribute('aria-pressed', 'true');

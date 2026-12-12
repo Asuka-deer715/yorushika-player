@@ -26,7 +26,7 @@ test('本地/在线MV以关联歌曲歌词为准，MV独立校准覆盖；无校
  const calls=[];let calibrated=false;
  const api={audioForVideo:async()=> 'local-song',lyrics:async id=>{calls.push(id);return id==='local-song'?lyrics('歌曲歌词',500,true):lyrics('旧视频字幕',calibrated?0:0,calibrated?true:undefined);}};
  let result=await loadPlaybackLyrics(api,'local-video','歌手 - 歌',undefined,true);
- assert.equal(result.audioId,'local-song');assert.equal(result.lyrics.tracks.original[0].text,'歌曲歌词');assert.equal(result.lyrics.offset,500);assert.deepEqual(calls,['local-video','local-song']);
+ assert.equal(result.audioId,'local-song');assert.equal(result.lyrics.tracks.original[0].text,'旧视频字幕');assert.equal(result.lyrics.offset,500);assert.deepEqual(calls,['local-video','local-song']);
  calibrated=true;result=await loadPlaybackLyrics(api,'local-video','歌手 - 歌','local-song',true);assert.equal(result.lyrics.offset,0);
 });
 test('本地MV关联网易云/QQ/酷狗歌曲：本地未缓存时调用歌曲原平台歌词，MV号不当歌曲号',async()=>{
@@ -100,4 +100,11 @@ test('问候语4秒计时只挂一次，已离开页面的节点不执行折叠'
  const previous={document:globalThis.document,window:globalThis.window};let ticks=0,callback;const node={isConnected:false};
  globalThis.document={querySelector:()=>node};globalThis.window={setTimeout:(fn,delay)=>{ticks++;callback=fn;assert.ok(delay>0&&delay<=4000)}};
  try{mountHomeGreeting();mountHomeGreeting();assert.equal(ticks,1);callback();}finally{globalThis.document=previous.document;globalThis.window=previous.window;}
+});
+
+test('MV手动选网易云歌词优先于关联QQ歌词与缓存，保留罗马音与歌曲偏移',async()=>{
+ const saved={offset:0,tracks:{original:[{time:5,text:'网易云原文'}],translation:[],romaji:[{time:5,text:'romaji'}]}};
+ const api={audioForVideo:async()=> 'qq:123',lyrics:async id=>id==='netease-mv:88'?saved:lyrics('QQ旧歌词',300,true)};
+ const result=await loadPlaybackLyrics(api,'netease-mv:88','ヨルシカ - ただ君に晴れ','qq:123',true,{netease:async()=>{throw Error('不应请求')},platform:async()=>{throw Error('不应请求')}});
+ assert.equal(result.lyrics.tracks.original[0].text,'网易云原文');assert.equal(result.lyrics.tracks.romaji[0].text,'romaji');assert.equal(result.lyrics.offset,300);
 });

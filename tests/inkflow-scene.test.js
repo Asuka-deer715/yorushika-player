@@ -20,3 +20,18 @@ test('首句前/暂停同时间/跨排前进/后退均选出可显现的活动�
  for(const [now,index] of [[0,0],[5,0],[30,5],[30,5],[95,18],[10,1],[0,0]])assert.equal(inkActiveIndex(times,now),index);
  assert.equal(inkActiveIndex([],0),-1);
 });
+
+test('墨流尾声结算仅在最后一句落笔并留出余韵或临近/到达曲终时触发',async()=>{
+ const {shouldShowInkFinale}=await import('../dist/browser/desktop/playback/inkflow-layout.js');
+ const base={hasVerses:true,atLastVerse:true,lastFinished:true,now:180,lastActual:175,lastWriteSpan:2.2,duration:210,ended:false};
+ // 非最后一句或未写完不触发
+ assert.equal(shouldShowInkFinale({...base,atLastVerse:false}),false);
+ assert.equal(shouldShowInkFinale({...base,lastFinished:false}),false);
+ // 刚写完未满 1.8s 余韵不抢镜头
+ assert.equal(shouldShowInkFinale({...base,now:178.2}),false);
+ // 写完并留出余韵后触发横排大字结算
+ assert.equal(shouldShowInkFinale({...base,now:179.5}),true);
+ // 尾奏极短临近曲终或已播完时触发
+ assert.equal(shouldShowInkFinale({...base,now:177.5,duration:179}),true);
+ assert.equal(shouldShowInkFinale({...base,lastFinished:false,ended:true}),true);
+});

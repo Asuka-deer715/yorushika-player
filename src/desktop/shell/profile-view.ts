@@ -11,6 +11,17 @@ import {
 } from '../online/source-routing.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
 import type { PlatformPlaylist } from '../../shared/platform-accounts.js';
+import type { CollectionApi } from '../../shared/collection.js';
+import type { MediaRecord } from '../../shared/library.js';
+import { likedSourceLabel } from '../playlists/liked-tracks.js';
+
+export interface ProfileLikedDeps {
+  api: CollectionApi;
+  records: MediaRecord[];
+  displayName: (raw: string) => string;
+  onPlayTrack: (item: MediaRecord, queue: MediaRecord[]) => void;
+  onNotify: (message: string) => void;
+}
 
 const NAMES: Record<SourceId, string> = {
   netease: '网易云音乐',
@@ -18,10 +29,11 @@ const NAMES: Record<SourceId, string> = {
   kugou: '酷狗音乐',
 };
 
-/** 挂载「我的主页」：聚合多平台歌单、歌单曲目、按需账号管理以及可自定义顺序的音源优先级面板。 */
+/** 挂载「我的主页」：聚合「我喜欢」、多平台歌单、按需账号管理以及可自定义顺序的音源优先级面板。 */
 export function mountProfileView(
   host: HTMLElement,
-  play: (platform: SourceId, tracks: NeteaseTrack[], index: number) => void
+  play: (platform: SourceId, tracks: NeteaseTrack[], index: number) => void,
+  likedDeps?: ProfileLikedDeps
 ) {
   host.classList.add('profile-page');
 
@@ -82,7 +94,11 @@ export function mountProfileView(
   accountHeading.className = 'profile-section-head';
   const accountTitle = document.createElement('h2');
   accountTitle.textContent = '连接的账号';
-  accountHeading.append(accountTitle);
+  const checkAllAccountsBtn = document.createElement('button');
+  checkAllAccountsBtn.type = 'button';
+  checkAllAccountsBtn.className = 'quiet';
+  checkAllAccountsBtn.textContent = '一键检查';
+  accountHeading.append(accountTitle, checkAllAccountsBtn);
 
   // 可由用户手动调整顺序的音源优先级面板
   const routingBox = document.createElement('section');
@@ -109,7 +125,7 @@ export function mountProfileView(
   layout.append(lists, accounts);
   host.append(hero, layout);
 
-  let platform: SourceId = 'netease';
+  let platform: SourceId | 'liked' = likedDeps?.api.likedTracks ? 'liked' : 'netease';
   let generation = 0;
   let routingGeneration = 0;
   let preferredOrder: SourceId[] = loadSourceOrder();
@@ -187,13 +203,13 @@ export function mountProfileView(
   };
 
   /** 读取三端真实登录与会员状态并刷新音源优先级列表。 */
-  const refreshRouting = async () => {
+  const refreshRouting = async (force = false) => {
     const ticket = ++routingGeneration;
     renderRouting();
     const settled = await Promise.allSettled([
       window.netease.status(),
-      window.platformAccounts.status('qq'),
-      window.platformAccounts.status('kugou'),
+      window.platformAccounts.status('qq', force),
+      window.platformAccounts.status('kugou', force),
     ]);
     if (!host.isConnected || ticket !== routingGeneration) return;
 
@@ -273,6 +289,62 @@ export function mountProfileView(
     for (const b of tabs.querySelectorAll<HTMLButtonElement>('button')) {
       b.setAttribute('aria-pressed', String(b.dataset.platform === active));
     }
+    if (active === 'liked') {
+      if (!likedDeps?.api.likedTracks) {
+        content.textContent = '暂时无法读取我喜欢。';
+        return;
+      }
+      content.textContent = '正在读取我喜欢…';
+      try {
+        const saved = await likedDeps.api.likedTracks();
+        if (!host.isConnected || request !== generation) return;
+        const queue = saved.map(item => likedDeps.records.find(r => r.id === item.id) ?? item);
+        content.replaceChildren();
+        if (!queue.length) {
+          content.textContent = '还没有喜欢的歌曲。点击左下角播放栏歌名旁的爱心即可加入。';
+          return;
+        }
+        for (const item of queue) {
+          const row = document.createElement('div');
+          row.className = 'source-row profile-liked-row';
+          const labelEl = document.createElement('span');
+          const display = item.kind === 'audio' ? likedDeps.displayName(item.name) : item.name;
+          labelEl.textContent = `${display} · ${likedSourceLabel(item.id)}`;
+          const actions = document.createElement('div');
+          actions.className = 'profile-liked-actions';
+          const playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'quiet';
+          playBtn.textContent = '播放';
+          playBtn.onclick = () => likedDeps.onPlayTrack(item, queue);
+          const unlikeBtn = document.createElement('button');
+          unlikeBtn.type = 'button';
+          unlikeBtn.className = 'quiet profile-liked-unlike';
+          unlikeBtn.textContent = '♥';
+          unlikeBtn.title = '取消喜欢';
+          unlikeBtn.setAttribute('aria-label', `取消喜欢 ${display}`);
+          unlikeBtn.onclick = async () => {
+            if (!likedDeps.api.setLikedTrack) return;
+            unlikeBtn.disabled = true;
+            try {
+              await likedDeps.api.setLikedTrack(item, false);
+              window.dispatchEvent(new Event('liked-tracks-changed'));
+            } catch (error) {
+              unlikeBtn.disabled = false;
+              likedDeps.onNotify((error as Error).message);
+            }
+          };
+          actions.append(playBtn, unlikeBtn);
+          row.append(labelEl, actions);
+          content.append(row);
+        }
+      } catch {
+        if (host.isConnected && request === generation) {
+          content.textContent = '读取我喜欢失败，请稍后重试。';
+        }
+      }
+      return;
+    }
     content.textContent = '正在读取歌单…';
     try {
       const playlists =
@@ -318,8 +390,21 @@ export function mountProfileView(
     void load(true);
   };
 
-  // 默认按需检查账号状态，避免一进入主页就同时打三端网络造成卡顿
-  mountNeteaseAccount(account, onAccountChange, true);
+  // 默认按需检查账号状态，避免一进入主页就同时打三端网络造成卡顿；支持右上角「一键检查」并行刷新三端
+  const accountCheckers: Array<() => Promise<void>> = [];
+  accountCheckers.push(mountNeteaseAccount(account, onAccountChange, true));
+
+  if (likedDeps?.api.likedTracks) {
+    const likedTab = document.createElement('button');
+    likedTab.type = 'button';
+    likedTab.dataset.platform = 'liked';
+    likedTab.textContent = '♥ 我喜欢';
+    likedTab.onclick = () => {
+      platform = 'liked';
+      void load();
+    };
+    tabs.append(likedTab);
+  }
 
   for (const id of ['netease', 'qq', 'kugou'] as const) {
     const b = document.createElement('button');
@@ -332,6 +417,15 @@ export function mountProfileView(
     };
     tabs.append(b);
   }
+
+  const onLikedChanged = () => {
+    if (!host.isConnected) {
+      window.removeEventListener('liked-tracks-changed', onLikedChanged);
+      return;
+    }
+    if (platform === 'liked') void load();
+  };
+  window.addEventListener('liked-tracks-changed', onLikedChanged);
 
   refresh.onclick = () => {
     void refreshRouting();
@@ -347,10 +441,24 @@ export function mountProfileView(
     const panel = document.createElement('section');
     panel.className = 'netease-account';
     other.append(panel);
-    mountPlatformAccount(panel, id, onAccountChange, true);
+    accountCheckers.push(mountPlatformAccount(panel, id, onAccountChange, true));
   }
   accounts.append(other);
 
+  checkAllAccountsBtn.onclick = async () => {
+    checkAllAccountsBtn.disabled = true;
+    checkAllAccountsBtn.textContent = '正在检查…';
+    try {
+      await Promise.allSettled([...accountCheckers.map(fn => fn()), refreshRouting(true)]);
+    } finally {
+      if (host.isConnected) {
+        checkAllAccountsBtn.disabled = false;
+        checkAllAccountsBtn.textContent = '一键检查';
+      }
+    }
+  };
+
   renderRouting();
-  content.textContent = '选择歌单来源或点击刷新歌单，读取你的收藏。';
+  if (platform === 'liked') void load();
+  else content.textContent = '选择歌单来源或点击刷新歌单，读取你的收藏。';
 }

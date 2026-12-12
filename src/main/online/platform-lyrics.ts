@@ -51,7 +51,7 @@ export class PlatformLyrics {
                     songMID: source.remoteId,
                     songID: 0,
                     trans: 1,
-                    roma: 0,
+                    roma: 1,
                     trans_t: 0,
                     roma_t: 0,
                     qrc_t: 0,
@@ -73,11 +73,11 @@ export class PlatformLyrics {
     const data = qq ? payload.req_0?.data : payload;
     const original = qq ? data?.lyric : data?.lrc?.lyric;
     const translation = qq ? data?.trans : data?.tlyric?.lyric;
-    const romaji = qq ? '' : data?.romalrc?.lyric;
+    const romaji = qq ? data?.roma : data?.romalrc?.lyric;
     const tracks = {
       original: parseLyrics(decodeLyricText(original, qq)),
       translation: parseLyrics(decodeLyricText(translation, qq)).filter(line => line.text.trim() !== '//'),
-      romaji: parseLyrics(decodeLyricText(romaji, false)),
+      romaji: parseLyrics(decodeLyricText(romaji, qq)).filter(line => line.text.trim() !== '//'),
     };
     if (!tracks.original.length) throw new Error('平台没有返回可用歌词，可能为纯音乐或接口受限；已有歌词未修改');
     return tracks;

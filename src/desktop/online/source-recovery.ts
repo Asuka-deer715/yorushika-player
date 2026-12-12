@@ -50,8 +50,7 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
   }catch(error){reasons.push(`${sourceNames[platform]}${routingReason(error)}`);}
  }
  if(item.kind==='mv')for(const {platform,track} of candidates){
-  if(platform!=='netease')continue;
-  try{const id=await deps.mv(platform,track);if(id&&/^\d{1,20}$/.test(id)&&!excluded.has('netease-mv:'+id))return selected(platform,track,{id:'netease-mv:'+id,name:`${artist} - ${title}`,kind:'mv',url:'local-media://netease-mv/'+id,missing:false});}catch{}
+  try{const id=await deps.mv(platform,track);const valid=id&&(platform==='netease'?/^\d{1,20}$/:platform==='qq'?/^[A-Za-z0-9]{1,32}$/:/^[a-f0-9]{32}$/i).test(id);const key=platform+'-mv:'+id;if(valid&&!excluded.has(key))return selected(platform,track,{id:key,name:`${artist} - ${title}`,kind:'mv',url:`local-media://${platform}-mv/${id}`,missing:false});}catch{}
  }
  for(const {platform,track} of candidates){
   const media=audio(platform,track);if(media)return selected(platform,track,media);

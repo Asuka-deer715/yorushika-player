@@ -2,9 +2,10 @@ import {t} from '../localization/i18n.js';
 import {hasStoryAssociation} from './story-associations.js';
 import {mountStoryMaterials} from './story-materials.js';
 import {groupForSong} from './story-material-groups.js';
+import {storyGroups} from './story-material-groups.js';
 
 export function mountStoryCue(host:HTMLElement,id:string,name:string){
- const group=hasStoryAssociation(id)?'august31':groupForSong(name);if(!group)return;
+ const group=hasStoryAssociation(id)?'august31':groupForSong(name);if(!group||!storyGroups[group].materials.length)return;
  const listening=host.parentElement?.querySelector<HTMLElement>('.listening');if(!listening)return;
  const visual=listening.querySelector<HTMLElement>('#visual');if(!visual)return;
  const button=document.createElement('button');button.type='button';button.className='story-cue quiet';button.textContent=t('故事线索');button.title=t('查看与当前歌曲关联的特典资料');button.setAttribute('aria-expanded','false');

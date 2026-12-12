@@ -38,7 +38,9 @@ export async function loadPlaybackLyrics(
 
   const local = await api.lyrics(id);
   const target = audioId ?? id;
-  let lyrics = target === id ? local : await api.lyrics(target);
+  // 在 MV 上手动选中的歌词是明确覆盖，优先于关联歌曲和旧平台缓存。
+  const linked = target === id ? local : await api.lyrics(target);
+  let lyrics = isVideo && hasTracks(local) ? local : linked;
 
   // 本地无手工保存歌词时，优先命中首次听歌留下的持久化歌词缓存（支持在线 MV 书签跨 ID 复用）
   if (!hasTracks(lyrics)) {
@@ -82,7 +84,7 @@ export async function loadPlaybackLyrics(
   }
 
   // MV 已明确校准的偏移可覆盖歌曲偏移；未校准时沿用歌曲，不能用默认 0 抹掉它。
-  if (target !== id) lyrics = { ...lyrics, offset: lyricOffset(local, lyrics) };
+  if (target !== id) lyrics = { ...lyrics, offset: lyricOffset(local, linked) };
 
   // 只要拿到有效歌词就立刻写入持久化双键缓存，保证后续无论何种入口再听都稳有歌词
   if (hasTracks(lyrics)) {

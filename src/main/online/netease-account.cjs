@@ -5,14 +5,14 @@ const { ipcMain, safeStorage, net } = require('electron');
 const mediaFetch=process.versions?.electron?require('./media-fetch.cjs').createMediaFetch((url,opts)=>net.fetch(url,opts)):(url,opts)=>net.fetch(url,opts);
 
 /** 仅对响应头等待施加超时，建连返回后立即清除定时器，防止慢网长音频/MV 在第 15 秒中断。 */
-async function fetchWithHeaderTimeout(url, options, ms = 15000) {
+async function fetchWithHeaderTimeout(url, options, ms = 15000, fetchFn = mediaFetch) {
   const headerController = new AbortController();
   const timer = setTimeout(() => headerController.abort(new Error('header-timeout')), ms);
   const signal = options.signal
     ? AbortSignal.any([options.signal, headerController.signal])
     : headerController.signal;
   try {
-    return await mediaFetch(url, { ...options, signal });
+    return await fetchFn(url, { ...options, signal });
   } finally {
     clearTimeout(timer);
   }
@@ -28,6 +28,7 @@ function safeCancelBody(response) {
 }
 
 function createNetease(root, entryUrl) {
+  const cachedAudioFetch=require('./audio-file-cache.cjs').createAudioFileCache(mediaFetch,path.join(root,'audio-cache'));
   const tmp = path.join(root, 'netease-tmp');
   fs.mkdirSync(tmp, { recursive: true });
   process.env.TEMP = tmp;
@@ -476,8 +477,8 @@ function createNetease(root, entryUrl) {
     try {
       response = await fetchWithHeaderTimeout(
         href,
-        { method: request.method, headers, redirect: 'manual', signal: request.signal },
-        15000
+        { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
+        15000, cachedAudioFetch
       );
       if (fromCache && (response.status === 403 || response.status === 410)) {
         safeCancelBody(response);
@@ -491,8 +492,8 @@ function createNetease(root, entryUrl) {
         streamUrlCache.set(cacheKey, { url: href, until: Date.now() + 5 * 60 * 1000 });
         response = await fetchWithHeaderTimeout(
           href,
-          { method: request.method, headers, redirect: 'manual', signal: request.signal },
-          15000
+          { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
+          15000, cachedAudioFetch
         );
       }
     } catch {

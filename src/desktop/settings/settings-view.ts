@@ -1,4 +1,5 @@
 import {mountLyricSettingsPreview} from '../lyrics/lyric-settings-preview.js';
+import {mountUpdateSettings} from './update-settings.js';
 import {mountSeekColors} from '../playback/seek-colors.js';
 import {mountSpectrumSettings} from '../playback/spectrum-settings.js';
 import {mountSeekAppearance} from '../playback/seek-appearance.js';
@@ -18,13 +19,16 @@ import type {ProjectLinkKey} from '../../shared/sharing.js';
 import {playbackModes,type Player,type PlaybackMode} from '../playback/player.js';
 export type SettingsCategory='general'|'appearance'|'animation'|'playback'|'lyrics'|'about';
 export class SettingsView {
+ private cleanupUpdate=()=>{};
  category:SettingsCategory='general';
  constructor(private themes:ThemeManager,private player:Player,private lyrics:LyricsView,private notify?:(message:string,duration?:number)=>void){}
  mount(host:HTMLElement){
+  this.cleanupUpdate();
   host.innerHTML=translateMarkup('<h1>设置</h1><div class="settings-tabs" aria-label="设置分类"></div><div class="settings-content"></div>');
   const tabs=host.querySelector<HTMLElement>('.settings-tabs')!;const panel=host.querySelector<HTMLElement>('.settings-content')!;
   const categories:[SettingsCategory,string][]=[['general','常规'],['appearance','外观'],['animation','动画'],['playback','播放'],['lyrics','歌词'],['about','关于与反馈']];
   const render=()=>{
+   this.cleanupUpdate();
    tabs.replaceChildren();for(const [id,label] of categories){const button=document.createElement('button');button.type='button';button.textContent=t(label);button.setAttribute('aria-pressed',String(this.category===id));button.onclick=()=>{this.category=id;render();};tabs.append(button);}
    panel.replaceChildren();
    if(this.category==='general'){
@@ -36,11 +40,7 @@ export class SettingsView {
     void window.windowSettings.getCloseBehavior().then(mode=>{if(!select.isConnected)return;select.value=mode;select.disabled=false;enhanceSelect(select);}).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('无法读取关闭行为设置');});
     select.onchange=()=>{const mode=select.value as 'ask'|'tray'|'quit';void window.windowSettings.setCloseBehavior(mode).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('保存失败，请重试');});};
     const guide=document.createElement('div');guide.className='setting';guide.innerHTML=translateMarkup('<span>界面引导<small>快速回顾播放页沉浸场景、歌词书签与多平台音源的常用入口（不会在启动时自动弹出）。</small></span><button type="button" class="quiet">查看引导</button>');guide.querySelector('button')!.onclick=()=>showOnboarding();panel.append(guide);
-    const feedbackShortcut=document.createElement('div');feedbackShortcut.className='setting';
-    feedbackShortcut.innerHTML='<span>项目主页与问题反馈<small>访问 GitHub 仓库查看源码更新，或提交 Issue 联系我们修复 Bug 与提出建议。</small></span><div class="row-actions"><button type="button" class="quiet" data-open-issues>反馈 Bug (Issues)</button><button type="button" class="quiet" data-open-about>查看仓库详情</button></div>';
-    feedbackShortcut.querySelector<HTMLButtonElement>('[data-open-issues]')!.onclick=()=>{void window.projectLinks?.open('issues').catch(()=>{});};
-    feedbackShortcut.querySelector<HTMLButtonElement>('[data-open-about]')!.onclick=()=>{this.category='about';render();};
-    panel.append(feedbackShortcut);
+    this.cleanupUpdate=mountUpdateSettings(panel);
    }else if(this.category==='appearance'){
     const title=document.createElement('h2');title.textContent=t('外观');panel.append(title);
     const theme=document.createElement('section');panel.append(theme);mountThemeSettings(theme,this.themes);

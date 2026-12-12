@@ -36,7 +36,10 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('collection:cover',(e,p,cover)=>{auth(e);if(typeof cover!=='string'||cover.length>1400000||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(cover))throw new Error('无效的歌单封面');return store.setPlaylistCover(id(p),cover);});
  ipcMain.handle('collection:auto-metadata',(e,media)=>{auth(e);return autoMetadata.run(id(media));});
  ipcMain.handle('collection:list',e=>{auth(e);return store.playlists();});
+ ipcMain.handle('collection:liked',e=>{auth(e);return store.likedTracks();});
+ ipcMain.handle('collection:like',(e,track,liked)=>{auth(e);if(typeof liked!=='boolean')throw Error('无效的收藏状态');return store.setLikedTrack(track,liked);});
  ipcMain.handle('collection:create',(e,name:unknown)=>{auth(e);if(typeof name!=='string'||!name.trim()||name.trim().length>80)throw new Error('歌单名称需要为 1–80 个字符');return store.create(name.trim());});
+ ipcMain.handle('collection:delete',(e,p)=>{auth(e);return store.deletePlaylist(id(p));});
  ipcMain.handle('collection:add',(e,p,items)=>{auth(e);return store.add(id(p),ids(items));});
  ipcMain.handle('collection:remove',(e,p,items)=>{auth(e);return store.remove(id(p),ids(items));});
  ipcMain.handle('collection:reorder',(e,p,items)=>{auth(e);return store.reorder(id(p),ids(items));});
