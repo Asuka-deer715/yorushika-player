@@ -590,7 +590,7 @@ setInterval(updateHomeGreeting,60000);document.addEventListener('visibilitychang
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.fullscreenElement){event.preventDefault();void document.exitFullscreen();}else if(event.key==='Escape'&&route==='now'){event.preventDefault();closePlayer();}});
 
-void (async()=>{await window.appearance.whenVisible();const demo=(window.appearance as typeof window.appearance & {recordingDemo?:boolean}).recordingDemo===true;const intro=playIntro(demo);document.body.classList.remove('boot-pending');const played=await intro;if(played&&route==='home')homeEntrancePlayed=true;else animateHome();if(route==='home')playHomeInkAnimation();if(demo)setTimeout(()=>showOnboarding(false),1800);})();
+void (async()=>{await window.appearance.whenVisible();const demo=(window.appearance as typeof window.appearance & {recordingDemo?:boolean}).recordingDemo===true;const intro=playIntro(demo);document.body.classList.remove('boot-pending');const played=await intro;document.body.classList.add('brand-ready');if(played&&route==='home')homeEntrancePlayed=true;else animateHome();if(route==='home')playHomeInkAnimation();if(demo)setTimeout(()=>showOnboarding(false),1800);})();
 
 installCloseDialog();
 installAuxiliarySync(player,window.collection,()=>mvOrigin?.id);
