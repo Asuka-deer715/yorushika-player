@@ -1,3 +1,4 @@
+import { nativeInterfaceText } from '../window/interface-language';
 import { importBiliCache,findBiliCacheRoots } from './bili-cache';
 import { app } from 'electron';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
@@ -26,30 +27,30 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string): v
   ipcMain.handle('library:import-audio-folder',async (event,prefix:unknown)=>{
     authorize(event);
     const namePrefix=validPrefix(prefix);
-    const selection=await dialog.showOpenDialog({title:'选择音乐文件夹',properties:['openDirectory']});
+    const selection=await dialog.showOpenDialog({title:nativeInterfaceText('选择音乐文件夹', '選擇音樂資料夾'),properties:['openDirectory']});
     return selection.canceled?null:service.importAudioFolder(selection.filePaths[0],namePrefix);
   });
   ipcMain.handle('library:import', async (event, kind: MediaKind,prefix:unknown) => {
     authorize(event);
     if (kind !== 'audio' && kind !== 'mv') throw new Error('无效的媒体类型');
     if(kind==='mv'){
-      const choice=await dialog.showMessageBox({type:'question',title:'导入视频',message:'选择要导入的视频',detail:'普通视频可直接导入。B 站下载缓存中的音视频需要先合并，并保存为新文件。',buttons:['选择视频文件','选择 B 站缓存目录','取消'],defaultId:0,cancelId:2,noLink:true});
+      const choice=await dialog.showMessageBox({type:'question',title:nativeInterfaceText('导入视频', '匯入影片'),message:nativeInterfaceText('选择要导入的视频', '選擇要匯入的影片'),detail:nativeInterfaceText('普通视频可直接导入。B 站下载缓存中的音视频需要先合并，并保存为新文件。', '普通影片可直接匯入。B 站下載快取中的音影片需要先合併，並儲存為新檔案。'),buttons:[nativeInterfaceText('选择视频文件', '選擇影片檔案'),nativeInterfaceText('选择 B 站缓存目录', '選擇 B 站快取目錄'),'取消'],defaultId:0,cancelId:2,noLink:true});
       if(choice.response===2)return {items:await service.list(),failures:[]};
       if(choice.response===1){
         const roots=await findBiliCacheRoots(biliCacheCandidateRoots(app));
         let sourcePath='';
-        if(roots.length){const pick=await dialog.showMessageBox({type:'question',title:'找到可能的 B 站缓存目录',message:'请选择要导入的缓存目录',detail:roots.join('\n'),buttons:[...roots,'手动选择','取消'],cancelId:roots.length+1,noLink:true});if(pick.response===roots.length+1)return {items:await service.list(),failures:[]};if(pick.response<roots.length)sourcePath=roots[pick.response];}
-        if(!sourcePath){const source=await dialog.showOpenDialog({title:'选择 B 站下载目录',properties:['openDirectory']});if(source.canceled)return {items:await service.list(),failures:[]};sourcePath=source.filePaths[0];}
-        const target=await dialog.showOpenDialog({title:'选择保存合并后视频的文件夹',properties:['openDirectory','createDirectory']});
+        if(roots.length){const pick=await dialog.showMessageBox({type:'question',title:nativeInterfaceText('找到可能的 B 站缓存目录', '找到可能的 B 站快取目錄'),message:nativeInterfaceText('请选择要导入的缓存目录', '請選擇要匯入的快取目錄'),detail:roots.join('\n'),buttons:[...roots,nativeInterfaceText('手动选择', '手動選擇'),'取消'],cancelId:roots.length+1,noLink:true});if(pick.response===roots.length+1)return {items:await service.list(),failures:[]};if(pick.response<roots.length)sourcePath=roots[pick.response];}
+        if(!sourcePath){const source=await dialog.showOpenDialog({title:nativeInterfaceText('选择 B 站下载目录', '選擇 B 站下載目錄'),properties:['openDirectory']});if(source.canceled)return {items:await service.list(),failures:[]};sourcePath=source.filePaths[0];}
+        const target=await dialog.showOpenDialog({title:nativeInterfaceText('选择保存合并后视频的文件夹', '選擇儲存合併後影片的資料夾'),properties:['openDirectory','createDirectory']});
         if(target.canceled)return {items:await service.list(),failures:[]};
         const binary=resolveFfmpegBinary({isPackaged:app.isPackaged});
         const result=await importBiliCache(sourcePath,target.filePaths[0],binary);
         const imported=await service.importFiles(result.done,'mv');
-        return {items:imported.items,cache:{found:result.found,converted:result.done.length-imported.failures.length},failures:[...result.failures,...imported.failures,...(!result.found?[{name:'B 站缓存',message:'未找到成对的音视频缓存'}]:[])]};
+        return {items:imported.items,cache:{found:result.found,converted:result.done.length-imported.failures.length},failures:[...result.failures,...imported.failures,...(!result.found?[{name:nativeInterfaceText('B 站缓存', 'B 站快取'),message:nativeInterfaceText('未找到成对的音视频缓存', '未找到成對的音影片快取')}]:[])]};
       }
     }
     const selection = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'],
-      filters: [{ name: kind === 'audio' ? '音频' : '视频', extensions: extensions[kind] }] });
+      filters: [{ name: kind === 'audio' ? nativeInterfaceText('音频', '音訊') : nativeInterfaceText('视频', '影片'), extensions: extensions[kind] }] });
     return service.importFiles(selection.filePaths, kind,kind==='audio'?validPrefix(prefix):'');
   });
   ipcMain.handle('library:relink', async (event, id: string) => {

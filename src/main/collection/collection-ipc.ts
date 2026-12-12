@@ -1,3 +1,4 @@
+import { nativeInterfaceText } from '../window/interface-language';
 import {AutoMetadata} from './auto-metadata';
 import {PlatformChorus} from '../online/platform-chorus';
 import {MediaCover} from './media-cover';
@@ -50,5 +51,5 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('lyrics:apply-online',async(e,media,candidate)=>{auth(e);id(media);if(!Number.isSafeInteger(candidate)||candidate<1)throw new Error('无效的歌词候选');const lines=parseLyrics(await online.text(candidate));return store.saveLyrics(media,'original',lines);});
  ipcMain.handle('lyrics:get',(e,media)=>{auth(e);return store.lyrics(id(media));});
  ipcMain.handle('lyrics:offset',(e,media,offset)=>{auth(e);if(typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>600000)throw new Error('偏移范围为正负 600 秒');store.setOffset(id(media),offset);});
- ipcMain.handle('lyrics:import',async(e,media,language:LyricLanguage)=>{auth(e);id(media);if(!['original','translation','romaji'].includes(language))throw new Error('无效的歌词语言');const selected=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'歌词',extensions:['lrc','txt']}]});if(selected.canceled)return store.lyrics(media);const file=selected.filePaths[0];if((await stat(file)).size>2*1024*1024)throw new Error('歌词文件不能超过 2 MB');const lines=parseLyrics(await readFile(file,'utf8'));if(!lines.length)throw new Error('文件中没有可显示的歌词');return store.saveLyrics(media,language,lines);});
+ ipcMain.handle('lyrics:import',async(e,media,language:LyricLanguage)=>{auth(e);id(media);if(!['original','translation','romaji'].includes(language))throw new Error('无效的歌词语言');const selected=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:nativeInterfaceText('歌词','歌詞'),extensions:['lrc','txt']}]});if(selected.canceled)return store.lyrics(media);const file=selected.filePaths[0];if((await stat(file)).size>2*1024*1024)throw new Error('歌词文件不能超过 2 MB');const lines=parseLyrics(await readFile(file,'utf8'));if(!lines.length)throw new Error('文件中没有可显示的歌词');return store.saveLyrics(media,language,lines);});
 }

@@ -1,0 +1,41 @@
+
+.ytm-dialog {
+    box-sizing: border-box;
+    width: min(46rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 4rem);
+    padding: 1.5rem;
+    overflow: auto;
+}
+.ytm-dialog .ytm-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6rem;
+}
+.ytm-dialog header h2, .ytm-dialog form input {
+    flex: 1;
+}
+.ytm-dialog form input, .ytm-dialog select {
+    min-width: min(100%, 14rem);
+}
+.ytm-dialog .ytm-account {
+    margin-block: 1rem;
+}
+.ytm-dialog button + button {
+    margin-inline-start: .35rem;
+}
+.ytm-dialog .ytm-saved ul {
+    list-style: none;
+    padding-inline-start: 0;
+}
+.ytm-dialog li {
+    margin-block: .35rem;
+    overflow-wrap: anywhere;
+}
+.ytm-dialog .ytm-artist {
+    margin-inline-start: .5rem;
+    opacity: .8;
+}
+.ytm-dialog .ytm-status:empty {
+    display: none;
+}

@@ -37,6 +37,7 @@ const { CollectionStore } = require('../../dist/main/collection/collection-store
 const { registerCollectionIpc } = require('../../dist/main/collection/collection-ipc.js');
 const { OnlineSourceStore, registerOnlineSourcesIpc } = require('../../dist/main/online/online-sources-ipc.js');
 const {PlayerTray}=require('./window/tray.cjs');
+const { defaultInterfaceLanguage, setNativeInterfaceLanguage } = require('../../dist/main/window/interface-language.js');
 const {CloseBehavior}=require('./window/close-behavior.cjs');
 const closeBehavior=new CloseBehavior(app,path.join(dataRoot,'window-preferences.json'));
 let playerTray;
@@ -62,7 +63,7 @@ let store;
 const entryPath = path.join(__dirname, '..', 'desktop', 'index.html');
 const entryUrl = pathToFileURL(entryPath).href;
 
-function createWindow() {
+function createWindow(defaultLanguage) {
   Menu.setApplicationMenu(null);
   const windowIcon = appIconPath();
   const window = new BrowserWindow({
@@ -78,6 +79,7 @@ function createWindow() {
     titleBarOverlay: { color: '#f5f5f1', symbolColor: '#202c35', height: 58 },
     webPreferences: {
       preload: path.resolve(__dirname, '../../dist/main/preload.js'),
+      additionalArguments: [`--yorushika-default-language=${defaultLanguage}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -89,7 +91,7 @@ function createWindow() {
   window.webContents.on('will-navigate', (event, url) => {
     if (url !== entryUrl) event.preventDefault();
   });
-  require('./window/auxiliary-windows.cjs').registerAuxiliaryWindows(window);
+  require('./window/auxiliary-windows.cjs').registerAuxiliaryWindows(window, defaultLanguage);
   closeBehavior.attach(window);
   window.once('ready-to-show', () => window.show());
   window.loadFile(entryPath);
@@ -103,6 +105,14 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  const defaultLanguage = defaultInterfaceLanguage(app.getPreferredSystemLanguages()[0]);
+  setNativeInterfaceLanguage(defaultLanguage);
+  ipcMain.on('window:interface-language', (event, language) => {
+    if (event.senderFrame !== event.sender.mainFrame || event.senderFrame?.url !== entryUrl) return;
+    if (!['zh-CN', 'zh-TW', 'ja', 'en'].includes(language)) return;
+    setNativeInterfaceLanguage(language);
+    playerTray?.refreshMenu();
+  });
   require('./catalog/catalog-cover-cache.cjs').registerCatalogCoverCache(dataRoot,entryUrl);
   require('./home/home-gallery.cjs').registerHomeGallery(dataRoot,entryUrl);
   ipcMain.handle('story:source',(event,url)=>{if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||!['https://www.lawson.co.jp/lab/tsuushin/art/1464247_4659.html','https://yorushika.com/news/detail/11644','https://yorushika.com/feature/exhibition_sun','https://yorushika.com/news/detail/11312','https://yorushika.com/news/detail/11499','https://yorushika.com/news/detail/11519','https://tablet.wacom.co.jp/article/drawing-with-wacom124','https://www.universal-music.co.jp/yorushika/products/upzz-1852/','https://store-annex.universal-music.co.jp/product/dued1266/','https://www.universal-music.co.jp/yorushika/news/2019-08-27/','https://yorushika.com/news/detail/11127','https://sp.universal-music.co.jp/yorushika/sousaku/','https://music.fanplus.co.jp/news/20190413321e430f7','https://sp.universal-music.co.jp/yorushika/elma/'].includes(url))throw new Error('无效的资料来源');return shell.openExternal(url);});
@@ -137,6 +147,7 @@ app.whenReady().then(() => {
   store = new LibraryStore(path.join(dataRoot, 'library.sqlite'));
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
   registerCollectionIpc(collectionStore, entryUrl);
+  require('./online/youtube-music.cjs').registerYouTubeMusic(dataRoot, entryUrl);
   require('./updates/update-ipc.cjs').registerUpdates(dataRoot,entryUrl);
   require('./sharing/sharing-ipc.cjs').registerSharing(entryUrl);
   sourceStore = new OnlineSourceStore(path.join(dataRoot, 'library.sqlite'));
@@ -165,9 +176,9 @@ app.whenReady().then(() => {
       return new Response('Media unavailable', { status: 404 });
     }
   });
-  createWindow();
+  createWindow(defaultLanguage);
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(defaultLanguage);
   });
 });
 

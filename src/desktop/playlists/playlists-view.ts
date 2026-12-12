@@ -1,3 +1,4 @@
+import { openYouTubeMusicImport } from './youtube-music-view.js';
 import {mountLikedTracks} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
@@ -211,7 +212,12 @@ export class PlaylistsView {
     spinesBtn.setAttribute('aria-pressed', String(this.viewMode === 'spines'));
 
     segmented.append(booksBtn, spinesBtn);
-    tools.append(searchWrap, segmented);
+    const importLink = document.createElement('button');
+    importLink.type = 'button';
+    importLink.className = 'quiet';
+    importLink.textContent = t('导入歌单链接');
+    importLink.onclick = openYouTubeMusicImport;
+    tools.append(searchWrap, segmented, importLink);
     masthead.append(left, tools);
     root.append(masthead);
     mountLikedTracks(root, this.api, records, this.play, this.report);

@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {loadCardCover} from './card-cover.js';
 import {ensureCardFonts} from './card-font-loading.js';
 import type { Lyrics } from '../../shared/collection.js';
@@ -262,7 +263,7 @@ export function openLyricCardModal(input: LyricCardLaunchInput): void {
 
   const dialog = document.createElement('dialog');
   dialog.className = 'edit-dialog lyric-card-dialog';
-  dialog.setAttribute('aria-label', '生成歌词分享卡片');
+  dialog.setAttribute('aria-label', uiTextTW('生成歌词分享卡片'));
 
   const esc = (s: string) =>
     s.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
@@ -270,10 +271,10 @@ export function openLyricCardModal(input: LyricCardLaunchInput): void {
   dialog.innerHTML = `
     <div class="lyric-card-head">
       <div>
-        <h2>生成歌词分享卡片</h2>
-        <small>点击左侧预览中的任意歌词可设为「重点句」高亮 · 支持直接 Ctrl+V 粘贴新封面</small>
+        <h2>${uiTextTW("生成歌词分享卡片")}</h2>
+        <small>${uiTextTW("点击左侧预览中的任意歌词可设为「重点句」高亮 · 支持直接 Ctrl+V 粘贴新封面")}</small>
       </div>
-      <button type="button" class="together-close" data-lc-close aria-label="关闭窗口">×</button>
+      <button type="button" class="together-close" data-lc-close aria-label="${uiTextTW("关闭窗口")}">×</button>
     </div>
 
     <div class="lyric-card-body">
@@ -282,58 +283,58 @@ export function openLyricCardModal(input: LyricCardLaunchInput): void {
           <canvas class="lyric-card-canvas"></canvas>
         </div>
         <div class="lyric-card-export-bar">
-          <button type="button" class="primary" data-lc-save="2">保存高清 PNG (1080p)</button>
+          <button type="button" class="primary" data-lc-save="2">${uiTextTW("保存高清 PNG (1080p)")}</button>
           <button type="button" class="secondary" data-lc-save="4">超清 (2160p)</button>
-          <button type="button" class="quiet" data-lc-copy>复制图片</button>
+          <button type="button" class="quiet" data-lc-copy>${uiTextTW("复制图片")}</button>
         </div>
       </div>
 
-      <div class="lyric-card-controls" tabindex="0" role="region" aria-label="歌词卡片设置，可向下滚动">
+      <div class="lyric-card-controls" tabindex="0" role="region" aria-label="${uiTextTW("歌词卡片设置，可向下滚动")}">
         <section class="lc-group">
           <div class="lc-group-head">
-            <strong>模板与画幅</strong>
+            <strong>${uiTextTW("模板与画幅")}</strong>
             <div class="lc-inline-btns">
-              <button type="button" class="quiet" data-lc-cover-upload>更换封面</button>
+              <button type="button" class="quiet" data-lc-cover-upload>${uiTextTW("更换封面")}</button>
               <input type="file" accept="image/png,image/jpeg,image/webp" data-lc-file hidden>
             </div>
           </div>
           <div class="lc-pills" data-lc-templates></div>
           <div class="lc-subrow">
-            <span>画幅比例</span>
+            <span>${uiTextTW("画幅比例")}</span>
             <div class="lc-pills" data-lc-ratios></div>
           </div>
         </section>
 
         <section class="lc-group">
           <div class="lc-group-head">
-            <strong>封面动态取色与风格</strong>
-            <label class="lc-color-pick" title="自选主题种子色">
-              <span>自选色</span>
+            <strong>${uiTextTW("封面动态取色与风格")}</strong>
+            <label class="lc-color-pick" title="${uiTextTW("自选主题种子色")}">
+              <span>${uiTextTW("自选色")}</span>
               <input type="color" data-lc-custom-color value="${esc(cardState.seed)}">
             </label>
           </div>
           <div class="lc-swatches" data-lc-swatches></div>
           <div class="lc-subrow" data-lc-style-row>
-            <span>色彩风格</span>
+            <span>${uiTextTW("色彩风格")}</span>
             <div class="lc-pills" data-lc-variants>
-              <button type="button" data-variant="content">忠实</button>
+              <button type="button" data-variant="content">${uiTextTW("忠实")}</button>
               <button type="button" data-variant="tonal">柔和</button>
-              <button type="button" data-variant="vibrant">鲜明</button>
-              <button type="button" data-variant="mono">单色</button>
+              <button type="button" data-variant="vibrant">${uiTextTW("鲜明")}</button>
+              <button type="button" data-variant="mono">${uiTextTW("单色")}</button>
             </div>
           </div>
           <div class="lc-subrow">
             <span>明暗模式</span>
             <div class="lc-pills" data-lc-dark>
-              <button type="button" data-dark="auto">自动</button>
-              <button type="button" data-dark="light">浅色</button>
+              <button type="button" data-dark="auto">${uiTextTW("自动")}</button>
+              <button type="button" data-dark="light">${uiTextTW("浅色")}</button>
               <button type="button" data-dark="dark">深色</button>
             </div>
           </div>
           <div class="lc-subrow" data-lc-blur-row hidden>
             <span>背景模糊</span>
             <div class="lc-pills" data-lc-blur>
-              <button type="button" data-blur="light">轻</button>
+              <button type="button" data-blur="light">${uiTextTW("轻")}</button>
               <button type="button" data-blur="mid">中</button>
               <button type="button" data-blur="heavy">重</button>
             </div>
@@ -342,12 +343,12 @@ export function openLyricCardModal(input: LyricCardLaunchInput): void {
 
         <section class="lc-group">
           <div class="lc-group-head">
-            <strong>歌名与歌词内容</strong>
+            <strong>${uiTextTW("歌名与歌词内容")}</strong>
             ${
               input.lyricsData && input.lyricsData.tracks.original.length > 0
                 ? `<div class="lc-inline-btns">
-                    <button type="button" class="quiet" data-lc-fill-excerpt>当前片段</button>
-                    <button type="button" class="quiet" data-lc-fill-all>整首歌词</button>
+                    <button type="button" class="quiet" data-lc-fill-excerpt>${uiTextTW("当前片段")}</button>
+                    <button type="button" class="quiet" data-lc-fill-all>${uiTextTW("整首歌词")}</button>
                   </div>`
                 : ''
             }
@@ -360,36 +361,36 @@ export function openLyricCardModal(input: LyricCardLaunchInput): void {
           <div class="lc-subrow">
             <span>分行解析</span>
             <div class="lc-pills" data-lc-parse>
-              <button type="button" data-parse="bilingual">交替双语</button>
+              <button type="button" data-parse="bilingual">${uiTextTW("交替双语")}</button>
               <button type="button" data-parse="blocks">空行分段</button>
-              <button type="button" data-parse="single">纯单语</button>
+              <button type="button" data-parse="single">${uiTextTW("纯单语")}</button>
             </div>
           </div>
         </section>
 
         <section class="lc-group">
-          <div class="lc-group-head"><strong>字体与版式细节</strong></div>
+          <div class="lc-group-head"><strong>${uiTextTW("字体与版式细节")}</strong></div>
           <div class="lc-subrow">
-            <span>内置字体</span>
+            <span>${uiTextTW("内置字体")}</span>
             <div class="lc-pills" data-lc-fonts></div>
           </div>
           <div class="lc-subrow">
-            <span>字号缩放</span>
+            <span>${uiTextTW("字号缩放")}</span>
             <input type="range" data-lc-scale min="75" max="130" value="100">
           </div>
           <div class="lc-checks">
-            <label><input type="checkbox" data-lc-trans checked> 显示译文</label>
+            <label><input type="checkbox" data-lc-trans checked>${uiTextTW(" 显示译文")}</label>
             <label><input type="checkbox" data-lc-ruby checked> 日文注音</label>
-            <label><input type="checkbox" data-lc-center> 居中对齐</label>
-            <label><input type="checkbox" data-lc-progress ${cardState.extras.progress ? 'checked' : ''}> 播放进度波纹</label>
+            <label><input type="checkbox" data-lc-center>${uiTextTW(" 居中对齐")}</label>
+            <label><input type="checkbox" data-lc-progress ${cardState.extras.progress ? 'checked' : ''}>${uiTextTW(" 播放进度波纹")}</label>
             <label><input type="checkbox" data-lc-date> 今日日期</label>
-            <label><input type="checkbox" data-lc-watermark checked> 保留角标</label>
+            <label><input type="checkbox" data-lc-watermark checked>${uiTextTW(" 保留角标")}</label>
           </div>
         </section>
 
         <footer class="lc-credit-bar">
-          <span>歌词卡片引擎合作授权自 <strong>spacedge / lyric-card-generator</strong> (Lyrics 4U)</span>
-          <button type="button" class="quiet" data-lc-partner>访问合作仓库</button>
+          <span>${uiTextTW("歌词卡片引擎合作授权自 ")}<strong>spacedge / lyric-card-generator</strong> (Lyrics 4U)</span>
+          <button type="button" class="quiet" data-lc-partner>${uiTextTW("访问合作仓库")}</button>
         </footer>
       </div>
     </div>

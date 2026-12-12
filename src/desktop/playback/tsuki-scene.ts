@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type { Player } from './player.js';
 import type { Lyrics } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
@@ -399,7 +400,7 @@ export function mountTsukiScene(
     };
 
     const rebuildDrawer = (activeChapterKey: string | null, walked: Set<string>) => {
-      drawerCount.textContent = `已走过 ${walked.size} / ${TSUKI_CHAPTERS.length} 章`;
+      drawerCount.textContent = `${uiTextTW("已走过 ")}${walked.size} / ${TSUKI_CHAPTERS.length} 章`;
       drawerList.replaceChildren();
       for (const ch of TSUKI_CHAPTERS) {
         const row = document.createElement('div');
@@ -436,13 +437,13 @@ export function mountTsukiScene(
       if (resolved.chapter) {
         walked = recordWalkedChapter(resolved.chapter.key);
         pageTitleSpan.textContent = `P.${resolved.chapter.no} / 15 · ${resolved.chapter.jpTitle}`;
-        pageSubSmall.textContent = `绘本足迹 ${walked.size}/15 ▾`;
+        pageSubSmall.textContent = `${uiTextTW("绘本足迹 ")}${walked.size}/15 ▾`;
       } else if (resolved.isKaeruBonus) {
         pageTitleSpan.textContent = `特典 · カエルのはなし`;
         pageSubSmall.textContent = `花の咲いたカエル ▾`;
       } else {
         pageTitleSpan.textContent = cleanName;
-        pageSubSmall.textContent = `绘本足迹 ${walked.size}/15 ▾`;
+        pageSubSmall.textContent = `${uiTextTW("绘本足迹 ")}${walked.size}/15 ▾`;
       }
 
       // 走过至少 5 章、或抵达终章 エピローグ / 特典曲 カエルのはなし 时点亮开花的青蛙彩蛋

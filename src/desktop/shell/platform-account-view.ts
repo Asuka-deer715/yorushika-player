@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type { MemberStatus, PlatformId, PlatformLoginMode } from '../../shared/platform-accounts.js';
 
 /** 格式化保守的会员状态文案，不把未知状态当作会员或非会员。 */
@@ -22,22 +23,22 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
   const refresh = async (notifyParent = false, force = false) => {
     const token = ++generation;
     area.replaceChildren();
-    status.textContent = '正在检查登录状态…';
+    status.textContent = uiTextTW('正在检查登录状态…');
     try {
       const state = await window.platformAccounts.status(platform, force);
       if (!host.isConnected || token !== generation) return;
-      status.textContent = state.loggedIn ? `已连接${memberSuffix(state.member)}` : '尚未登录';
+      status.textContent = state.loggedIn ? `${uiTextTW("已连接")}${memberSuffix(state.member)}` : uiTextTW('尚未登录');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'quiet';
-      button.textContent = state.loggedIn ? '退出登录' : platform === 'qq' ? 'QQ 扫码登录' : '酷狗扫码登录';
+      button.textContent = state.loggedIn ? uiTextTW('退出登录') : platform === 'qq' ? uiTextTW('QQ 扫码登录') : uiTextTW('酷狗扫码登录');
       button.onclick = () => {
         if (state.loggedIn) {
           void window.platformAccounts
             .logout(platform)
             .then(() => refresh(true, true))
             .catch(() => {
-              if (host.isConnected && token === generation) status.textContent = '退出失败';
+              if (host.isConnected && token === generation) status.textContent = uiTextTW('退出失败');
             });
         } else {
           void start('default');
@@ -46,26 +47,26 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
       area.append(button);
       if (!state.loggedIn) {
         const wechat = document.createElement('button');
-        wechat.type = 'button'; wechat.className = 'quiet'; wechat.textContent = '微信扫码登录';
+        wechat.type = 'button'; wechat.className = 'quiet'; wechat.textContent = uiTextTW('微信扫码登录');
         wechat.onclick = () => void start('wechat');
         area.append(wechat);
       }
       if (notifyParent) onChange?.();
     } catch {
-      if (host.isConnected && token === generation) status.textContent = '无法读取登录状态，请检查网络。';
+      if (host.isConnected && token === generation) status.textContent = uiTextTW('无法读取登录状态，请检查网络。');
     }
   };
 
   const start = async (mode: PlatformLoginMode) => {
     const token = ++generation;
     area.replaceChildren();
-    status.textContent = '正在获取二维码…';
+    status.textContent = uiTextTW('正在获取二维码…');
     try {
       const src = await window.platformAccounts.qr(platform, mode);
       if (!host.isConnected || token !== generation) return;
       const image = document.createElement('img');
       image.className = 'netease-qr';
-      image.alt = `${name}登录二维码`;
+      image.alt = `${name}${uiTextTW("登录二维码")}`;
       image.src = src;
       const cancel = document.createElement('button');
       cancel.type = 'button';
@@ -76,17 +77,17 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
       const alternate = document.createElement('button');
       alternate.type = 'button';
       alternate.className = 'quiet';
-      alternate.textContent = mode === 'wechat' ? (platform === 'qq' ? '切换 QQ 扫码' : '切换酷狗扫码') : '切换微信扫码';
+      alternate.textContent = mode === 'wechat' ? (platform === 'qq' ? uiTextTW('切换 QQ 扫码') : uiTextTW('切换酷狗扫码')) : uiTextTW('切换微信扫码');
       alternate.onclick = () => {
         const switching = ++generation;
         area.replaceChildren();
-        status.textContent = '正在切换登录方式…';
+        status.textContent = uiTextTW('正在切换登录方式…');
         void window.platformAccounts.cancelQr(platform).catch(()=>{}).then(() => {
           if (host.isConnected && switching === generation) void start(mode === 'wechat' ? 'default' : 'wechat');
         });
       };
       area.append(image, cancel, alternate);
-      status.textContent = mode === 'wechat' ? '请使用微信扫码并确认登录' : platform === 'qq' ? '请使用手机 QQ 扫码' : '请使用酷狗音乐 App 扫码';
+      status.textContent = mode === 'wechat' ? uiTextTW('请使用微信扫码并确认登录') : platform === 'qq' ? uiTextTW('请使用手机 QQ 扫码') : uiTextTW('请使用酷狗音乐 App 扫码');
 
       const poll = async () => {
         if (!host.isConnected || token !== generation) return;
@@ -98,18 +99,18 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
             return;
           }
           if (code === 800 || code === 804) {
-            status.textContent = code === 804 ? '微信授权已取消，请重新获取二维码。' : '二维码已过期，请重新获取。';
+            status.textContent = code === 804 ? uiTextTW('微信授权已取消，请重新获取二维码。') : uiTextTW('二维码已过期，请重新获取。');
             const retry = document.createElement('button');
             retry.type = 'button';
-            retry.textContent = '重新获取';
+            retry.textContent = uiTextTW('重新获取');
             retry.onclick = () => void start(mode);
             area.replaceChildren(retry);
             return;
           }
-          status.textContent = code === 802 ? '已扫码，请在手机上确认' : '请扫码登录';
+          status.textContent = code === 802 ? uiTextTW('已扫码，请在手机上确认') : uiTextTW('请扫码登录');
           setTimeout(() => void poll(), 2000);
         } catch {
-          if (host.isConnected && token === generation) status.textContent = '检查登录状态失败，请重试。';
+          if (host.isConnected && token === generation) status.textContent = uiTextTW('检查登录状态失败，请重试。');
         }
       };
       void poll();
@@ -118,11 +119,11 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
         // Linux 缺少密钥环时不能把加密不可用误报为网络故障。
         const detail = error instanceof Error ? error.message : '';
         status.textContent = detail.includes('系统加密不可用')
-          ? '系统加密不可用，请启用系统密钥环后重试。'
-          : '获取二维码失败，请检查网络或稍后重试。';
+          ? uiTextTW('系统加密不可用，请启用系统密钥环后重试。')
+          : uiTextTW('获取二维码失败，请检查网络或稍后重试。');
         const retry = document.createElement('button');
         retry.type = 'button';
-        retry.textContent = '重试';
+        retry.textContent = uiTextTW('重试');
         retry.onclick = () => void start(mode);
         area.append(retry);
       }
@@ -133,7 +134,7 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'quiet';
-    manage.textContent = '管理账号';
+    manage.textContent = uiTextTW('管理账号');
     manage.onclick = () => void refresh();
     area.append(manage);
   } else void refresh();

@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {scatterStoryCards} from './story-reset-motion.js';
 import {resetStoryUnlockState} from './story-unlock.js';
 import { translateMarkup, t } from '../localization/i18n.js';
@@ -165,15 +166,15 @@ export function mountStoryTimeline(
     const toggleAll = document.createElement('button');
     toggleAll.type = 'button';
     toggleAll.className = 'quiet story-preview-toggle';
-    toggleAll.textContent = showAllChapters ? '仅看已拾得篇章' : '预览全部篇章';
+    toggleAll.textContent = showAllChapters ? uiTextTW('仅看已拾得篇章') : uiTextTW('预览全部篇章');
     toggleAll.onclick = () => {
       showAllChapters = !showAllChapters;
       renderTimeline(false);
     };
     const options=document.createElement('details');options.className='story-options';
-    const summary=document.createElement('summary');summary.textContent='···';summary.title='故事阅读选项';summary.setAttribute('aria-label','故事阅读选项');
+    const summary=document.createElement('summary');summary.textContent='···';summary.title=uiTextTW('故事阅读选项');summary.setAttribute('aria-label',uiTextTW('故事阅读选项'));
     options.append(summary,toggleAll);actionGroup.append(options);
-    const reset=document.createElement('button');reset.type='button';reset.className='icon-button story-reset';reset.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>';reset.title='重置探索进度，让卡片随风散去';reset.setAttribute('aria-label',reset.title);
+    const reset=document.createElement('button');reset.type='button';reset.className='icon-button story-reset';reset.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>';reset.title=uiTextTW('重置探索进度，让卡片随风散去');reset.setAttribute('aria-label',reset.title);
     reset.disabled=!unlockedChapters.length&&!unlockedKeepsakes.length;
     reset.onclick=async()=>{if(resetting)return;resetting=true;reset.disabled=true;try{await scatterStoryCards(host);showAllChapters=false;activeKeepsake=null;resetStoryUnlockState();}finally{resetting=false;if(host.isConnected)renderTimeline(false);}};
     actionGroup.append(reset);
@@ -188,13 +189,13 @@ export function mountStoryTimeline(
       prevBtn.type = 'button';
       prevBtn.className = 'quiet';
       prevBtn.dataset.direction = 'previous';
-      prevBtn.setAttribute('aria-label', '向左浏览时间线');
+      prevBtn.setAttribute('aria-label', uiTextTW('向左浏览时间线'));
       prevBtn.textContent = '←';
       const nextBtn = document.createElement('button');
       nextBtn.type = 'button';
       nextBtn.className = 'quiet';
       nextBtn.dataset.direction = 'next';
-      nextBtn.setAttribute('aria-label', '向右浏览时间线');
+      nextBtn.setAttribute('aria-label', uiTextTW('向右浏览时间线'));
       nextBtn.textContent = '→';
       actionGroup.append(focusButton, prevBtn, nextBtn);
     }
@@ -206,18 +207,18 @@ export function mountStoryTimeline(
       const emptyBox = document.createElement('section');
       emptyBox.className = 'story-unopened';
       emptyBox.innerHTML =
-        '<span class="story-unopened-eyebrow">UNOPENED LETTERS</span><h2>故事藏在旋律里</h2><p>此刻这本手账仍是空白。去播放一首属于《だから僕は音楽を辞めた》《エルマ》《盗作》或《創作》的歌曲，静静听上一小段，对应的故事篇章与小特典便会在这里缓缓显影。</p>';
+        '<span class="story-unopened-eyebrow">UNOPENED LETTERS</span><h2>' + uiTextTW('故事藏在旋律里') + '</h2><p>' + uiTextTW('此刻这本手账仍是空白。去播放一首属于') + '《だから僕は音楽を辞めた》《エルマ》《盗作》' + uiTextTW('或') + '《創作》' + uiTextTW('的歌曲，静静听上一小段，对应的故事篇章与小特典便会在这里缓缓显影。') + '</p>';
       const emptyActions = document.createElement('div');
       emptyActions.className = 'story-unopened-actions';
       const goListen = document.createElement('button');
       goListen.type = 'button';
       goListen.className = 'primary';
-      goListen.textContent = '去专辑挑一首歌';
+      goListen.textContent = uiTextTW('去专辑挑一首歌');
       goListen.onclick = () => open('6');
       const peekAll = document.createElement('button');
       peekAll.type = 'button';
       peekAll.className = 'quiet';
-      peekAll.textContent = '先预览全部篇章';
+      peekAll.textContent = uiTextTW('先预览全部篇章');
       peekAll.onclick = () => {
         showAllChapters = true;
         renderTimeline(true);
@@ -230,7 +231,7 @@ export function mountStoryTimeline(
       const viewport = document.createElement('div');
       viewport.className = 'story-viewport';
       viewport.tabIndex = 0;
-      viewport.setAttribute('aria-label', '故事时间线，可左右滚动');
+      viewport.setAttribute('aria-label', uiTextTW('故事时间线，可左右滚动'));
       const track = document.createElement('div');
       track.className = 'story-track';
       viewport.append(track);
@@ -311,8 +312,8 @@ export function mountStoryTimeline(
         const stamp = document.createElement('p');
         stamp.className = 'story-unlock-stamp';
         stamp.textContent = record
-          ? `听《${record.songTitle}》时拾得 · ${record.unlockedAt}`
-          : '预览模式 · 聆听该专辑曲目即可正式点亮';
+          ? `${uiTextTW("听《")}${record.songTitle}${uiTextTW("》时拾得 · ")}${record.unlockedAt}`
+          : uiTextTW('预览模式 · 聆听该专辑曲目即可正式点亮');
         copy.append(stamp);
 
         const actions = document.createElement('div');
@@ -391,7 +392,7 @@ export function mountStoryTimeline(
     keepsakeSection.className = 'story-keepsakes';
     const ksHeading = document.createElement('div');
     ksHeading.className = 'story-keepsakes-head';
-    ksHeading.innerHTML = '<h2>拾得的小特典</h2><p>在听歌的途中偶然留下的信笺、手稿与旅途照片。</p>';
+    ksHeading.innerHTML = ("<h2>拾得的小特典</h2><p>" + uiTextTW("在听歌的途中偶然留下的信笺、手稿与旅途照片。") + "</p>");
     const ksGrid = document.createElement('div');
     ksGrid.className = 'story-keepsake-grid';
     const ksReader = document.createElement('div');
@@ -410,12 +411,12 @@ export function mountStoryTimeline(
       dateSpan.className = 'story-keepsake-date';
       dateSpan.textContent = unlocked ? meta.date : '未拆封';
       const titleEl = document.createElement('strong');
-      titleEl.textContent = unlocked ? meta.title : '待从旋律中拾起';
+      titleEl.textContent = unlocked ? meta.title : uiTextTW('待从旋律中拾起');
       const sub = document.createElement('small');
       sub.textContent = record
-        ? `听《${record.songTitle}》时拾得 · ${record.unlockedAt}`
+        ? `${uiTextTW("听《")}${record.songTitle}${uiTextTW("》时拾得 · ")}${record.unlockedAt}`
         : unlocked
-          ? '预览模式 · 点击翻阅'
+          ? uiTextTW('预览模式 · 点击翻阅')
           : meta.hint;
       card.append(dateSpan, titleEl, sub);
       card.onclick = () => {
