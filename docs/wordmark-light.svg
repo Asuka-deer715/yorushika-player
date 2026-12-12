@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="110" viewBox="0 0 600 110" role="img" aria-label="Yorushika Player">
+  <text x="16" y="77" fill="#202c35" font-family="Georgia, 'Times New Roman', serif" font-size="76" font-style="italic" letter-spacing="1">Yorushika</text>
+  <path d="M 390 29 V 78" stroke="#7d8990" stroke-width="1"/>
+  <text x="409" y="61" fill="#202c35" font-family="Arial, sans-serif" font-size="19" letter-spacing="3">PLAYER</text>
+</svg>
