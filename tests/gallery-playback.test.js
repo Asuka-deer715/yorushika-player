@@ -36,7 +36,7 @@ test('本地同名旧缓存有歧义不选第一条，仅已登录平台按顺�
  const {sources,calls}=setup([local('old-one'),local('old-two')]);
  sources.search=async(p,title,artist)=>{calls.push(p);return p==='qq'?[{id:'WRONG',title,artist:'其他歌手'}]:[{id:'123',title,artist}]};
  const result=await resolveGalleryMedia(song,sources);assert.equal(result.id,'netease:123');assert.equal(result.url,'local-media://netease/123');
- assert.deepEqual(calls,['qq','netease','lyrics:netease:123']);
+ assert.equal(calls[0],'qq');assert.deepEqual(calls.slice(-2),['netease','lyrics:netease:123']);assert.ok(calls.slice(0,-2).every(p=>p==='qq'));
  const missing=setup([local('missing',undefined,{missing:true})]);assert.equal((await resolveGalleryMedia(song,missing.sources)).id,'qq:ABC');
 });
 

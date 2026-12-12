@@ -8,7 +8,7 @@ export async function resolveOnlineMv(item:MediaRecord):Promise<string|null>{
  const identity=item.routing??trackIdentity(item.name);if(!identity)return null;
  const media=await recoverSource({...item,id:'mv-request',missing:true,kind:'mv',routing:identity},{records:()=>[],order:loadSourceOrder,
   connected:p=>p==='netease'?window.netease.hasSession():window.platformAccounts.hasSession(p),
-  search:async(p,title,artist)=>{const own=new RegExp('^'+p+':(.+)$').exec(item.id);if(own)return [{id:own[1],title,artist}];return p==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(p,recoverySearchQuery(title,artist));},
+  search:async(p,title,artist)=>{const own=new RegExp('^'+p+':(.+)$').exec(item.id);if(own)return [{id:own[1],title,artist}];return p==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(p,recoverySearchQuery(title,artist,p));},
   mv:(p,track)=>p==='netease'?window.netease.songMv(track.id):window.platformAccounts.songMv(p,track.id,recoverySearchQuery(track.title,track.artist)),prefetch:()=>{},
  });return media?.kind==='mv'?media.url:null;
 }

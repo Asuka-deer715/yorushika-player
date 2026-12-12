@@ -1,3 +1,4 @@
+import {platformTitleKey} from './platform-title.js';
 import {matchOnlineTrack} from './playback-fallback.js';
 import type {NeteaseTrack} from '../../shared/netease.js';
 import {titleAliases} from '../../shared/song-aliases.js';
@@ -46,7 +47,8 @@ export function recoveryTrackCandidates(tracks:NeteaseTrack[],title:string,artis
   const actual=versions(track.title+' '+(track.album??''));
   if(actual.some((flag,index)=>flag!==wanted[index]))return false;
   // 每个候选单独核对身份，不让多个合法发行ID触发唯一匹配函数的歧义分支。
-  if(!matchOnlineTrack([{...track,title:canonicalTitle(track.title)}],canonical,artist))return false;
+  const equivalent=formalAlbums.has(key(track.album??'')) && platformTitleKey(track.title)===platformTitleKey(canonical);
+  if(!matchOnlineTrack([{...track,title:equivalent?canonical:canonicalTitle(track.title)}],canonical,artist))return false;
   if(seen.has(track.id))return false;seen.add(track.id);return true;
  });
  const rank=(track:NeteaseTrack)=>{

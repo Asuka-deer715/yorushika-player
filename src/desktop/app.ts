@@ -155,7 +155,7 @@ async function playBookmark(item:Bookmark){
  const media=await resolveBookmarkMedia(item,records,{
   order:loadSourceOrder(),preferOrder:true,onFallback:message=>notify(message),
   connected:async platform=>platform==='netease'?window.netease.hasSession():window.platformAccounts.hasSession(platform),
-  search:async(platform,title,artist)=>platform==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(platform,recoverySearchQuery(title,artist)),
+  search:async(platform,title,artist)=>platform==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(platform,recoverySearchQuery(title,artist,platform)),
   linkedAudio:id=>window.collection.audioForVideo(id),
  });
  if(generation!==bookmarkGeneration)return;
@@ -519,7 +519,7 @@ const recoverySources:RecoverySources={
  onFallback:message=>{lastRoutingDiagnostic=message;notify(message);},
  relatedIds:async item=>{if(item.kind!=='mv')return [];const audioId=await window.collection.audioForVideo(item.id);return audioId?window.collection.videos(audioId):[];},
  connected:async p=>{const ok=p==='netease'?await window.netease.hasSession():await window.platformAccounts.hasSession(p);if(ok)connectedPlatforms.add(p);return ok;},
- search:async(p,title,artist)=>p==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(p,recoverySearchQuery(title,artist)),
+ search:async(p,title,artist)=>p==='netease'?window.collection.searchPlatformLyrics('netease',title,artist):window.platformAccounts.search(p,recoverySearchQuery(title,artist,p)),
  // 主进程按平台歌曲 ID 解析关联 MV。
  mv:async(p,track)=>{const id=p==='netease'?await window.netease.songMv(track.id):await window.platformAccounts.songMv(p,track.id,recoverySearchQuery(track.title,track.artist));if(id){recoveryOrigins.set(p+'-mv:'+id,{id:p+':'+track.id,name:`${track.artist} - ${track.title}`,kind:'audio',url:`local-media://${p}/${track.id}`,missing:false});if(recoveryOrigins.size>100)recoveryOrigins.delete(recoveryOrigins.keys().next().value!);}return id||null;},
  prefetch:(p,track)=>{if(p==='netease')void window.netease.lyrics(track.id).catch(()=>{});else void window.platformAccounts.lyrics(p,track.id,track.title,track.artist).catch(()=>{});},

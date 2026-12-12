@@ -1,12 +1,36 @@
 const {validTrackId}=require('./platform-audio.cjs');
 const validMv=(p,id)=>typeof id==='string'&&(p==='qq'?/^[A-Za-z0-9]{1,32}$/.test(id):p==='kugou'&&/^[a-f0-9]{32}$/i.test(id));
 function videoUrl(p,raw){const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port||!(p==='qq'?/(^|\.)(music\.tc\.qq\.com|video\.qq\.com|qqmusic\.qq\.com|qmv-xyy\.tencentmusic\.com)$/i:/(^|\.)kugou\.com$/i).test(u.hostname)||/preview|trial|\.m3u8|\.mgg|\.mflac/i.test(u.pathname))throw Error('MV地址未通过校验');/* 保留平台返回的媒体协议，不强制升级至证书不兼容的HTTPS；请求不带Cookie。 */return u.href;}
-function createPlatformVideo({qq,kugouCall,sessionKey,getKugouSession,fetch}){
+function createPlatformVideo({qq,kugouCall,sessionKey,getKugouSession,fetch,searchFetch=fetch}){
  const errors=new Map(),cache=new Map();
  const requireSession=p=>{const key=sessionKey(p);if(!key)throw Error('请先登录对应音乐平台');return key;};
  async function songMv(p,id,query){if(!validTrackId(p,id))throw Error('无效歌曲编号');const key=requireSession(p);let mv;
-  if(p==='qq'){const r=await qq('/getSongInfo/'+id,{},key);mv=r.json?.response?.songinfo?.data?.track_info?.mv?.vid;}
-  else {if(typeof query!=='string'||!query.trim()||query.length>200)throw Error('请提供歌曲信息');const cookie=await getKugouSession();const r=await kugouCall('search',{keywords:query,type:'song',cookie,pagesize:30});const row=r.body?.data?.lists?.find(row=>String(row.FileHash??row.Hash??row.hash).toLowerCase()===id.toLowerCase());mv=row?.MvHash;}
+  if(p==='qq'){
+   const r=await qq('/getSongInfo/'+id,{},key);const song=r.json?.response?.songinfo?.data?.track_info;mv=song?.mv?.vid;
+   // 歌曲详情有时未直接挂载 vid；再查平台明确关联的 MV，严格比对歌名和歌手。
+   if(!validMv('qq',mv)&&Number.isSafeInteger(song?.id)&&song.id>0){
+    const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');
+    const title=norm(song.title??song.name);const singers=new Set((Array.isArray(song.singer)?song.singer:[]).map(s=>norm(s?.name)).filter(Boolean));
+    if(title&&singers.size){const related=await qq('/song/mvs',{id:String(song.id)},key);const matches=(Array.isArray(related.json?.mvs)?related.json.mvs:[]).filter(v=>validMv('qq',v?.vid)&&norm(String(v.title??'').replace(/\s*[\[（(【]\s*(?:official\s*)?(?:music\s*)?(?:video|mv)\s*[\]）)】]\s*$/i,''))===title&&(Array.isArray(v.singers)?v.singers:[]).some(s=>singers.has(norm(s?.name))));if(matches.length===1)mv=matches[0].vid;}
+   }
+   if(!validMv('qq',mv)&&typeof searchFetch==='function')mv=await require('./qq-mv-search.cjs').searchQqMv(song,searchFetch);
+  }
+  else {
+   if(typeof query!=='string'||!query.trim()||query.length>200)throw Error('请提供歌曲信息');
+   const cookie=await getKugouSession();const r=await kugouCall('search',{keywords:query,type:'song',cookie,pagesize:30});
+   const row=r.body?.data?.lists?.find(row=>String(row.FileHash??row.Hash??row.hash).toLowerCase()===id.toLowerCase());mv=row?.MvHash;
+   if(row&&!validMv('kugou',mv)){
+    const filename=String(row.FileName??row.filename??'');const parts=filename.split(/\s+-\s+/);
+    const title=String(row.SongName??row.songname??(parts.length>1?parts.slice(1).join(' - '):'')).trim();
+    const artist=String(row.SingerName??row.singername??(parts.length>1?parts[0]:'')).trim();
+    if(title&&artist&&title.length<=100&&artist.length<=100){
+     const found=await kugouCall('search',{keywords:`${title} ${artist}`,type:'mv',cookie,pagesize:30});
+     const rows=Array.isArray(found?.body?.data?.lists)?found.body.data.lists:[];
+     const candidates=rows.filter(v=>validMv('kugou',v?.MvHash)).map(v=>({id:v.MvHash,title:v.MvName,artists:[v.SingerName],ugc:Number(v.IsUgc)===1,short:Number(v.Isshort)===1}));
+     mv=require('./mv-identity.cjs').uniqueMatchingMv({title,artists:[artist]},candidates);
+    }
+   }
+  }
   if(key!==sessionKey(p))throw Error('账号已切换');return validMv(p,mv)?mv:null;
  }
  async function resolve(p,id,key){const cached=cache.get(p+':'+id);if(cached&&cached.key===key&&cached.until>Date.now())return cached.url;let raw;

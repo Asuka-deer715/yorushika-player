@@ -127,13 +127,14 @@ export class PlaylistsView {
     return ordered.filter(pl => {
       if (pl.name.toLowerCase().includes(q)) return true;
       if (pl.description?.toLowerCase().includes(q)) return true;
-      return pl.mediaIds.some(id => (recordMap.get(id)?.name ?? '').toLowerCase().includes(q));
+      const online = new Map((pl.onlineTracks ?? []).map(r => [r.id, r]));
+      return pl.mediaIds.some(id => (recordMap.get(id)?.name ?? online.get(id)?.name ?? '').toLowerCase().includes(q));
     });
   }
 
   /** 解析歌单中实际存在的曲目记录列表。 */
   private playlistTracks(playlist: Playlist, records: MediaRecord[]): MediaRecord[] {
-    const map = new Map(records.map(r => [r.id, r]));
+    const map = new Map([...records, ...(playlist.onlineTracks ?? [])].map(r => [r.id, r]));
     return playlist.mediaIds.map(id => map.get(id)).filter((r): r is MediaRecord => Boolean(r));
   }
 
@@ -946,7 +947,7 @@ export class PlaylistsView {
 
     if (!playlist.mediaIds.length) {
       const empty = document.createElement('p');
-      empty.textContent = t('歌单还是空的，点击“添加歌曲”选择本地音乐。');
+      empty.textContent = t('歌单还是空的。点击“添加歌曲”选择本地音乐，或从播放栏将在线歌曲加入歌单。');
       container.append(empty);
       return;
     }
@@ -975,7 +976,7 @@ export class PlaylistsView {
     }
 
     for (const [index, id] of playlist.mediaIds.entries()) {
-      const item = records.find(record => record.id === id);
+      const item = records.find(record => record.id === id) ?? playlist.onlineTracks?.find(record => record.id === id);
       const row = document.createElement('div');
       row.className = 'catalog-track playlist-track';
       if (this.editing) {
@@ -1026,7 +1027,7 @@ export class PlaylistsView {
       button.disabled = !item;
       if (item) button.onclick = () => this.play(item, queue);
       rowActions.append(button);
-      if (item?.kind === 'audio') rowActions.append(playlistSongMenu(this.api, item.id, this.report));
+      if (item?.kind === 'audio' && !/^(netease|qq|kugou):/.test(item.id)) rowActions.append(playlistSongMenu(this.api, item.id, this.report));
       row.append(rowActions);
       container.append(row);
     }

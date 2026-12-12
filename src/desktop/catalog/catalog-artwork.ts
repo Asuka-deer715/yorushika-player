@@ -32,7 +32,7 @@ export function releaseCover(api: CollectionApi, release: Release): Promise<stri
       // 网易云缺目录/版本时再查已登录QQ，严格身份核对后使用对应专辑图。
       if(!match&&artist){
         for(const platform of ['qq','kugou'] as const){
-          const rows=await window.platformAccounts.search(platform,recoverySearchQuery(release.tracks[0]??release.name,artist)).catch(()=>[]);
+          const rows=await window.platformAccounts.search(platform,recoverySearchQuery(release.tracks[0]??release.name,artist,platform)).catch(()=>[]);
           match=recoveryTrackCandidates(rows,release.tracks[0]??release.name,artist,release.album??release.name).find(row=>row.cover) as typeof match;
           if(match)break;
         }

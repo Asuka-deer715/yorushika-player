@@ -1,6 +1,28 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 const {createPlatformVideo,videoUrl}=createRequire(import.meta.url)('../src/main/online/platform-video.cjs');
 const hash='a'.repeat(32),vid='b'.repeat(32);
+test('QQ 独立视频搜索仅返回同歌手同版本的唯一 MV',async()=>{
+ const {searchQqMv}=createRequire(import.meta.url)('../src/main/online/qq-mv-search.cjs');
+ const song={title:'BYE BYE',singer:[{name:'chilldspot'}]};let rows=[{v_id:'MV123',mv_name:'BYE BYE',singer_list:[{name:'chilldspot'}]},{v_id:'WRONG',mv_name:'BYE BYE',singer_list:[{name:'其他'}]}];
+ const fetcher=async()=>Response.json({req:{data:{body:{mv:{list:rows}}}}});
+ assert.equal(await searchQqMv(song,fetcher),'MV123');rows=[{v_id:'LIVE',mv_name:'BYE BYE (Live)',singer_list:[{name:'chilldspot'}]}];assert.equal(await searchQqMv(song,fetcher),null);
+ rows=[{v_id:'UGC',mv_name:'BYE BYE',singer_list:[{name:'chilldspot'}],uploader_uin:'123'}];assert.equal(await searchQqMv(song,fetcher),null);
+ rows=[{v_id:'A',mv_name:'BYE BYE',singer_list:[{name:'chilldspot'}]},{v_id:'B',mv_name:'BYE BYE',singer_list:[{name:'chilldspot'}]}];assert.equal(await searchQqMv(song,fetcher),null);
+});
+test('QQ 歌曲无直连 MV 时只接受相关列表中同歌手同版本的唯一结果',async()=>{
+ let candidates=[{vid:'MATCH1',title:'BYE BYE (Official Music Video)',singers:[{name:'chilldspot'}]},{vid:'OTHER',title:'BYE BYE',singers:[{name:'其他歌手'}]}];
+ const service=createPlatformVideo({sessionKey:()=> 'session',qq:async route=>route.startsWith('/getSongInfo/')?{json:{response:{songinfo:{data:{track_info:{id:372117197,title:'BYE BYE',singer:[{name:'chilldspot'}],mv:{vid:''}}}}}}}:{json:{mvs:candidates}}});
+ assert.equal(await service.songMv('qq','0027RBHY2XGcGY','chilldspot BYE BYE'),'MATCH1');
+ candidates=[{vid:'LIVE',title:'BYE BYE (Live)',singers:[{name:'chilldspot'}]}];assert.equal(await service.songMv('qq','0027RBHY2XGcGY','q'),null);
+ candidates=[{vid:'A',title:'BYE BYE',singers:[{name:'chilldspot'}]},{vid:'B',title:'BYE BYE',singers:[{name:'chilldspot'}]}];assert.equal(await service.songMv('qq','0027RBHY2XGcGY','q'),null);
+});
+test('酷狗歌曲未挂载 MV 时查询同歌同歌手视频并拒绝翻唱和现场版',async()=>{
+ let results=[{MvHash:vid,MvName:'BYE BYE',SingerName:'chilldspot',IsUgc:0,Isshort:0},{MvHash:'c'.repeat(32),MvName:'BYE BYE',SingerName:'其他',IsUgc:0}];
+ const service=createPlatformVideo({sessionKey:()=> 'session',getKugouSession:async()=>({}),kugouCall:async(_method,params)=>params.type==='song'?{body:{data:{lists:[{FileHash:hash,SongName:'BYE BYE',SingerName:'chilldspot'}]}}}:{body:{data:{lists:results}}}});
+ assert.equal(await service.songMv('kugou',hash,'BYE BYE chilldspot'),vid);
+ results=[{MvHash:vid,MvName:'BYE BYE (Live)',SingerName:'chilldspot'}];assert.equal(await service.songMv('kugou',hash,'q'),null);
+ results=[{MvHash:vid,MvName:'BYE BYE',SingerName:'chilldspot',IsUgc:1}];assert.equal(await service.songMv('kugou',hash,'q'),null);
+});
 import {recoverSource} from '../dist/browser/desktop/online/source-recovery.js';
 test('MV按QQ→酷狗→网易云顺位，失败排除后尝试下一平台，耗尽转音频',async()=>{
  const item={id:'missing',name:'ヨルシカ - 春泥棒',kind:'mv',missing:true,url:''};const calls=[];
