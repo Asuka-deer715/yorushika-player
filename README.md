@@ -132,6 +132,6 @@ npm run package:linux
 
 ## 致谢
 
-感谢 [Close245](https://github.com/Close245) 为项目贡献 Linux 支持，也感谢 [roger1102](https://github.com/roger1102) 分享 macOS 移植与使用经验。macOS 移植目前仍在独立仓库，尚未合入本项目。
+感谢 [Close245](https://github.com/Close245) 为项目贡献 Linux 支持。
 
 感谢每一位提出建议、反馈问题、参与测试和帮助完善项目的朋友！
