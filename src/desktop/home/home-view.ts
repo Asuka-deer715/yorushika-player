@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 /**
  * 首页「墨迹与断章」文学意识流视图（Home View）：
  * - 视觉结构融合《雲になる》概念 MV 的书信手稿、水彩墨晕、重力垂流墨滴与光学取景框：
@@ -120,7 +121,7 @@ function createWaveMeter(count: number): HTMLElement {
   }
   const wrap = document.createElement('span');
   wrap.className = 'home-wave-meter';
-  wrap.title = `本机累计聆听 ${safe} 次`;
+  wrap.title = `${uiTextTW("本机累计聆听 ")}${safe} 次`;
   wrap.setAttribute('aria-label', `播放 ${safe} 次`);
   wrap.innerHTML = `<svg class="home-wave-svg" width="${width}" height="14" viewBox="0 0 ${width} 14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg><span class="home-wave-count">${safe} 次</span>`;
   return wrap;

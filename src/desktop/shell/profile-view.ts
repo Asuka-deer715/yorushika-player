@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { mountPlatformAccount } from './platform-account-view.js';
 import { pickProfileAvatar } from './profile-menu.js';
 import { mountNeteaseAccount } from '../online/netease-account-view.js';
@@ -24,9 +25,9 @@ export interface ProfileLikedDeps {
 }
 
 const NAMES: Record<SourceId, string> = {
-  netease: '网易云音乐',
-  qq: 'QQ 音乐',
-  kugou: '酷狗音乐',
+  netease: uiTextTW('网易云音乐'),
+  qq: uiTextTW('QQ 音乐'),
+  kugou: uiTextTW('酷狗音乐'),
 };
 
 /** 挂载「我的主页」：聚合「我喜欢」、多平台歌单、按需账号管理以及可自定义顺序的音源优先级面板。 */
@@ -42,8 +43,8 @@ export function mountProfileView(
   const portraitBtn = document.createElement('button');
   portraitBtn.type = 'button';
   portraitBtn.className = 'profile-portrait-button';
-  portraitBtn.title = '点击更换头像';
-  portraitBtn.setAttribute('aria-label', '点击更换头像');
+  portraitBtn.title = uiTextTW('点击更换头像');
+  portraitBtn.setAttribute('aria-label', uiTextTW('点击更换头像'));
   const portrait = document.createElement('img');
   portrait.className = 'profile-portrait';
   portrait.src = localStorage.getItem('desktop-custom-avatar') || 'assets/elma.svg';
@@ -57,20 +58,20 @@ export function mountProfileView(
   eyebrow.className = 'profile-eyebrow';
   eyebrow.textContent = 'YOUR LISTENING SPACE';
   const heading = document.createElement('h1');
-  heading.textContent = '我的主页';
+  heading.textContent = uiTextTW('我的主页');
   const note = document.createElement('p');
-  note.textContent = '收藏喜欢的声音，继续自己的故事。';
+  note.textContent = uiTextTW('收藏喜欢的声音，继续自己的故事。');
   identity.append(eyebrow, heading, note);
   hero.append(portraitBtn, identity);
 
   const lists = document.createElement('section');
   lists.className = 'profile-library';
   const title = document.createElement('h2');
-  title.textContent = '我的歌单';
+  title.textContent = uiTextTW('我的歌单');
   const refresh = document.createElement('button');
   refresh.type = 'button';
   refresh.className = 'quiet';
-  refresh.textContent = '刷新歌单';
+  refresh.textContent = uiTextTW('刷新歌单');
   const sectionHead = document.createElement('div');
   sectionHead.className = 'profile-section-head';
   const titleWrap = document.createElement('div');
@@ -83,7 +84,7 @@ export function mountProfileView(
   const tabs = document.createElement('div');
   tabs.className = 'profile-platform-tabs';
   tabs.setAttribute('role', 'group');
-  tabs.setAttribute('aria-label', '歌单来源');
+  tabs.setAttribute('aria-label', uiTextTW('歌单来源'));
   const content = document.createElement('div');
   content.className = 'profile-playlists';
   lists.append(sectionHead, tabs, content);
@@ -93,11 +94,11 @@ export function mountProfileView(
   const accountHeading = document.createElement('div');
   accountHeading.className = 'profile-section-head';
   const accountTitle = document.createElement('h2');
-  accountTitle.textContent = '连接的账号';
+  accountTitle.textContent = uiTextTW('连接的账号');
   const checkAllAccountsBtn = document.createElement('button');
   checkAllAccountsBtn.type = 'button';
   checkAllAccountsBtn.className = 'quiet';
-  checkAllAccountsBtn.textContent = '一键检查';
+  checkAllAccountsBtn.textContent = uiTextTW('一键检查');
   accountHeading.append(accountTitle, checkAllAccountsBtn);
 
   // 可由用户手动调整顺序的音源优先级面板
@@ -107,10 +108,10 @@ export function mountProfileView(
   routingHead.className = 'profile-routing-head';
   const routingTitle = document.createElement('span');
   routingTitle.className = 'profile-routing-title';
-  routingTitle.textContent = '音源优先级';
+  routingTitle.textContent = uiTextTW('音源优先级');
   const routingSummary = document.createElement('small');
   routingSummary.className = 'profile-routing-summary';
-  routingSummary.textContent = '按需检查';
+  routingSummary.textContent = uiTextTW('按需检查');
   routingHead.append(routingTitle, routingSummary);
   const routingList = document.createElement('div');
   routingList.className = 'profile-routing-list';
@@ -138,10 +139,10 @@ export function mountProfileView(
     );
     const rankedPlayable = rankSources(states, preferredOrder, true);
     routingSummary.textContent = !latestStates.size
-      ? '刷新时检查音源'
+      ? uiTextTW('刷新时检查音源')
       : rankedPlayable.length
-        ? `当前直连：${rankedPlayable.map(s => NAMES[s.id]).join(' → ')}`
-        : '暂无可直连音源';
+        ? `${uiTextTW("当前直连：")}${rankedPlayable.map(s => NAMES[s.id]).join(' → ')}`
+        : uiTextTW('暂无可直连音源');
 
     routingList.replaceChildren();
     preferredOrder.forEach((id, index) => {
@@ -160,13 +161,13 @@ export function mountProfileView(
       nameEl.textContent = NAMES[id];
       const badge = document.createElement('small');
       if (!state) {
-        badge.textContent = '尚未检查';
+        badge.textContent = uiTextTW('尚未检查');
       } else if (!state.connected) {
-        badge.textContent = '未连接';
+        badge.textContent = uiTextTW('未连接');
       } else if (state.available) {
-        badge.textContent = state.member === 'yes' ? '可直连 · 会员' : '可直连';
+        badge.textContent = state.member === 'yes' ? uiTextTW('可直连 · 会员') : uiTextTW('可直连');
       } else {
-        badge.textContent = state.member === 'yes' ? '仅歌单 · 会员' : '仅歌单同步';
+        badge.textContent = state.member === 'yes' ? uiTextTW('仅歌单 · 会员') : uiTextTW('仅歌单同步');
       }
       info.append(nameEl, badge);
 
@@ -176,8 +177,8 @@ export function mountProfileView(
       up.type = 'button';
       up.className = 'quiet';
       up.textContent = '↑';
-      up.title = `提高 ${NAMES[id]} 优先级`;
-      up.setAttribute('aria-label', `提高 ${NAMES[id]} 优先级`);
+      up.title = `提高 ${NAMES[id]}${uiTextTW(" 优先级")}`;
+      up.setAttribute('aria-label', `提高 ${NAMES[id]}${uiTextTW(" 优先级")}`);
       up.disabled = index === 0;
       up.onclick = () => {
         preferredOrder = saveSourceOrder(moveSourceOrder(preferredOrder, id, -1));
@@ -188,8 +189,8 @@ export function mountProfileView(
       down.type = 'button';
       down.className = 'quiet';
       down.textContent = '↓';
-      down.title = `降低 ${NAMES[id]} 优先级`;
-      down.setAttribute('aria-label', `降低 ${NAMES[id]} 优先级`);
+      down.title = `降低 ${NAMES[id]}${uiTextTW(" 优先级")}`;
+      down.setAttribute('aria-label', `降低 ${NAMES[id]}${uiTextTW(" 优先级")}`);
       down.disabled = index === preferredOrder.length - 1;
       down.onclick = () => {
         preferredOrder = saveSourceOrder(moveSourceOrder(preferredOrder, id, 1));
@@ -238,7 +239,7 @@ export function mountProfileView(
   /** 打开某个歌单的曲目列表（共用 generation 防止切标签或连点时旧请求覆盖新画面）。 */
   const openPlaylist = async (active: SourceId, list: PlatformPlaylist) => {
     const request = ++generation;
-    content.textContent = '正在读取歌曲…';
+    content.textContent = uiTextTW('正在读取歌曲…');
     try {
       const tracks =
         active === 'netease'
@@ -250,13 +251,13 @@ export function mountProfileView(
       const back = document.createElement('button');
       back.type = 'button';
       back.className = 'quiet';
-      back.textContent = `← 返回${NAMES[active]}歌单`;
+      back.textContent = `← 返回${NAMES[active]}${uiTextTW("歌单")}`;
       back.onclick = () => void load();
       content.append(back);
 
       if (!tracks.length) {
         const empty = document.createElement('p');
-        empty.textContent = '这个歌单里没有可显示的歌曲。';
+        empty.textContent = uiTextTW('这个歌单里没有可显示的歌曲。');
         content.append(empty);
         return;
       }
@@ -278,7 +279,7 @@ export function mountProfileView(
       }
     } catch {
       if (host.isConnected && request === generation) {
-        content.textContent = `读取${NAMES[active]}歌单歌曲失败，请稍后重试。`;
+        content.textContent = `${uiTextTW("读取")}${NAMES[active]}${uiTextTW("歌单歌曲失败，请稍后重试。")}`;
       }
     }
   };
@@ -291,17 +292,17 @@ export function mountProfileView(
     }
     if (active === 'liked') {
       if (!likedDeps?.api.likedTracks) {
-        content.textContent = '暂时无法读取我喜欢。';
+        content.textContent = uiTextTW('暂时无法读取我喜欢。');
         return;
       }
-      content.textContent = '正在读取我喜欢…';
+      content.textContent = uiTextTW('正在读取我喜欢…');
       try {
         const saved = await likedDeps.api.likedTracks();
         if (!host.isConnected || request !== generation) return;
         const queue = saved.map(item => likedDeps.records.find(r => r.id === item.id) ?? item);
         content.replaceChildren();
         if (!queue.length) {
-          content.textContent = '还没有喜欢的歌曲。点击左下角播放栏歌名旁的爱心即可加入。';
+          content.textContent = uiTextTW('还没有喜欢的歌曲。点击左下角播放栏歌名旁的爱心即可加入。');
           return;
         }
         for (const item of queue) {
@@ -321,8 +322,8 @@ export function mountProfileView(
           unlikeBtn.type = 'button';
           unlikeBtn.className = 'quiet profile-liked-unlike';
           unlikeBtn.textContent = '♥';
-          unlikeBtn.title = '取消喜欢';
-          unlikeBtn.setAttribute('aria-label', `取消喜欢 ${display}`);
+          unlikeBtn.title = uiTextTW('取消喜欢');
+          unlikeBtn.setAttribute('aria-label', `${uiTextTW("取消喜欢 ")}${display}`);
           unlikeBtn.onclick = async () => {
             if (!likedDeps.api.setLikedTrack) return;
             unlikeBtn.disabled = true;
@@ -340,12 +341,12 @@ export function mountProfileView(
         }
       } catch {
         if (host.isConnected && request === generation) {
-          content.textContent = '读取我喜欢失败，请稍后重试。';
+          content.textContent = uiTextTW('读取我喜欢失败，请稍后重试。');
         }
       }
       return;
     }
-    content.textContent = '正在读取歌单…';
+    content.textContent = uiTextTW('正在读取歌单…');
     try {
       const playlists =
         active === 'netease'
@@ -354,7 +355,7 @@ export function mountProfileView(
       if (!host.isConnected || request !== generation) return;
       content.replaceChildren();
       if (!playlists.length) {
-        content.textContent = '没有可显示的歌单。';
+        content.textContent = uiTextTW('没有可显示的歌单。');
         return;
       }
       for (const list of playlists) {
@@ -380,7 +381,7 @@ export function mountProfileView(
       }
     } catch {
       if (host.isConnected && request === generation) {
-        content.textContent = `读取${NAMES[active]}歌单失败，请检查登录状态或网络。`;
+        content.textContent = `${uiTextTW("读取")}${NAMES[active]}${uiTextTW("歌单失败，请检查登录状态或网络。")}`;
       }
     }
   };
@@ -398,7 +399,7 @@ export function mountProfileView(
     const likedTab = document.createElement('button');
     likedTab.type = 'button';
     likedTab.dataset.platform = 'liked';
-    likedTab.textContent = '♥ 我喜欢';
+    likedTab.textContent = uiTextTW('♥ 我喜欢');
     likedTab.onclick = () => {
       platform = 'liked';
       void load();
@@ -434,7 +435,7 @@ export function mountProfileView(
 
   const other = document.createElement('section');
   const otherTitle = document.createElement('h2');
-  otherTitle.textContent = '其他账号';
+  otherTitle.textContent = uiTextTW('其他账号');
   otherTitle.className = 'profile-other-title';
   other.append(otherTitle);
   for (const id of ['qq', 'kugou'] as const) {
@@ -447,18 +448,18 @@ export function mountProfileView(
 
   checkAllAccountsBtn.onclick = async () => {
     checkAllAccountsBtn.disabled = true;
-    checkAllAccountsBtn.textContent = '正在检查…';
+    checkAllAccountsBtn.textContent = uiTextTW('正在检查…');
     try {
       await Promise.allSettled([...accountCheckers.map(fn => fn()), refreshRouting(true)]);
     } finally {
       if (host.isConnected) {
         checkAllAccountsBtn.disabled = false;
-        checkAllAccountsBtn.textContent = '一键检查';
+        checkAllAccountsBtn.textContent = uiTextTW('一键检查');
       }
     }
   };
 
   renderRouting();
   if (platform === 'liked') void load();
-  else content.textContent = '选择歌单来源或点击刷新歌单，读取你的收藏。';
+  else content.textContent = uiTextTW('选择歌单来源或点击刷新歌单，读取你的收藏。');
 }

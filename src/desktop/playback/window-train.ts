@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type { Player } from './player.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { SharedAudioAnalysis } from './shared-audio-analysis.js';
@@ -36,7 +37,7 @@ export function mountWindowTrain(
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'train-scene-toggle quiet';
-  button.textContent = '窗边聆听';
+  button.textContent = uiTextTW('窗边聆听');
   button.setAttribute('aria-pressed', 'false');
   host.append(button);
 
@@ -63,7 +64,7 @@ export function mountWindowTrain(
     scene?.remove();
     scene = null;
     button.setAttribute('aria-pressed', 'false');
-    button.textContent = '窗边聆听';
+    button.textContent = uiTextTW('窗边聆听');
   };
 
   const show = () => {
@@ -123,7 +124,7 @@ export function mountWindowTrain(
     const dismiss = document.createElement('button');
     dismiss.type = 'button';
     dismiss.className = 'quiet train-scene-close';
-    dismiss.textContent = '返回播放页';
+    dismiss.textContent = uiTextTW('返回播放页');
     dismiss.onclick = () => {
       opened = false;
       close();
@@ -137,36 +138,36 @@ export function mountWindowTrain(
     status.type = 'button';
     status.className = 'train-scene-status';
     status.disabled = true;
-    status.textContent = '夜行电车 · 夏夜海面花火';
+    status.textContent = uiTextTW('夜行电车 · 夏夜海面花火');
 
     const stopToggle = document.createElement('button');
     stopToggle.type = 'button';
     stopToggle.className = 'train-scene-status train-stop-toggle';
-    stopToggle.textContent = '停靠观景';
-    stopToggle.title = '让电车缓缓刹停在海滨夜站，静静赏景';
+    stopToggle.textContent = uiTextTW('停靠观景');
+    stopToggle.title = uiTextTW('让电车缓缓刹停在海滨夜站，静静赏景');
 
     // 电车就地歌词设置入口：点击在左下方浮出轻量面板，边看车窗歌词边实时调整字号、颜色与译/音开关
     const lyricSettingsBtn = document.createElement('button');
     lyricSettingsBtn.type = 'button';
     lyricSettingsBtn.className = 'train-scene-status train-lyric-settings-toggle';
-    lyricSettingsBtn.textContent = '歌词设置';
+    lyricSettingsBtn.textContent = uiTextTW('歌词设置');
     lyricSettingsBtn.setAttribute('aria-expanded', 'false');
 
     const lyricPopover = document.createElement('div');
     lyricPopover.className = 'train-lyric-popover';
     lyricPopover.hidden = true;
     lyricPopover.setAttribute('role', 'dialog');
-    lyricPopover.setAttribute('aria-label', '电车歌词设置');
+    lyricPopover.setAttribute('aria-label', uiTextTW('电车歌词设置'));
     lyricPopover.onclick = e => e.stopPropagation();
 
     const popHead = document.createElement('div');
     popHead.className = 'train-lyric-popover-head';
-    popHead.innerHTML = '<strong>车窗歌词设置</strong>';
+    popHead.innerHTML = ("<strong>" + uiTextTW("车窗歌词设置") + "</strong>");
     const popClose = document.createElement('button');
     popClose.type = 'button';
     popClose.className = 'train-lyric-popover-close';
     popClose.textContent = '×';
-    popClose.setAttribute('aria-label', '关闭歌词设置');
+    popClose.setAttribute('aria-label', uiTextTW('关闭歌词设置'));
     popHead.append(popClose);
 
     // 1. 译文 / 罗马音快捷开关（联动播放页歌词面板即时生效）
@@ -178,7 +179,7 @@ export function mountWindowTrain(
       btn.className = 'train-lyric-chip';
       const sync = () => {
         const on = localStorage.getItem('lyrics-' + key) === 'true';
-        btn.textContent = `${label}：${on ? '开' : '关'}`;
+        btn.textContent = `${label}：${on ? uiTextTW('开') : uiTextTW('关')}`;
         btn.setAttribute('aria-pressed', String(on));
       };
       sync();
@@ -238,14 +239,14 @@ export function mountWindowTrain(
     const colorRow = document.createElement('div');
     colorRow.className = 'train-lyric-color-row';
     const colorLabel = document.createElement('span');
-    colorLabel.textContent = '歌词颜色';
+    colorLabel.textContent = uiTextTW('歌词颜色');
     const colorInput = document.createElement('input');
     colorInput.type = 'color';
-    colorInput.setAttribute('aria-label', '车窗歌词颜色');
+    colorInput.setAttribute('aria-label', uiTextTW('车窗歌词颜色'));
     const colorReset = document.createElement('button');
     colorReset.type = 'button';
     colorReset.className = 'train-lyric-chip';
-    colorReset.textContent = '默认';
+    colorReset.textContent = uiTextTW('默认');
     const syncColor = () => {
       const saved = localStorage.getItem('lyric-active-color');
       colorInput.value = saved && /^#[0-9a-f]{6}$/i.test(saved) ? saved : '#ffffff';
@@ -286,7 +287,7 @@ export function mountWindowTrain(
     scene.append(stage, dismiss, controls, lyricPopover);
     host.append(scene);
     button.setAttribute('aria-pressed', 'true');
-    button.textContent = '关闭窗边';
+    button.textContent = uiTextTW('关闭窗边');
 
     let mvReady = false;
     let mvSource: 'local' | 'online' | null = null;
@@ -308,7 +309,7 @@ export function mountWindowTrain(
         status.textContent =
           !isMoving && hasPhotos && photoMeta
             ? `已停靠 · ${photoMeta.title}`
-            : `夏夜海面花火 · ${motionLabel}（点击车窗放烟花）`;
+            : `夏夜海面花火 · ${motionLabel}${uiTextTW("（点击车窗放烟花）")}`;
       } else {
         status.disabled = false;
         video.hidden = preferScenery;
@@ -316,10 +317,10 @@ export function mountWindowTrain(
         status.title =
           mvSource === 'local'
             ? mvLabelText
-              ? `当前优先使用本地视频：${mvLabelText}`
-              : '当前优先使用本地 MV'
-            : '当前未命中本地 MV，已自动回退网易云在线 MV';
-        status.textContent = preferScenery ? `窗外：海面花火 · 点击切换${mvLabel}` : `窗外：${mvLabel} · 点击切换花火`;
+              ? `${uiTextTW("当前优先使用本地视频：")}${mvLabelText}`
+              : uiTextTW('当前优先使用本地 MV')
+            : uiTextTW('当前未命中本地 MV，已自动回退网易云在线 MV');
+        status.textContent = preferScenery ? `${uiTextTW("窗外：海面花火 · 点击切换")}${mvLabel}` : `窗外：${mvLabel}${uiTextTW(" · 点击切换花火")}`;
       }
 
       // 互斥控制渲染资源：播 MV 时彻底暂停并隐藏烟花 Canvas，切回烟花时暂停隐藏的 MV 解码，杜绝双重渲染卡顿！
@@ -329,7 +330,7 @@ export function mountWindowTrain(
 
       // 窗外为风景模式时开放「停靠观景 / 恢复行驶」控制，让听歌途中也能随时缓缓刹停赏景
       stopToggle.hidden = showingMv;
-      stopToggle.textContent = manualStop ? '恢复行驶' : '停靠观景';
+      stopToggle.textContent = manualStop ? uiTextTW('恢复行驶') : uiTextTW('停靠观景');
       stopToggle.setAttribute('aria-pressed', String(manualStop));
     };
 

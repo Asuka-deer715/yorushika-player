@@ -58,7 +58,7 @@ test('凝视起播复用播放器；用户切歌/关闭凝视/新检索使迟到
 test('凝视动作区与收藏复用同一播放回调，未知画作不显示按钮',async()=>{
  const previous={document:globalThis.document,localStorage:globalThis.localStorage},savedList=galleryStore.list;const dialogs=[];
  class Element {children=[];isConnected=true;open=false;append(...items){this.children.push(...items)}setAttribute(){}showModal(){this.open=true;dialogs.push(this)}close(){this.open=false;this.onclose?.()}remove(){this.isConnected=false;}}
- globalThis.localStorage={getItem:()=>null};globalThis.document={createElement:()=>new Element(),body:new Element()};galleryStore.list=async()=>[];
+ globalThis.localStorage={getItem:key=>key==='desktop-language'?'zh-CN':null};globalThis.document={createElement:()=>new Element(),body:new Element()};galleryStore.list=async()=>[];
  const all=root=>[root,...root.children.flatMap(all)];
  try{
   const art=official('Digital Single「太陽」');let calls=0;

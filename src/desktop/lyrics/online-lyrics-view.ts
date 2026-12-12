@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { formatText } from '../localization/i18n.js';
 import { translateMarkup } from '../localization/i18n.js';
 import { t } from '../localization/i18n.js';
@@ -76,7 +77,7 @@ export function onlineLyricsForm(api: CollectionApi, id: string, title: string, 
         const row = document.createElement('div');
         row.className = 'online-candidate';
         const name = document.createElement('p');
-        name.textContent = `${candidate.title} · ${candidate.artist} · ${candidate.album || '未知专辑'}`;
+        name.textContent = `${candidate.title} · ${candidate.artist} · ${candidate.album || uiTextTW('未知专辑')}`;
         const feedback = document.createElement('p');
         feedback.className = 'lyric-hint';
         feedback.setAttribute('role', 'status');

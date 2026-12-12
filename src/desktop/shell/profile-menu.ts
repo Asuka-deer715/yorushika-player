@@ -53,7 +53,7 @@ export function mountProfileMenu(openAccount: () => void): void {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'profile-avatar-button';
-  button.title = t('我的主页') + '（右键更换头像）';
+  button.title = t('我的主页（右键更换头像）');
   button.setAttribute('aria-label', button.title);
   button.setAttribute('aria-expanded', 'false');
   avatar.before(button);

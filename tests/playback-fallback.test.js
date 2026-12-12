@@ -7,7 +7,7 @@ const require=createRequire(import.meta.url),ts=require('typescript');
 const exports={};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/desktop/online/playback-fallback.ts',import.meta.url),'utf8'),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
-  {exports,require:name=>name.includes('track-identity')?require('../dist/browser/desktop/online/track-identity.js'):name.includes('track-editions')?require('../dist/browser/desktop/online/track-editions.js'):({loadSourceOrder:()=>['qq','kugou','netease']})});
+  {exports,require:name=>name.includes('track-identity')?require('../dist/browser/desktop/online/track-identity.js'):name.includes('track-editions')?require('../dist/browser/desktop/online/track-editions.js'):name.includes('i18n')?{traditionalInterfaceText:text=>text}:({loadSourceOrder:()=>['qq','kugou','netease']})});
 const {OnlinePlaybackFallback,matchOnlineTrack}=exports;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 class FakePlayer extends EventTarget{

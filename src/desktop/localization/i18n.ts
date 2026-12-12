@@ -1,6 +1,52 @@
 import {translations} from './translations.js';
 import {supplementalTranslations} from './supplement-translations.js';
-export function t(text:string){const language=localStorage.getItem('desktop-language');const entry=supplementalTranslations[text]??translations[text];return entry?(language==='ja'?entry[0]:language==='en'?entry[1]:text):text;}
+import { Converter } from './opencc/cn2t.js';
+
+const toTraditional = Converter({ from: 'cn', to: 'twp' });
+
+const taiwanTerms = new Map([
+    ['首页', '首頁'],
+    ['作品目録', '作品目錄'],
+    ['主导航', '主選單'],
+    ['关于与反馈', '關於與意見回饋'],
+    ['关于与问题反馈', '關於與問題回報'],
+    ['常规', '一般'],
+    ['反馈地址：', '意見回饋網址：'],
+    ['稳定版', '穩定版'],
+    ['当前', '目前'],
+    ['网易云音乐', '網易雲音樂'],
+    ['QQ 音乐', 'QQ 音樂'],
+    ['酷狗音乐', '酷狗音樂'],
+    ['文件始终保留在原位置，不复制、不改原文件；路径变动时可随时重新关联。', '檔案會保留在原始位置。播放器不會複製或修改原檔，路徑變更後可重新連結。'],
+    ['隐藏到托盘后，播放会继续；也可以通过托盘菜单退出。', '隱藏到系統匣後會繼續播放，可從系統匣選單結束播放器。'],
+    ['隐藏到托盘后，音乐会继续播放。点击托盘图标可重新打开播放器。', '隱藏到系統匣後會繼續播放。按一下系統匣圖示即可重新開啟播放器。'],
+    ['关闭窗口时', '關閉視窗時'],
+    ['隐藏到托盘', '隱藏到系統匣'],
+    ['退出播放器', '結束播放器'],
+    ['我的主页', '我的首頁'],
+    ['我的主页（右键更换头像）', '我的首頁（按右鍵更換頭像）'],
+    ['列表循环', '清單循環'],
+    ['单曲循环', '單曲循環'],
+]);
+
+export function interfaceLanguage(): string {
+  return localStorage.getItem('desktop-language') ?? 'zh-TW';
+}
+
+export function traditionalInterfaceText(text: string): string {
+  if (interfaceLanguage() !== 'zh-TW') return text;
+  return taiwanTerms.get(text) ?? toTraditional(text).replaceAll('賬號', '帳號').replaceAll('平臺', '平台');
+}
+
+export function t(text: string): string {
+  const language = interfaceLanguage();
+  if (language === 'zh-TW') return traditionalInterfaceText(text);
+  const entry = supplementalTranslations[text] ?? translations[text];
+  if (language === 'ja') return entry?.[0] ?? text;
+  if (language === 'en') return entry?.[1] ?? text;
+  return text;
+}
+
 
 export function formatText(text:string,...values:unknown[]){return t(text).replace(/\{(\d+)\}/g,(match,index:string)=>Number(index)<=values.length?String(values[Number(index)-1]):match);}
 
@@ -14,12 +60,12 @@ export function localizedMarkup(parts:TemplateStringsArray,...values:unknown[]){
 
 /** Translate fixed interface markup before it is inserted; dynamic user content is untouched. */
 export function translateMarkup(markup:string){
- if(!['ja','en'].includes(localStorage.getItem('desktop-language')??''))return markup;
+ if(!['zh-TW','ja','en'].includes(interfaceLanguage()))return markup;
  const template=document.createElement('template');template.innerHTML=markup;
  translateStaticUI(template.content);return template.innerHTML;
 }
 export function translateStaticUI(root:Node){
- if(!['ja','en'].includes(localStorage.getItem('desktop-language')??''))return;
+ if(!['zh-TW','ja','en'].includes(interfaceLanguage()))return;
  const visit=(node:Node)=>{
   if(node instanceof HTMLScriptElement||node instanceof HTMLStyleElement)return;
   const translate=(value:string)=>{const slots:string[]=[];const key=value.replace(/__YORU_I18N_SLOT_\d+__/g,slot=>{slots.push(slot);return `{${slots.length}}`;});return formatText(key,...slots);};

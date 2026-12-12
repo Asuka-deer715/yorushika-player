@@ -22,7 +22,7 @@ function environment(){
   function load(name){
     if(modules.has(name))return modules.get(name);
     if(name.endsWith('profile-avatar-crop'))return {cropProfileAvatar(){}};
-    if(name.endsWith('i18n'))return {t:s=>s};
+    if(name.endsWith('i18n'))return {t:s=>s,traditionalInterfaceText:s=>s};
     if(name.endsWith('netease-phone-login'))return {};
     if(name.endsWith('source-routing'))return {loadSourceOrder:()=>['netease','qq','kugou'],rankSources:()=>[]};
     const exports={};modules.set(name,exports);

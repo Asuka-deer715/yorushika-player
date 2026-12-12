@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 // 故事时间线内嵌访谈实录与阅读器：整理自 n-buna 与 suis 公开媒体访谈，便于在应用内直接阅读
 import { t } from '../localization/i18n.js';
 import type { StoryChapterKey } from './story-unlock.js';
@@ -291,7 +292,7 @@ export function openInterviewReader(origin: HTMLElement, initialKey: StoryChapte
   // 顶部篇章索引条，方便读者一次连读完整系列访谈
   const nav = document.createElement('nav');
   nav.className = 'story-interview-nav';
-  nav.setAttribute('aria-label', '按篇章切换访谈');
+  nav.setAttribute('aria-label', uiTextTW('按篇章切换访谈'));
 
   const body = document.createElement('article');
   body.className = 'story-interview-article';
@@ -369,7 +370,7 @@ export function openInterviewReader(origin: HTMLElement, initialKey: StoryChapte
       const origBtn = document.createElement('button');
       origBtn.type = 'button';
       origBtn.className = 'quiet';
-      origBtn.textContent = '查看日文原始出处 ↗';
+      origBtn.textContent = uiTextTW('查看日文原始出处 ↗');
       origBtn.onclick = () => void window.storySources.open(item.sourceUrl!);
       footer.append(origBtn);
     }

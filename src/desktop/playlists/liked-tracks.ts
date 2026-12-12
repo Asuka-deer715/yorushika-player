@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type {CollectionApi} from '../../shared/collection.js';
 import type {MediaRecord} from '../../shared/library.js';
 import type {Player} from '../playback/player.js';
@@ -15,8 +16,8 @@ export function likedSourceLabel(id: string): string {
 /** 收藏独立于平台歌单；保存准确平台ID及版本，不按同名合并。 */
 export function appendLikeButton(host:HTMLElement,api:CollectionApi,item:MediaRecord,report:(message:string)=>void,iconOnly=false){
  if(item.kind!=='audio'||!api.likedTracks||!api.setLikedTrack)return;
- const button=document.createElement('button');button.type='button';button.className=iconOnly?'icon-button listening-like':'quiet';button.textContent=iconOnly?'♡':'读取喜欢状态…';button.setAttribute('aria-label','读取喜欢状态');button.disabled=true;host.append(button);
- void api.likedTracks().then(rows=>{let liked=rows.some(row=>row.id===item.id);const sync=()=>{button.textContent=iconOnly?(liked?'♥':'♡'):(liked?'♥ 已喜欢':'♡ 加入我喜欢');button.title=liked?'取消喜欢':'加入我喜欢';button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(liked));button.disabled=false;};sync();button.onclick=async()=>{button.disabled=true;try{await api.setLikedTrack!(item,!liked);liked=!liked;sync();window.dispatchEvent(new Event('liked-tracks-changed'));}catch(error){button.disabled=false;report((error as Error).message);}};}).catch(()=>{button.textContent='暂时无法读取收藏';report('无法读取我喜欢，请稍后重试。');});
+ const button=document.createElement('button');button.type='button';button.className=iconOnly?'icon-button listening-like':'quiet';button.textContent=iconOnly?'♡':uiTextTW('读取喜欢状态…');button.setAttribute('aria-label',uiTextTW('读取喜欢状态'));button.disabled=true;host.append(button);
+ void api.likedTracks().then(rows=>{let liked=rows.some(row=>row.id===item.id);const sync=()=>{button.textContent=iconOnly?(liked?'♥':'♡'):(liked?uiTextTW('♥ 已喜欢'):uiTextTW('♡ 加入我喜欢'));button.title=liked?uiTextTW('取消喜欢'):uiTextTW('加入我喜欢');button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(liked));button.disabled=false;};sync();button.onclick=async()=>{button.disabled=true;try{await api.setLikedTrack!(item,!liked);liked=!liked;sync();window.dispatchEvent(new Event('liked-tracks-changed'));}catch(error){button.disabled=false;report((error as Error).message);}};}).catch(()=>{button.textContent=uiTextTW('暂时无法读取收藏');report('无法读取我喜欢，请稍后重试。');});
 }
 
 /**
@@ -45,8 +46,8 @@ export function mountPlayerLikeButton(
   button.innerHTML = HEART_SVG;
   button.hidden = true;
   button.setAttribute('aria-pressed', 'false');
-  button.setAttribute('aria-label', '加入我喜欢');
-  button.title = '加入我喜欢';
+  button.setAttribute('aria-label', uiTextTW('加入我喜欢'));
+  button.title = uiTextTW('加入我喜欢');
   wrap.append(button);
 
   let liked = false;
@@ -55,7 +56,7 @@ export function mountPlayerLikeButton(
 
   const applyVisual = () => {
     button.setAttribute('aria-pressed', String(liked));
-    button.title = liked ? '取消喜欢' : '加入我喜欢';
+    button.title = liked ? uiTextTW('取消喜欢') : uiTextTW('加入我喜欢');
     button.setAttribute('aria-label', button.title);
   };
 
@@ -148,9 +149,9 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
  const titleWrap=document.createElement('span');
  titleWrap.className='pl-liked-titles';
  const heading=document.createElement('strong');
- heading.textContent='我喜欢';
+ heading.textContent=uiTextTW('我喜欢');
  const meta=document.createElement('small');
- meta.textContent='点亮红心的曲目';
+ meta.textContent=uiTextTW('点亮红心的曲目');
  titleWrap.append(heading,meta);
  lead.append(heartMark,titleWrap);
 
@@ -164,7 +165,7 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
  const toggleBtn=document.createElement('button');
  toggleBtn.type='button';
  toggleBtn.className='pl-liked-action';
- toggleBtn.textContent='展开 ▾';
+ toggleBtn.textContent=uiTextTW('展开 ▾');
  toggleBtn.setAttribute('aria-expanded','false');
  barActions.append(playAllBtn,toggleBtn);
  bar.append(lead,barActions);
@@ -184,7 +185,7 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
   if(!cachedQueue.length){
    const empty=document.createElement('p');
    empty.className='pl-liked-empty';
-   empty.textContent='还没有点亮喜欢的歌曲。点击底部播放栏歌名旁的爱心即可收进这里。';
+   empty.textContent=uiTextTW('还没有点亮喜欢的歌曲。点击底部播放栏歌名旁的爱心即可收进这里。');
    body.append(empty);
    return;
   }
@@ -213,8 +214,8 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
    unlike.type='button';
    unlike.className='pl-liked-unlike';
    unlike.textContent='♥';
-   unlike.title='取消喜欢';
-   unlike.setAttribute('aria-label',`取消喜欢 ${item.name}`);
+   unlike.title=uiTextTW('取消喜欢');
+   unlike.setAttribute('aria-label',`${uiTextTW("取消喜欢 ")}${item.name}`);
    unlike.onclick=async()=>{
     if(!api.setLikedTrack)return;
     unlike.disabled=true;
@@ -239,12 +240,12 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
    const saved=await api.likedTracks!();
    if(!section.isConnected||current!==ticket)return;
    cachedQueue=saved.map(item=>records.find(row=>row.id===item.id)??item);
-   meta.textContent=cachedQueue.length?`${cachedQueue.length} 首 · 跨平台私藏红心`:'还没有喜欢的歌曲';
+   meta.textContent=cachedQueue.length?`${cachedQueue.length}${uiTextTW(" 首 · 跨平台私藏红心")}`:uiTextTW('还没有喜欢的歌曲');
    playAllBtn.hidden=!cachedQueue.length;
    if(expanded)renderBody();
   }catch(error){
    if(section.isConnected&&current===ticket){
-    meta.textContent='读取失败，点击重试';
+    meta.textContent=uiTextTW('读取失败，点击重试');
     report((error as Error).message);
    }
   }
@@ -255,7 +256,7 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
   body.hidden=!expanded;
   lead.setAttribute('aria-expanded',String(expanded));
   toggleBtn.setAttribute('aria-expanded',String(expanded));
-  toggleBtn.textContent=expanded?'收起 ▴':'展开 ▾';
+  toggleBtn.textContent=expanded?'收起 ▴':uiTextTW('展开 ▾');
   section.classList.toggle('is-open',expanded);
   if(expanded)renderBody();
  };

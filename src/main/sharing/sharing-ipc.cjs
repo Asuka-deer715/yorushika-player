@@ -40,8 +40,8 @@ function registerSharing(entryUrl) {
     saves.add(event.sender);
     try {
       const preferred = await fs.access('G:\\').then(() => 'G:\\', () => app.getPath('pictures'));
-      const result = await dialog.showSaveDialog(window, { title: '保存歌词分享卡片',
-        defaultPath: path.join(preferred, suggestedName(name)), filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      const result = await dialog.showSaveDialog(window, { title: "儲存歌詞分享卡片",
+        defaultPath: path.join(preferred, suggestedName(name)), filters: [{ name: "PNG 圖片", extensions: ['png'] }],
         properties: ['showOverwriteConfirmation', 'createDirectory'] });
       auth(event);
       if (result.canceled || !result.filePath) return { canceled: true };

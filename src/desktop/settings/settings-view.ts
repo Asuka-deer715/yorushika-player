@@ -1,10 +1,11 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {mountLyricSettingsPreview} from '../lyrics/lyric-settings-preview.js';
 import {mountUpdateSettings} from './update-settings.js';
 import {mountSeekColors} from '../playback/seek-colors.js';
 import {mountSpectrumSettings} from '../playback/spectrum-settings.js';
 import {mountSeekAppearance} from '../playback/seek-appearance.js';
 import {setDesktopLyrics} from '../lyrics/desktop-lyrics-toggle.js';
-import {translateMarkup} from '../localization/i18n.js';
+import {interfaceLanguage, translateMarkup} from '../localization/i18n.js';
 import {t} from '../localization/i18n.js';
 import {mountHomeGallerySettings} from '../home/home-gallery.js';
 import {mountLyricFontSettings} from '../lyrics/lyric-font-settings.js';
@@ -32,11 +33,11 @@ export class SettingsView {
    tabs.replaceChildren();for(const [id,label] of categories){const button=document.createElement('button');button.type='button';button.textContent=t(label);button.setAttribute('aria-pressed',String(this.category===id));button.onclick=()=>{this.category=id;render();};tabs.append(button);}
    panel.replaceChildren();
    if(this.category==='general'){
-    panel.innerHTML=translateMarkup('<h2>常规</h2><div class="setting"><span>关闭窗口时<small>隐藏到托盘后，播放会继续；也可以通过托盘菜单退出。</small></span><select aria-label="关闭窗口时"><option value="ask">每次询问</option><option value="tray">隐藏到托盘</option><option value="quit">退出播放器</option></select></div><p class="close-setting-status" role="status"></p>');
-    const language=document.createElement('div');language.className='setting';language.innerHTML=translateMarkup('<span>界面语言 / 言語 / Language<small>语言支持正在完善，部分页面仍显示中文。</small></span><select aria-label="界面语言 / 言語 / Language"><option value="zh-CN">简体中文</option><option value="ja">日本語</option><option value="en">English</option></select>');panel.querySelector('h2')!.after(language);
-    const languageSelect=language.querySelector('select')!;languageSelect.value=localStorage.getItem('desktop-language')??'zh-CN';languageSelect.onchange=()=>{localStorage.setItem('desktop-language',languageSelect.value);document.documentElement.lang=languageSelect.value;location.reload();};enhanceSelect(languageSelect);
+    panel.innerHTML=translateMarkup('<h2>常规</h2><div class="setting"><span>关闭窗口时<small>隐藏到托盘后，播放会继续；也可以通过托盘菜单退出。</small></span><select class="close-behavior-select" aria-label="关闭窗口时"><option value="ask">每次询问</option><option value="tray">隐藏到托盘</option><option value="quit">退出播放器</option></select></div><p class="close-setting-status" role="status"></p>');
+    const language=document.createElement('div');language.className='setting';language.innerHTML=translateMarkup('<span>界面语言 / 言語 / Language<small>语言支持正在完善，部分页面仍显示中文。</small></span><select aria-label="界面语言 / 言語 / Language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="ja">日本語</option><option value="en">English</option></select>');panel.querySelector('h2')!.after(language);
+    const languageSelect=language.querySelector('select')!;languageSelect.value=interfaceLanguage();languageSelect.onchange=()=>{localStorage.setItem('desktop-language',languageSelect.value);document.documentElement.lang=languageSelect.value;location.reload();};enhanceSelect(languageSelect);
     const songLanguage=document.createElement('div');songLanguage.className='setting';songLanguage.innerHTML=translateMarkup('<span>歌曲标题语言<small>默认优先显示日文；没有可靠译名时保留原名。</small></span><select aria-label="歌曲标题语言"><option value="ja">日语</option><option value="zh">中文</option><option value="en">英语</option><option value="interface">跟随界面语言</option></select>');panel.append(songLanguage);const songSelect=songLanguage.querySelector('select')!;songSelect.value=localStorage.getItem('song-title-language')??'ja';songSelect.onchange=()=>{localStorage.setItem('song-title-language',songSelect.value);window.dispatchEvent(new Event('song-title-language-changed'));};enhanceSelect(songSelect);
-    const select=panel.querySelector<HTMLSelectElement>('select[aria-label="关闭窗口时"]')!;select.disabled=true;
+    const select=panel.querySelector<HTMLSelectElement>('.close-behavior-select')!;select.disabled=true;
     void window.windowSettings.getCloseBehavior().then(mode=>{if(!select.isConnected)return;select.value=mode;select.disabled=false;enhanceSelect(select);}).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('无法读取关闭行为设置');});
     select.onchange=()=>{const mode=select.value as 'ask'|'tray'|'quit';void window.windowSettings.setCloseBehavior(mode).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('保存失败，请重试');});};
     const guide=document.createElement('div');guide.className='setting';guide.innerHTML=translateMarkup('<span>界面引导<small>快速回顾播放页沉浸场景、歌词书签与多平台音源的常用入口（不会在启动时自动弹出）。</small></span><button type="button" class="quiet">查看引导</button>');guide.querySelector('button')!.onclick=()=>showOnboarding();panel.append(guide);
@@ -55,31 +56,31 @@ export class SettingsView {
    }else if(this.category==='playback'){
     panel.innerHTML=translateMarkup('<h2>播放</h2><div class="setting"><span>播放模式<small>与播放栏同步；顺序播放在列表末尾停止。</small></span><div class="playback-mode-setting"></div></div>');const holder=panel.querySelector<HTMLElement>('.playback-mode-setting')!;const update=()=>{if(!holder.isConnected){this.player.removeEventListener('modechange',update);return;}holder.replaceChildren();const select=document.createElement('select');select.setAttribute('aria-label',t('播放模式'));for(const [id,label] of playbackModes){const option=document.createElement('option');option.value=id;option.textContent=t(label);select.append(option);}select.value=this.player.mode;select.onchange=()=>this.player.setMode(select.value as PlaybackMode);holder.append(select);enhanceSelect(select);};this.player.addEventListener('modechange',update);update();mountSeekAppearance(panel);mountSeekColors(panel);mountSpectrumSettings(panel);
    }else if(this.category==='lyrics'){
-    const section=document.createElement('section');section.className='lyrics-settings';const heading=document.createElement('h2');heading.textContent=t('歌词');section.append(heading);mountLyricSettingsPreview(section);mountLyricFontSettings(section);mountLyricColorSettings(section);const desktop=document.createElement('div');desktop.className='setting';desktop.innerHTML=translateMarkup('<span>桌面歌词<small>在桌面浮窗显示当前歌词，可拖动位置。</small></span><input type="checkbox" aria-label="桌面歌词">');section.append(desktop);const toggle=desktop.querySelector<HTMLInputElement>('input')!;toggle.checked=localStorage.getItem('desktop-lyrics')==='true';toggle.onchange=()=>{void setDesktopLyrics(toggle.checked);};const syncDesktopLyrics=()=>{if(!toggle.isConnected){window.removeEventListener('desktop-lyrics-changed',syncDesktopLyrics);return;}toggle.checked=localStorage.getItem('desktop-lyrics')==='true';};window.addEventListener('desktop-lyrics-changed',syncDesktopLyrics);const context=document.createElement('p');context.textContent=this.player.current?'当前版本：'+this.player.current.name:t('播放一首音乐后，可为该版本导入和校准歌词。');section.append(context);const lyricsPanel=document.createElement('div');section.append(lyricsPanel);panel.append(section);if(this.player.current)void this.lyrics.mount(lyricsPanel,this.player.current.id,this.player.current.name,this.player.current.kind!=='mv');
+    const section=document.createElement('section');section.className='lyrics-settings';const heading=document.createElement('h2');heading.textContent=t('歌词');section.append(heading);mountLyricSettingsPreview(section);mountLyricFontSettings(section);mountLyricColorSettings(section);const desktop=document.createElement('div');desktop.className='setting';desktop.innerHTML=translateMarkup('<span>桌面歌词<small>在桌面浮窗显示当前歌词，可拖动位置。</small></span><input type="checkbox" aria-label="桌面歌词">');section.append(desktop);const toggle=desktop.querySelector<HTMLInputElement>('input')!;toggle.checked=localStorage.getItem('desktop-lyrics')==='true';toggle.onchange=()=>{void setDesktopLyrics(toggle.checked);};const syncDesktopLyrics=()=>{if(!toggle.isConnected){window.removeEventListener('desktop-lyrics-changed',syncDesktopLyrics);return;}toggle.checked=localStorage.getItem('desktop-lyrics')==='true';};window.addEventListener('desktop-lyrics-changed',syncDesktopLyrics);const context=document.createElement('p');context.textContent=this.player.current?uiTextTW('当前版本：')+this.player.current.name:t('播放一首音乐后，可为该版本导入和校准歌词。');section.append(context);const lyricsPanel=document.createElement('div');section.append(lyricsPanel);panel.append(section);if(this.player.current)void this.lyrics.mount(lyricsPanel,this.player.current.id,this.player.current.name,this.player.current.kind!=='mv');
    }else if(this.category==='about'){
     const repoUrl='https://github.com/Asuka-deer715/yorushika-player';
     const issuesUrl='https://github.com/Asuka-deer715/yorushika-player/issues';
     const partnerUrl='https://github.com/spacedge/lyric-card-generator';
     panel.innerHTML=`
-      <h2>关于与问题反馈</h2>
+      <h2>${uiTextTW("关于与问题反馈")}</h2>
       <div class="settings-about-card">
         <span class="together-eyebrow">GITHUB REPOSITORY</span>
-        <strong>Yorushika Player · 开源仓库与联系反馈</strong>
-        <p>遇到程序闪退、播放异常、界面错位或有新想法，欢迎随时前往我们的 GitHub Issues 提交问题反馈联系我们。</p>
+        <strong>${uiTextTW("Yorushika Player · 开源仓库与联系反馈")}</strong>
+        <p>${uiTextTW("遇到程序闪退、播放异常、界面错位或有新想法，欢迎随时前往我们的 GitHub Issues 提交问题反馈联系我们。")}</p>
         <div class="settings-link-row">
           <code data-repo-url>${repoUrl}</code>
           <div class="row-actions">
-            <button type="button" class="primary" data-link-open="issues">提交 Bug 反馈 (Issues)</button>
-            <button type="button" class="secondary" data-link-open="repo">打开 GitHub 仓库</button>
-            <button type="button" class="quiet" data-link-open="releases">版本下载 (Releases)</button>
-            <button type="button" class="quiet" data-copy-repo>复制地址</button>
+            <button type="button" class="primary" data-link-open="issues">${uiTextTW("提交 Bug 反馈 (Issues)")}</button>
+            <button type="button" class="secondary" data-link-open="repo">${uiTextTW("打开 GitHub 仓库")}</button>
+            <button type="button" class="quiet" data-link-open="releases">${uiTextTW("版本下载 (Releases)")}</button>
+            <button type="button" class="quiet" data-copy-repo>${uiTextTW("复制地址")}</button>
           </div>
         </div>
-        <small>反馈地址：${issuesUrl}</small>
+        <small>${t('反馈地址：')}${issuesUrl}</small>
       </div>
       <div class="setting">
-        <span>合作功能致谢 · 歌词分享图片生成器<small>播放页与歌词书签中的「生成歌词分享卡片」能力由 <strong>spacedge/lyric-card-generator</strong>（Lyrics 4U）项目负责人正式合作授权提供（含 MIT 二维码组件）。</small></span>
-        <button type="button" class="quiet" data-link-open="lyricCardPartner" title="${partnerUrl}">访问合作项目</button>
+        <span>${uiTextTW("合作功能致谢 · 歌词分享图片生成器")}<small>${uiTextTW("播放页与歌词书签中的「生成歌词分享卡片」能力由 ")}<strong>spacedge/lyric-card-generator</strong>${uiTextTW("（Lyrics 4U）项目负责人正式合作授权提供（含 MIT 二维码组件）。")}</small></span>
+        <button type="button" class="quiet" data-link-open="lyricCardPartner" title="${partnerUrl}">${uiTextTW("访问合作项目")}</button>
       </div>
     `;
     panel.querySelectorAll<HTMLButtonElement>('[data-link-open]').forEach(btn=>{
@@ -89,8 +90,8 @@ export class SettingsView {
      };
     });
     panel.querySelector<HTMLButtonElement>('[data-copy-repo]')!.onclick=async()=>{
-     try{await navigator.clipboard.writeText(repoUrl);this.notify?.('项目 GitHub 地址已复制到剪贴板！',2400);}
-     catch{this.notify?.('复制失败，请手动选中复制。',2400);}
+     try{await navigator.clipboard.writeText(repoUrl);this.notify?.(uiTextTW('项目 GitHub 地址已复制到剪贴板！'),2400);}
+     catch{this.notify?.(uiTextTW('复制失败，请手动选中复制。'),2400);}
     };
     void window.projectLinks?.list().then(links=>{
      const codeEl=panel.querySelector<HTMLElement>('[data-repo-url]');

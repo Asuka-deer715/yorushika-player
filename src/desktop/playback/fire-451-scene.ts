@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 // 451 隐藏主题专属播放场景：复刻 Live/PV 舞台激光光束、不等比明朝动效排印与歌词结束烈焰燃尽特效
 import type { Player } from './player.js';
 import type { SharedAudioAnalysis } from './shared-audio-analysis.js';
@@ -425,7 +426,7 @@ export function mountFire451Scene(
     zhBtn.type = 'button';
     zhBtn.className = 'fire451-ctrl-btn';
     const syncZhBtn = () => {
-      zhBtn.textContent = showZh ? '译：开' : '译：关';
+      zhBtn.textContent = showZh ? uiTextTW('译：开') : uiTextTW('译：关');
       zhCaption.hidden = !showZh;
     };
     syncZhBtn();
@@ -437,7 +438,7 @@ export function mountFire451Scene(
     const exitBtn = document.createElement('button');
     exitBtn.type = 'button';
     exitBtn.className = 'fire451-ctrl-btn';
-    exitBtn.textContent = '返回播放页';
+    exitBtn.textContent = uiTextTW('返回播放页');
     exitBtn.onclick = closeScene;
     controls.append(zhBtn, exitBtn);
 

@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
 import { openNeteasePlayer, closeOnlinePlayer } from './online-player-dock.js';
 import { formatText, localizedMarkup, t } from '../localization/i18n.js';
@@ -33,10 +34,10 @@ export class OnlineSourcesView {
       openNeteasePlayer(id, title);
     };
     const status = host.querySelector<HTMLElement>('.source-status')!;
-    const account=document.createElement('button');account.className='quiet';account.textContent='登录B站';
-    account.onclick=()=>{account.disabled=true;void this.api.bilibiliLogin().then(s=>{account.textContent=s.loggedIn?'B站已登录 · 退出':'登录B站';if(s.loggedIn)account.onclick=()=>{void this.api.bilibiliLogout().then(()=>this.mount(host));};}).catch(()=>{status.textContent='B站登录未完成，请重试。';}).finally(()=>account.disabled=false);};
+    const account=document.createElement('button');account.className='quiet';account.textContent=uiTextTW('登录B站');
+    account.onclick=()=>{account.disabled=true;void this.api.bilibiliLogin().then(s=>{account.textContent=s.loggedIn?uiTextTW('B站已登录 · 退出'):uiTextTW('登录B站');if(s.loggedIn)account.onclick=()=>{void this.api.bilibiliLogout().then(()=>this.mount(host));};}).catch(()=>{status.textContent=uiTextTW('B站登录未完成，请重试。');}).finally(()=>account.disabled=false);};
     host.querySelector('h1')!.after(account);
-    void this.api.bilibiliStatus().then(s=>{if(s.loggedIn){account.textContent='B站已登录 · 退出';account.onclick=()=>{void this.api.bilibiliLogout().then(()=>this.mount(host));};}}).catch(()=>{});
+    void this.api.bilibiliStatus().then(s=>{if(s.loggedIn){account.textContent=uiTextTW('B站已登录 · 退出');account.onclick=()=>{void this.api.bilibiliLogout().then(()=>this.mount(host));};}}).catch(()=>{});
 
     const list = host.querySelector<HTMLElement>('.source-list')!;
     const task = async (action: () => Promise<unknown>) => {
@@ -87,10 +88,10 @@ export class OnlineSourcesView {
             if (host.isConnected) {
               status.textContent = formatText('已保存原文 {1} 行；平台未提供的语言保留原有内容。', result.tracks.original.length);
             }
-            this.notify('歌词已保存并立即生效');
+            this.notify(uiTextTW('歌词已保存并立即生效'));
           });
           applyLyric.disabled = !this.current();
-          applyLyric.title = this.current() ? '将该链接对应歌词套用到当前播放歌曲' : '先播放一首歌曲后即可套用歌词';
+          applyLyric.title = this.current() ? uiTextTW('将该链接对应歌词套用到当前播放歌曲') : uiTextTW('先播放一首歌曲后即可套用歌词');
         }
 
         button('原平台打开', () => this.api.open(source.key));

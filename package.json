@@ -17,6 +17,7 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "electron": "44.7.0",
+    "opencc-js": "1.4.2",
     "resedit": "2.0.3",
     "typescript": "6.0.3"
   },

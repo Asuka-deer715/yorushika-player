@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../../dist/browser/desktop/localization/i18n.js';
 // 精简播放器与桌面歌词辅助窗口脚本：同步主窗口播放/主题状态，并修复封面更新误覆盖自定义背景图的问题
 import { mountMiniBackground } from './mini-background.js';
 import { mountLyricsLock } from './lyrics/desktop-lyrics-lock.js';
@@ -46,18 +47,18 @@ if (mode === 'mini') {
   root.className = 'mini';
   root.innerHTML =
     '<div class="mini-top-tools">' +
-    `<button type="button" class="mini-util-icon" data-action="restore" aria-label="恢复主窗口" title="恢复主窗口">${icon('restore')}</button>` +
-    `<button type="button" class="mini-util-icon" data-action="close" aria-label="关闭精简模式" title="关闭精简模式">${icon('close')}</button>` +
+    `<button type="button" class="mini-util-icon" data-action="restore" aria-label="${uiTextTW("恢复主窗口")}" title="${uiTextTW("恢复主窗口")}">${icon('restore')}</button>` +
+    `<button type="button" class="mini-util-icon" data-action="close" aria-label="${uiTextTW("关闭精简模式")}" title="${uiTextTW("关闭精简模式")}">${icon('close')}</button>` +
     '</div>' +
     '<div class="art"><img class="mini-cover-img" src="assets/elma.svg" alt=""></div>' +
     '<div class="info">' +
     '<span class="mini-artist">YORUSHIKA</span>' +
-    '<strong class="mini-title">选择一首，开始聆听</strong>' +
-    '<div class="mini-lyric" aria-live="off"><span>暂无同步歌词</span></div>' +
+    ("<strong class=\"mini-title\">" + uiTextTW("选择一首，开始聆听") + "</strong>") +
+    ("<div class=\"mini-lyric\" aria-live=\"off\"><span>" + uiTextTW("暂无同步歌词") + "</span></div>") +
     '</div>' +
     '<div class="controls">' +
     `<button type="button" class="mini-ctrl" data-action="previous" aria-label="上一首" title="上一首">${icon('previous')}</button>` +
-    `<button type="button" class="play" data-action="toggle" aria-label="播放或暂停" title="播放或暂停">${icon('play')}</button>` +
+    `<button type="button" class="play" data-action="toggle" aria-label="${uiTextTW("播放或暂停")}" title="${uiTextTW("播放或暂停")}">${icon('play')}</button>` +
     `<button type="button" class="mini-ctrl" data-action="next" aria-label="下一首" title="下一首">${icon('next')}</button>` +
     '</div>';
   mountMiniBackground(root, root.querySelector('.mini-top-tools'));
@@ -65,25 +66,25 @@ if (mode === 'mini') {
   // 桌面歌词：单排悬浮柔光工具条（悬停即用，告别被小窗口裁切的二级弹窗），一键切换字号/译文/横竖排/配色预设/微调
   root.className = 'desktop-lyrics';
   root.innerHTML =
-    '<div class="lyric-toolbar" role="toolbar" aria-label="桌面歌词控制栏">' +
+    ("<div class=\"lyric-toolbar\" role=\"toolbar\" aria-label=\"" + uiTextTW("桌面歌词控制栏") + "\">") +
     `<button type="button" data-action="previous" title="上一首" aria-label="上一首">${icon('previous')}</button>` +
-    `<button type="button" data-action="toggle" class="lyric-play" title="播放或暂停" aria-label="播放或暂停">${icon('play')}</button>` +
+    `<button type="button" data-action="toggle" class="lyric-play" title="${uiTextTW("播放或暂停")}" aria-label="${uiTextTW("播放或暂停")}">${icon('play')}</button>` +
     `<button type="button" data-action="next" title="下一首" aria-label="下一首">${icon('next')}</button>` +
     '<i></i>' +
-    '<button type="button" class="lyric-pill-btn" data-translation aria-pressed="true" title="开关中文译文">译</button>' +
-    '<button type="button" class="lyric-pill-btn" data-orientation title="切换横排 / 竖排">竖</button>' +
-    '<button type="button" class="lyric-pill-btn" data-tone title="切换歌词配色（纯白 / 主题 / 暖金）">白</button>' +
-    '<button type="button" class="lyric-pill-btn" data-size="smaller" title="缩小字号（也可 Ctrl+滚轮）" aria-label="缩小歌词">A−</button>' +
-    '<button type="button" class="lyric-pill-btn" data-size="larger" title="放大字号（也可 Ctrl+滚轮）" aria-label="放大歌词">A+</button>' +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-translation aria-pressed=\"true\" title=\"" + uiTextTW("开关中文译文") + "\">" + uiTextTW("译") + "</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-orientation title=\"" + uiTextTW("切换横排 / 竖排") + "\">" + uiTextTW("竖") + "</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-tone title=\"" + uiTextTW("切换歌词配色（纯白 / 主题 / 暖金）") + "\">白</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-size=\"smaller\" title=\"" + uiTextTW("缩小字号（也可 Ctrl+滚轮）") + "\" aria-label=\"" + uiTextTW("缩小歌词") + "\">A−</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-size=\"larger\" title=\"" + uiTextTW("放大字号（也可 Ctrl+滚轮）") + "\" aria-label=\"" + uiTextTW("放大歌词") + "\">A+</button>") +
     '<i></i>' +
-    '<button type="button" class="lyric-pill-btn lyric-nudge" data-action="earlier" title="歌词提前 0.5 秒" aria-label="歌词提前">−0.5s</button>' +
-    '<button type="button" class="lyric-pill-btn lyric-nudge" data-action="later" title="歌词延后 0.5 秒" aria-label="歌词延后">+0.5s</button>' +
+    ("<button type=\"button\" class=\"lyric-pill-btn lyric-nudge\" data-action=\"earlier\" title=\"" + uiTextTW("歌词提前 0.5 秒") + "\" aria-label=\"" + uiTextTW("歌词提前") + "\">−0.5s</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn lyric-nudge\" data-action=\"later\" title=\"" + uiTextTW("歌词延后 0.5 秒") + "\" aria-label=\"" + uiTextTW("歌词延后") + "\">+0.5s</button>") +
     '<i></i>' +
-    `<button type="button" data-action="lock" title="锁定桌面歌词（鼠标穿透）" aria-label="锁定桌面歌词">${icon('lock')}</button>` +
-    `<button type="button" data-action="close" title="关闭桌面歌词" aria-label="关闭桌面歌词">${icon('close')}</button>` +
+    `<button type="button" data-action="lock" title="${uiTextTW("锁定桌面歌词（鼠标穿透）")}" aria-label="${uiTextTW("锁定桌面歌词")}">${icon('lock')}</button>` +
+    `<button type="button" data-action="close" title="${uiTextTW("关闭桌面歌词")}" aria-label="${uiTextTW("关闭桌面歌词")}">${icon('close')}</button>` +
     '</div>' +
     '<div class="lyric-stage">' +
-    '<p class="original">暂无同步歌词</p>' +
+    ("<p class=\"original\">" + uiTextTW("暂无同步歌词") + "</p>") +
     '<p class="translation"></p>' +
     '</div>';
 
@@ -127,7 +128,7 @@ if (mode === 'mini') {
   const applyOrientation = () => {
     const vertical = localStorage.getItem('desktop-lyrics-vertical') === 'true';
     root.classList.toggle('vertical', vertical);
-    orientation.textContent = vertical ? '横' : '竖';
+    orientation.textContent = vertical ? uiTextTW('横') : uiTextTW('竖');
     orientation.setAttribute('aria-pressed', String(vertical));
     window.auxiliary.action(vertical ? 'vertical' : 'horizontal');
   };
