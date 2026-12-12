@@ -1,6 +1,12 @@
 <div align="center">
 
-# Yorushika Player
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/desktop/assets/handwritten-wordmark-light.png">
+    <source media="(prefers-color-scheme: light)" srcset="src/desktop/assets/handwritten-wordmark-ink.png">
+    <img src="src/desktop/assets/handwritten-wordmark-ink.png" width="560" alt="Yorushika Player">
+  </picture>
+</h1>
 
 <img src="src/desktop/assets/elma.svg" width="128" alt="Elma">
 
