@@ -1,0 +1,29 @@
+import {verifiedCatalogFallback} from './verified-catalog-fallback.js';
+import {titleAliases,songKey} from '../../shared/song-aliases.js';
+import {recoveryTrackCandidates} from './track-identity.js';
+import type {NeteaseTrack} from '../../shared/netease.js';
+import type {SourceId} from './source-routing.js';
+
+type Search=(platform:SourceId,title:string,artist:string)=>Promise<NeteaseTrack[]>;
+/** 有界追加已登记别名与纯曲名检索；每次均以原始身份校验，异常不掩盖其他查询的成功。 */
+export async function searchRecoveryCandidates(search:Search,platform:SourceId,title:string,artist:string,album?:string,accept:(track:NeteaseTrack)=>boolean=()=>true):Promise<NeteaseTrack[]> {
+ const queries:[string,string][]=[[title,artist]];
+ const seen=new Set([songKey(title)]);
+ for(const alias of titleAliases(title)){
+  const key=songKey(alias);if(!key||seen.has(key))continue;seen.add(key);queries.push([alias,artist]);
+  if(queries.length===3)break;
+ }
+ queries.push([title,'']);
+ let succeeded=false,lastError:unknown;
+ for(const [queryTitle,queryArtist] of queries){
+  try{
+   const rows=await search(platform,queryTitle,queryArtist);succeeded=true;
+   const matches=recoveryTrackCandidates(rows,title,artist,album).filter(accept);
+   if(matches.length)return matches;
+  }catch(error){lastError=error;}
+ }
+ const verified=verifiedCatalogFallback(platform,title,artist,album);
+ if(verified&&accept(verified))return [verified];
+ if(!succeeded&&lastError)throw lastError;
+ return [];
+}

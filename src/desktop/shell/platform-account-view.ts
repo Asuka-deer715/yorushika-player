@@ -1,4 +1,4 @@
-import type { MemberStatus, PlatformId } from '../../shared/platform-accounts.js';
+import type { MemberStatus, PlatformId, PlatformLoginMode } from '../../shared/platform-accounts.js';
 
 /** 格式化保守的会员状态文案，不把未知状态当作会员或非会员。 */
 function memberSuffix(member?: MemberStatus) {
@@ -30,7 +30,7 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'quiet';
-      button.textContent = state.loggedIn ? '退出登录' : '扫码登录';
+      button.textContent = state.loggedIn ? '退出登录' : platform === 'qq' ? 'QQ 扫码登录' : '酷狗扫码登录';
       button.onclick = () => {
         if (state.loggedIn) {
           void window.platformAccounts
@@ -40,22 +40,28 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
               if (host.isConnected && token === generation) status.textContent = '退出失败';
             });
         } else {
-          void start();
+          void start('default');
         }
       };
       area.append(button);
+      if (!state.loggedIn) {
+        const wechat = document.createElement('button');
+        wechat.type = 'button'; wechat.className = 'quiet'; wechat.textContent = '微信扫码登录';
+        wechat.onclick = () => void start('wechat');
+        area.append(wechat);
+      }
       if (notifyParent) onChange?.();
     } catch {
       if (host.isConnected && token === generation) status.textContent = '无法读取登录状态，请检查网络。';
     }
   };
 
-  const start = async () => {
+  const start = async (mode: PlatformLoginMode) => {
     const token = ++generation;
     area.replaceChildren();
     status.textContent = '正在获取二维码…';
     try {
-      const src = await window.platformAccounts.qr(platform);
+      const src = await window.platformAccounts.qr(platform, mode);
       if (!host.isConnected || token !== generation) return;
       const image = document.createElement('img');
       image.className = 'netease-qr';
@@ -65,9 +71,22 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
       cancel.type = 'button';
       cancel.className = 'quiet';
       cancel.textContent = '取消';
-      cancel.onclick = () => void refresh(false, false);
-      area.append(image, cancel);
-      status.textContent = `请使用${name}或对应应用扫码`;
+      cancel.onclick = () => { ++generation; void window.platformAccounts.cancelQr(platform).catch(()=>{}); void refresh(false, false); };
+      // 切换前先取消旧二维码，防止旧扫码的迟到结果覆盖新登录。
+      const alternate = document.createElement('button');
+      alternate.type = 'button';
+      alternate.className = 'quiet';
+      alternate.textContent = mode === 'wechat' ? (platform === 'qq' ? '切换 QQ 扫码' : '切换酷狗扫码') : '切换微信扫码';
+      alternate.onclick = () => {
+        const switching = ++generation;
+        area.replaceChildren();
+        status.textContent = '正在切换登录方式…';
+        void window.platformAccounts.cancelQr(platform).catch(()=>{}).then(() => {
+          if (host.isConnected && switching === generation) void start(mode === 'wechat' ? 'default' : 'wechat');
+        });
+      };
+      area.append(image, cancel, alternate);
+      status.textContent = mode === 'wechat' ? '请使用微信扫码并确认登录' : platform === 'qq' ? '请使用手机 QQ 扫码' : '请使用酷狗音乐 App 扫码';
 
       const poll = async () => {
         if (!host.isConnected || token !== generation) return;
@@ -78,12 +97,12 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
             void refresh(true, true);
             return;
           }
-          if (code === 800) {
-            status.textContent = '二维码已过期，请重新获取。';
+          if (code === 800 || code === 804) {
+            status.textContent = code === 804 ? '微信授权已取消，请重新获取二维码。' : '二维码已过期，请重新获取。';
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.textContent = '重新获取';
-            retry.onclick = () => void start();
+            retry.onclick = () => void start(mode);
             area.replaceChildren(retry);
             return;
           }
@@ -94,13 +113,17 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
         }
       };
       void poll();
-    } catch {
+    } catch (error) {
       if (host.isConnected && token === generation) {
-        status.textContent = '获取二维码失败，请检查网络。';
+        // Linux 缺少密钥环时不能把加密不可用误报为网络故障。
+        const detail = error instanceof Error ? error.message : '';
+        status.textContent = detail.includes('系统加密不可用')
+          ? '系统加密不可用，请启用系统密钥环后重试。'
+          : '获取二维码失败，请检查网络或稍后重试。';
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.textContent = '重试';
-        retry.onclick = () => void start();
+        retry.onclick = () => void start(mode);
         area.append(retry);
       }
     }
