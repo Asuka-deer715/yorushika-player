@@ -18,6 +18,10 @@ const library: LibraryApi = {
   relink: id => ipcRenderer.invoke('library:relink', id),
 };
 contextBridge.exposeInMainWorld('library', library);
+contextBridge.exposeInMainWorld('interfacePreferences', {
+  defaultLanguage: process.argv.includes('--yorushika-default-language=zh-TW') ? 'zh-TW' : 'zh-CN',
+  setLanguage: (language: string) => ipcRenderer.send('window:interface-language', language),
+});
 contextBridge.exposeInMainWorld('youtubeMusic', {
   info: () => ipcRenderer.invoke('youtube-music:info'),
   validate: (input: string) => ipcRenderer.invoke('youtube-music:validate', input),

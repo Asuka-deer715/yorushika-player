@@ -7,9 +7,8 @@ test('QQ 和酷狗账号面板提供独立微信入口，取消后清除主进�
     constructor(tag='div'){this.tag=tag;this.children=[];this.isConnected=true;this.textContent='';}
     setAttribute(){} append(...nodes){this.children.push(...nodes);} replaceChildren(...nodes){this.children=nodes;}
   }
-  const oldDocument=globalThis.document,oldWindow=globalThis.window,oldStorage=globalThis.localStorage;
+  const oldDocument=globalThis.document,oldWindow=globalThis.window;
   try {
-    globalThis.localStorage={getItem:()=> 'zh-CN'};
     globalThis.document={createElement:tag=>new Element(tag)};
     for(const platform of ['qq','kugou']){
       const requests=[], cancellations=[];
@@ -26,5 +25,5 @@ test('QQ 和酷狗账号面板提供独立微信入口，取消后清除主进�
       assert.equal(area.children[2].textContent,'切换微信扫码');
       area.children[1].onclick();await new Promise(r=>setImmediate(r));assert.deepEqual(cancellations,[platform,platform]);
     }
-  } finally {globalThis.document=oldDocument;globalThis.window=oldWindow;globalThis.localStorage=oldStorage;}
+  } finally {globalThis.document=oldDocument;globalThis.window=oldWindow;}
 });

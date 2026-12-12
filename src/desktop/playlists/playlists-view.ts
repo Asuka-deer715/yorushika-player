@@ -215,7 +215,7 @@ export class PlaylistsView {
     const importLink = document.createElement('button');
     importLink.type = 'button';
     importLink.className = 'quiet';
-    importLink.textContent = t('匯入歌單連結');
+    importLink.textContent = t('导入歌单链接');
     importLink.onclick = openYouTubeMusicImport;
     tools.append(searchWrap, segmented, importLink);
     masthead.append(left, tools);

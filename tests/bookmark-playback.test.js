@@ -87,7 +87,7 @@ test('在线 MV 时间轴/纯文本收藏都保留原 ID 和关联音频，管�
   setAttribute(){}addEventListener(){}querySelectorAll(){return [];}querySelector(){return null;}after(){}remove(){}
  }
  globalThis.document={createElement:()=>{const node=new Element();created.push(node);return node;}};
- globalThis.localStorage={getItem:key=>key==='desktop-language'?'zh-CN':values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+ globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
  globalThis.window={addEventListener(){},dispatchEvent(){}};
  try{
   for(const time of [12,null]){

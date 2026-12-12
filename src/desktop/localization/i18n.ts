@@ -15,6 +15,9 @@ const taiwanTerms = new Map([
     ['稳定版', '穩定版'],
     ['当前', '目前'],
     ['网易云音乐', '網易雲音樂'],
+    ['连接 YouTube Music 账号', '連結 YouTube Music 帳號'],
+    ['YouTube Music 账号已连接', 'YouTube Music 帳號已連結'],
+    ['已连接 YouTube Music 账号。', '已連結 YouTube Music 帳號。'],
     ['QQ 音乐', 'QQ 音樂'],
     ['酷狗音乐', '酷狗音樂'],
     ['文件始终保留在原位置，不复制、不改原文件；路径变动时可随时重新关联。', '檔案會保留在原始位置。播放器不會複製或修改原檔，路徑變更後可重新連結。'],
@@ -29,13 +32,24 @@ const taiwanTerms = new Map([
     ['单曲循环', '單曲循環'],
 ]);
 
+declare global {
+  interface Window {
+    interfacePreferences?: {
+      readonly defaultLanguage: 'zh-CN' | 'zh-TW';
+      setLanguage?(language: string): void;
+    };
+  }
+}
+
 export function interfaceLanguage(): string {
-  return localStorage.getItem('desktop-language') ?? 'zh-TW';
+  return globalThis.localStorage?.getItem('desktop-language')
+    ?? globalThis.window?.interfacePreferences?.defaultLanguage
+    ?? 'zh-CN';
 }
 
 export function traditionalInterfaceText(text: string): string {
   if (interfaceLanguage() !== 'zh-TW') return text;
-  return taiwanTerms.get(text) ?? toTraditional(text).replaceAll('賬號', '帳號').replaceAll('平臺', '平台');
+  return taiwanTerms.get(text) ?? toTraditional(text).replaceAll('賬號', '帳號').replaceAll('平臺', '平台').replaceAll('鏈接', '連結');
 }
 
 export function t(text: string): string {
