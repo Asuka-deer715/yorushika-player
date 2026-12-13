@@ -79,13 +79,14 @@ function writeStore(data: LyricsCacheStore): void {
 }
 
 /** 按精确 ID 或规范化曲目身份（歌手+歌名）读取已缓存的歌词。 */
-export function readCachedPlaybackLyrics(ids: string[], title: string): Lyrics | null {
+export function readCachedPlaybackLyrics(ids: string[], title: string, includeTrackKey = true): Lyrics | null {
   const data = readStore();
   for (const id of ids) {
     if (!id) continue;
     const hit = data.byId[id];
     if (hasTracks(hit?.lyrics)) return hit.lyrics;
   }
+  if (!includeTrackKey) return null;
   const trackKey = lyricsTrackCacheKey(title);
   if (trackKey) {
     const hit = data.byTrack[trackKey];
@@ -95,14 +96,16 @@ export function readCachedPlaybackLyrics(ids: string[], title: string): Lyrics |
 }
 
 /** 将首次拉取或本地已有的有效歌词持久化写入双键缓存，供后续书签/MV/跨平台播放直接复用。 */
-export function writeCachedPlaybackLyrics(ids: string[], title: string, lyrics: Lyrics): void {
+export function writeCachedPlaybackLyrics(ids: string[], title: string, lyrics: Lyrics, includeTrackKey = true): void {
   if (!hasTracks(lyrics) || !storage()) return;
   const data = readStore();
   const entry: CachedLyricEntry = { updatedAt: Date.now(), lyrics };
   for (const id of ids) {
     if (id) data.byId[id] = entry;
   }
-  const trackKey = lyricsTrackCacheKey(title);
-  if (trackKey) data.byTrack[trackKey] = entry;
+  if (includeTrackKey) {
+    const trackKey = lyricsTrackCacheKey(title);
+    if (trackKey) data.byTrack[trackKey] = entry;
+  }
   writeStore(data);
 }

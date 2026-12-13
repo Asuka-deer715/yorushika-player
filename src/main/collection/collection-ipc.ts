@@ -29,6 +29,7 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('video-links:audio-for-video',(e,v)=>{auth(e);return store.audioForVideo(id(v));});
  ipcMain.handle('video-links:list',(e,a)=>{auth(e);return store.videos(id(a));});
  ipcMain.handle('video-links:add',(e,a,v)=>{auth(e);store.linkVideo(id(a),id(v));});
+ ipcMain.handle('video-links:replace',(e,a,oldV,newV)=>{auth(e);return store.replaceVideoLink(id(a),id(oldV),id(newV));});
  ipcMain.handle('video-links:remove',(e,a,v)=>{auth(e);store.unlinkVideo(id(a),id(v));});
  ipcMain.handle('cover:get',(e,media)=>{auth(e);return covers.get(id(media));});
  ipcMain.handle('cover:set',(e,media,url)=>{auth(e);return covers.set(id(media),url);});

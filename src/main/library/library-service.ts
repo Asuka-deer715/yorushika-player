@@ -18,7 +18,7 @@ export class LibraryService {
       let missing = false;
       try { await access(path, constants.R_OK); }
       catch { missing = true; }
-      return { id, name:kind==='audio'?removeTrackNumber(displayMediaName(name)):displayMediaName(name), kind, missing, sourcePath:path, videoCategory:kind==='mv'?this.store.videoCategory(id):undefined, url: `local-media://library/${id}` };
+      return { id, name:kind==='audio'?removeTrackNumber(displayMediaName(name)):displayMediaName(name), kind, missing, sourcePath:path, videoCategory:kind==='mv'?this.store.videoCategory(id):undefined, selfMade:kind==='mv'?this.store.videoSelfMade(id):undefined, url: `local-media://library/${id}` };
     }));
   }
   async rename(id:string,name:string){this.store.rename(id,name);return this.list();}
@@ -27,6 +27,7 @@ export class LibraryService {
   videoPath(id:string){const item=this.store.get(id);if(item.kind!=='mv')throw new Error('请选择本地视频');return item.path;}
   mediaPath(id:string){return this.store.get(id).path;}
   async setVideoCategory(id:string,category:import('../../shared/library').VideoCategory){this.store.setVideoCategory(id,category);return this.list();}
+  async setVideoSelfMade(id:string,selfMade:boolean){this.store.setVideoSelfMade(id,selfMade);return this.list();}
   private async checkFile(path: string, kind: MediaKind): Promise<string> {
     if (!extensions[kind].includes(extname(path).slice(1).toLowerCase())) throw new Error('文件扩展名与媒体类型不符');
     const canonical = await realpath(path);
