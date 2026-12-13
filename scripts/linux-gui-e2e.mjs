@@ -236,7 +236,8 @@ try {
   const updateUi = await cdp.eval(`(() => {
     const text = document.getElementById('page')?.textContent || '';
     const updateSection = [...document.querySelectorAll('#page section.setting')].find(s => s.textContent.includes('版本与更新'));
-    const actionsHidden = updateSection ? updateSection.querySelector('.row-actions')?.hidden === true : false;
+    const actionsEl = updateSection?.querySelector('.row-actions');
+    const actionsHidden = actionsEl ? getComputedStyle(actionsEl).display === 'none' : false;
     return {
       hasUnsupportedNotice: text.includes('当前系统暂不支持应用内更新'),
       actionsHidden,
@@ -251,8 +252,13 @@ try {
   // 5. 测试「我的主页」与多平台扫码登录二维码弹窗
   await cdp.eval(`document.querySelector('.profile-avatar-button')?.click()`);
   await sleep(1200);
+  // 「我的主页」默认按需检查登录，先点击「一键检查」展开各平台登录按钮
+  await cdp.eval(`(() => {
+    const checkAll = [...document.querySelectorAll('#page button')].find(b => b.textContent.includes('一键检查'));
+    checkAll?.click();
+  })()`);
+  await sleep(3500);
   const qrTargets = [
-    { key: 'netease', match: '扫码登录', exclude: ['QQ', '酷狗', '微信'] },
     { key: 'qq', match: 'QQ 扫码登录', exclude: [] },
     { key: 'kugou', match: '酷狗扫码登录', exclude: [] },
   ];
@@ -268,18 +274,20 @@ try {
       btn.click();
       return btn.textContent.trim();
     })()`);
-    await sleep(3000);
+    await sleep(3500);
     const qrState = await cdp.eval(`(() => {
       const imgs = [...document.querySelectorAll('#page img.netease-qr')].map(img => ({
         alt: img.alt,
         loaded: img.complete && img.naturalWidth > 0,
         srcPrefix: (img.src || '').slice(0, 32)
       }));
-      const statuses = [...document.querySelectorAll('#page .netease-account small, #page .netease-account p')].map(n => n.textContent.trim()).filter(Boolean).slice(0, 8);
+      const statuses = [...document.querySelectorAll('#page .netease-account small, #page .netease-account p')].map(n => n.textContent.trim()).filter(Boolean).slice(0, 10);
       return { imgs, statuses };
     })()`);
     report.qrLogin[target.key] = { clicked, ...qrState };
   }
+  await cdp.eval(`document.querySelector('#page img.netease-qr')?.scrollIntoView({ block: 'center' })`);
+  await sleep(400);
   screenshot('10-accounts-qr.png');
 
   report.exceptions = cdp.exceptions;

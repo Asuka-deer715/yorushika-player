@@ -12,13 +12,13 @@ export function mountUpdateSettings(host:HTMLElement):()=>void {
  let state:UpdateState={status:'idle',currentVersion:''},closed=false;let unsubscribe=()=>{};
  const render=(next:UpdateState)=>{if(closed)return;if(!host.isConnected){unsubscribe();closed=true;return;}state=next;
   const current=`${uiTextTW('当前')} ${state.currentVersion}`;
-  // 非 Windows 平台暂不支持应用内自动更新，直接展示清晰说明而非让用户点击报错
+  // 非 Windows 平台暂不支持应用内自动更新，直接展示清晰说明并显式隐藏按钮（避免被 .row-actions 的 display:flex 覆盖 hidden 属性）
   if(state.supported===false){
-   actions.hidden=true;notes.hidden=true;
+   actions.hidden=true;actions.style.display='none';notes.hidden=true;
    status.textContent=current+uiTextTW(' · 当前系统暂不支持应用内更新，请前往 GitHub Releases 获取新版本');
    return;
   }
-  actions.hidden=false;
+  actions.hidden=false;actions.style.display='';
   const busy=['checking','downloading'].includes(state.status);button.disabled=busy;channel.disabled=busy;const trigger=channel.parentElement?.querySelector<HTMLButtonElement>('.soft-select-trigger');if(trigger)trigger.disabled=busy;cancel.hidden=state.status!=='downloading';notes.hidden=!state.notes;text.textContent=state.notes??'';
   status.textContent=state.status==='checking'?current+uiTextTW(' · 正在检查…'):state.status==='available'?`${current} · 可更新至 ${state.version}（${((state.size??0)/1048576).toFixed(1)} MiB）`:state.status==='downloading'?`${current}${uiTextTW(" · 已下载 ")}${((state.received??0)/1048576).toFixed(1)} / ${((state.size??0)/1048576).toFixed(1)} MiB`:state.status==='ready'?`${current} · ${state.version}${uiTextTW(" 已校验。安装将退出播放器并保留个人数据。")}`:state.status==='error'?current+' · '+state.error:current+(state.checked?uiTextTW(' · 未发现所选通道的新版本'):uiTextTW(' · 点击检查更新'));
   button.textContent=state.status==='ready'?uiTextTW('退出并安装'):state.status==='available'?uiTextTW('下载更新'):uiTextTW('检查更新');
