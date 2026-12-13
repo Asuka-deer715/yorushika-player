@@ -1,5 +1,6 @@
+import {searchRecoveryCandidates} from '../online/recovery-search.js';
 import {sourceNames,routingReason} from '../online/routing-status.js';
-import {trackIdentity,recoveryTrackCandidates} from '../online/track-identity.js';
+import {trackIdentity} from '../online/track-identity.js';
 import type {MediaRecord} from '../../shared/library.js';
 import type {Bookmark} from './bookmarks.js';
 import type {SourceId} from '../online/source-routing.js';
@@ -60,7 +61,7 @@ export async function resolveBookmarkMedia(item:Bookmark,records:MediaRecord[],d
  for(const platform of [...new Set(direct?preferred:deps.order)]){
   try{
    if(!await deps.connected(platform))continue;
-   for(const candidate of recoveryTrackCandidates(await deps.search(platform,title,artist),title,artist)){
+   for(const candidate of await searchRecoveryCandidates(deps.search,platform,title,artist)){
     const media=bookmarkOnlineMedia(`${platform}:${candidate.id}`,name);if(media){if(reasons.length)deps.onFallback?.(`${reasons.join('；')}，正在尝试${sourceNames[platform]}。`);return media;}
    }
    reasons.push(`${sourceNames[platform]}未找到匹配曲目`);

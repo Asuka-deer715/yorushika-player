@@ -5,9 +5,30 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 // 独立运行：不访问播放器数据，不上传文件；报告只包含白名单内的诊断信息。
 internal static class InstallerDiagnostics {
+  // 读取注册表中的真实 Windows 版本与构建号，避免无清单的 .NET Framework 程序在 Win10/11 下固定返回 6.2.9200。
+  internal static string WindowsVersionLabel() {
+    try {
+      using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) {
+        if (key != null) {
+          string build = Convert.ToString(key.GetValue("CurrentBuildNumber") ?? key.GetValue("CurrentBuild") ?? "").Trim();
+          string ubr = Convert.ToString(key.GetValue("UBR") ?? "").Trim();
+          string display = Convert.ToString(key.GetValue("DisplayVersion") ?? key.GetValue("ReleaseId") ?? "").Trim();
+          int buildNumber;
+          if (int.TryParse(build, out buildNumber)) {
+            string family = buildNumber >= 22000 ? "Windows 11" : (buildNumber >= 10240 ? "Windows 10" : Convert.ToString(key.GetValue("ProductName") ?? "Windows").Trim());
+            string fullBuild = string.IsNullOrEmpty(ubr) ? build : (build + "." + ubr);
+            return string.IsNullOrEmpty(display) ? (family + " (Build " + fullBuild + ")") : (family + " " + display + " (Build " + fullBuild + ")");
+          }
+        }
+      }
+    } catch (Exception) {}
+    return Environment.OSVersion.VersionString;
+  }
+
   internal static string Summarize(string log) {
     var result = new StringBuilder();
     var errors = new HashSet<string>();
@@ -30,7 +51,8 @@ internal static class InstallerDiagnostics {
     if (args.Length == 1 && args[0] == "--self-test") {
       string sample = "C:\\Users\\Private\\test.txt\nMoveFile 失败；错误代码 5。\nDeleteFile: file in use (32)\nInstallation process succeeded";
       string summary = Summarize(sample);
-      Environment.Exit(summary.Contains("MoveFile / Windows error 5") && summary.Contains("DeleteFile / Windows error 32") && summary.Contains("Installation completed") && !summary.Contains("Private") ? 0 : 1);
+      string osLabel = WindowsVersionLabel();
+      Environment.Exit(!string.IsNullOrEmpty(osLabel) && !osLabel.Contains("Users") && summary.Contains("MoveFile / Windows error 5") && summary.Contains("DeleteFile / Windows error 32") && summary.Contains("Installation completed") && !summary.Contains("Private") ? 0 : 1);
     }
     Application.EnableVisualStyles();
     MessageBox.Show("此工具会让你选择并重新运行安装包，结束后保存一份诊断报告。\n报告只包含系统版本、安装结果和错误码，不包含账号、歌单或完整安装路径，也不会自动上传。", "Yorushika 安装诊断", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -51,7 +73,7 @@ internal static class InstallerDiagnostics {
           using (var save = new SaveFileDialog()) {
             save.Title = "保存诊断报告"; save.Filter = "文本文件 (*.txt)|*.txt"; save.FileName = "Yorushika-安装诊断.txt";
             if (save.ShowDialog() != DialogResult.OK) return;
-            string report = "Yorushika installation diagnostics\r\nOS: " + Environment.OSVersion.VersionString + "\r\nInstaller: " + Path.GetFileName(picker.FileName) + "\r\nExit code: " + process.ExitCode + "\r\n" + Summarize(text);
+            string report = "Yorushika installation diagnostics\r\nOS: " + WindowsVersionLabel() + "\r\nInstaller: " + Path.GetFileName(picker.FileName) + "\r\nExit code: " + process.ExitCode + "\r\n" + Summarize(text);
             File.WriteAllText(save.FileName, report, new UTF8Encoding(true));
             MessageBox.Show("诊断报告已保存。请检查内容后，自行发送给维护者。", "安装诊断");
           }

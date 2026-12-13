@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { showMediaInfo } from '../playback/media-info-dialog.js';
 import { playlistSongMenu } from '../playlists/playlist-song-menu.js';
 import { normalize, releases, type Release } from '../catalog/catalog-data.js';
@@ -177,7 +178,7 @@ export function mountImportsView(host: HTMLElement, deps: ImportsViewDeps): void
   titleWrap.className = 'imp-title-wrap';
   const eyebrow = document.createElement('span');
   eyebrow.className = 'imp-eyebrow';
-  eyebrow.textContent = 'LOCAL ARCHIVE · 本地档案';
+  eyebrow.textContent = uiTextTW('LOCAL ARCHIVE · 本地档案');
   const h1 = document.createElement('h1');
   h1.textContent = t('导入与整理');
   const lead = document.createElement('p');

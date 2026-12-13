@@ -20,6 +20,7 @@ function loadStoryUnlock() {
     if (spec === '../../shared/media-name.js') return require('../dist/shared/media-name.js');
     if (spec === '../../shared/song-aliases.js') return require('../dist/shared/song-aliases.js');
     if (spec === '../catalog/catalog-data.js') return require('../dist/desktop/catalog/catalog-data.js');
+    if (spec === '../localization/i18n.js') return require('../dist/browser/desktop/localization/i18n.js');
     return require(spec);
   };
   new Function('require', 'module', 'exports', outputText)(customRequire, mod, mod.exports);

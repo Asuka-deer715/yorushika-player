@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { t } from '../localization/i18n.js';
 import { loadSourceOrder, type SourceId } from '../online/source-routing.js';
 import type { CollectionApi } from '../../shared/collection.js';
@@ -201,7 +202,7 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     );
     const statusLine = document.createElement('p');
     statusLine.className = 'search-empty';
-    statusLine.textContent = '按顺位查找在线歌曲…';
+    statusLine.textContent = uiTextTW('按顺位查找在线歌曲…');
     onlineBlock.append(statusLine);
     results.append(localBlock, onlineBlock);
 
@@ -221,15 +222,15 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
             })
             .join('、');
           fallbackHint.textContent = res.platform
-            ? `${skippedDetail}，已按顺位自动转由${SOURCE_NAMES[res.platform]}检索`
-            : `${skippedDetail}，请检查登录状态或网络`;
+            ? `${skippedDetail}${uiTextTW("，已按顺位自动转由")}${SOURCE_NAMES[res.platform]}${uiTextTW("检索")}`
+            : `${skippedDetail}${uiTextTW("，请检查登录状态或网络")}`;
           onlineBlock.append(fallbackHint);
         }
 
         if (!res.tracks.length || !res.platform) {
           const empty = document.createElement('p');
           empty.className = 'search-empty';
-          empty.textContent = '没有找到匹配的在线歌曲，可尝试换个关键词。';
+          empty.textContent = uiTextTW('没有找到匹配的在线歌曲，可尝试换个关键词。');
           onlineBlock.append(empty);
           return;
         }
@@ -284,7 +285,7 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
         }
       } catch {
         if (!results.isConnected || token !== searchGeneration) return;
-        statusLine.textContent = '在线检索失败，请检查网络或登录状态。';
+        statusLine.textContent = uiTextTW('在线检索失败，请检查网络或登录状态。');
       }
     };
 

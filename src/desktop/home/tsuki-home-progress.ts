@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type {MediaRecord} from '../../shared/library.js';
 import {bookmarks, type Bookmark} from '../lyrics/bookmarks.js';
 
@@ -63,7 +64,7 @@ export function mountTsukiProgress(
       const value = progressFraction(item.time!, duration);
       node.style.left = `${girlWidth() / 2 + horizonX(value, width(), girlWidth())}px`;
       node.title = `${Math.floor(item.time! / 60)}:${String(Math.floor(item.time! % 60)).padStart(2, '0')} · ${item.text}`;
-      node.setAttribute('aria-label', `从此句起播：${node.title}`);
+      node.setAttribute('aria-label', `${uiTextTW("从此句起播：")}${node.title}`);
       node.addEventListener('pointerdown', event => event.stopPropagation());
       node.onclick = () => {select(item); jump(item);}; nodes.append(node);
     }

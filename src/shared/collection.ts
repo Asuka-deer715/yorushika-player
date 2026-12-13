@@ -3,7 +3,7 @@ import type {MediaRecord} from './library';
 export type LyricLanguage = 'original' | 'translation' | 'romaji';
 export interface LyricLine { time: number | null; text: string }
 export interface Lyrics { offset: number; offsetSet?: boolean; tracks: Record<LyricLanguage, LyricLine[]> }
-export interface Playlist { id: string; name: string; mediaIds: string[]; addedMediaIds:string[]; createdAt:string|null; cover:string; description:string }
+export interface Playlist { id: string; name: string; mediaIds: string[]; addedMediaIds:string[]; createdAt:string|null; cover:string; description:string; onlineTracks?:MediaRecord[] }
 export type LyricProvider='netease'|'qq';
 export interface PlatformCandidate {id:string;title:string;artist:string;album:string;cover:string;aliases?:string[]}
 export interface CatalogAssignment {mediaId:string;releaseId:string;track:string}
@@ -38,6 +38,7 @@ export interface CollectionApi {
  createPlaylist(name: string): Promise<Playlist[]>;
  deletePlaylist?(id: string): Promise<Playlist[]>;
  addToPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
+ addOnlineToPlaylist(id:string, track:MediaRecord):Promise<Playlist[]>;
  removeFromPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
  reorderPlaylist(id:string,mediaIds:string[]):Promise<Playlist[]>;
  lyrics(id: string): Promise<Lyrics>;

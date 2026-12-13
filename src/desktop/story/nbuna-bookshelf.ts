@@ -1,3 +1,10 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
+
+function displaySource(source: string) {
+    const separator = source.indexOf(' · ');
+    if (separator < 0) return source;
+    return source.slice(0, separator) + uiTextTW(source.slice(separator));
+}
 // n-buna 的书架：收录夜鹿歌曲背后的文学原著与诗句出处（只呈现原著概要与歌词摘录，留白给听众自行体会）
 import { releases } from '../catalog/catalog-data.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
@@ -276,24 +283,24 @@ export function mountNbunaBookshelf(
   const titleBlock = document.createElement('div');
   const eyebrow = document.createElement('span');
   eyebrow.className = 'bs-eyebrow';
-  eyebrow.textContent = "N-BUNA'S BOOKSHELF · 文学典故索引";
+  eyebrow.textContent = uiTextTW("N-BUNA'S BOOKSHELF · 文学典故索引");
   const h1 = document.createElement('h1');
   h1.textContent = t('n-buna 的书架');
   const sub = document.createElement('p');
   sub.className = 'bs-subtitle';
-  sub.textContent = '每一首歌的背后，都藏着一册被反复翻旧的书页与诗行。此处只记出处，余韵留给自己。';
+  sub.textContent = uiTextTW('每一首歌的背后，都藏着一册被反复翻旧的书页与诗行。此处只记出处，余韵留给自己。');
   titleBlock.append(eyebrow, h1, sub);
 
   const viewSwitch = document.createElement('div');
   viewSwitch.className = 'bs-view-switch';
   viewSwitch.setAttribute('role', 'group');
-  viewSwitch.setAttribute('aria-label', '切换浏览模式');
+  viewSwitch.setAttribute('aria-label', uiTextTW('切换浏览模式'));
   const btnCards = document.createElement('button');
   btnCards.type = 'button';
-  btnCards.textContent = '借书卡';
+  btnCards.textContent = uiTextTW('借书卡');
   const btnShelf = document.createElement('button');
   btnShelf.type = 'button';
-  btnShelf.textContent = '书脊架';
+  btnShelf.textContent = uiTextTW('书脊架');
   viewSwitch.append(btnCards, btnShelf);
   header.append(titleBlock, viewSwitch);
 
@@ -305,8 +312,8 @@ export function mountNbunaBookshelf(
   searchWrap.className = 'bs-search';
   const searchInput = document.createElement('input');
   searchInput.type = 'search';
-  searchInput.placeholder = '搜歌名、原著书名或作家…';
-  searchInput.setAttribute('aria-label', '搜索书架典故');
+  searchInput.placeholder = uiTextTW('搜歌名、原著书名或作家…');
+  searchInput.setAttribute('aria-label', uiTextTW('搜索书架典故'));
   searchWrap.append(searchInput);
   toolbar.append(catsHost, searchWrap);
 
@@ -332,7 +339,7 @@ export function mountNbunaBookshelf(
   const openBookSpread = (entry: BookshelfEntry) => {
     const dialog = document.createElement('dialog');
     dialog.className = 'bs-modal';
-    dialog.setAttribute('aria-label', entry.book);
+    dialog.setAttribute('aria-label', uiTextTW(entry.book));
 
     const spread = document.createElement('div');
     spread.className = 'bs-spread';
@@ -356,15 +363,15 @@ export function mountNbunaBookshelf(
     plateMeta.className = 'bs-plate-meta';
     const callNo = document.createElement('span');
     callNo.className = 'bs-plate-cat';
-    callNo.textContent = `${entry.no} · ${entry.catLabel}`;
+    callNo.textContent = `${entry.no} · ${uiTextTW(entry.catLabel)}`;
     const titleEl = document.createElement('h2');
-    titleEl.textContent = entry.book;
+    titleEl.textContent = uiTextTW(entry.book);
     const authorEl = document.createElement('p');
     authorEl.className = 'bs-plate-author';
-    authorEl.textContent = entry.author;
+    authorEl.textContent = uiTextTW(entry.author);
     const origEl = document.createElement('p');
     origEl.className = 'bs-plate-orig';
-    origEl.textContent = entry.orig;
+    origEl.textContent = displaySource(entry.orig);
     plateMeta.append(callNo, titleEl, authorEl, origEl);
     left.append(coverFrame, plateMeta);
 
@@ -374,18 +381,18 @@ export function mountNbunaBookshelf(
     topBar.className = 'bs-spread-top';
     const songTag = document.createElement('span');
     songTag.className = 'bs-spread-song';
-    songTag.textContent = `♪ 关联曲目 · ${entry.song}（《${entry.album}》）`;
+    songTag.textContent = `${uiTextTW("♪ 关联曲目 · ")}${entry.song}（《${entry.album}》）`;
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'bs-close';
-    closeBtn.textContent = '合上书页 (Esc)';
+    closeBtn.textContent = uiTextTW('合上书页 (Esc)');
     closeBtn.onclick = () => dialog.close();
     topBar.append(songTag, closeBtn);
 
     const lyricSec = document.createElement('div');
     const lyricKicker = document.createElement('div');
     lyricKicker.className = 'bs-kicker';
-    lyricKicker.textContent = 'LYRIC EXCERPT · 歌词摘录';
+    lyricKicker.textContent = uiTextTW('LYRIC EXCERPT · 歌词摘录');
     const quote = document.createElement('blockquote');
     quote.className = 'bs-spread-quote';
     quote.textContent = entry.lyric;
@@ -397,7 +404,7 @@ export function mountNbunaBookshelf(
     workKicker.textContent = 'ORIGINAL WORK · 原著概要';
     const desc = document.createElement('p');
     desc.className = 'bs-spread-desc';
-    desc.textContent = entry.synopsis;
+    desc.textContent = uiTextTW(entry.synopsis);
     workSec.append(workKicker, desc);
 
     const foot = document.createElement('div');
@@ -405,7 +412,7 @@ export function mountNbunaBookshelf(
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'primary bs-primary-play';
-    playBtn.textContent = `▶ 聆听《${entry.playTitle}》`;
+    playBtn.textContent = `${uiTextTW("▶ 聆听《")}${entry.playTitle}》`;
     playBtn.onclick = () => {
       dialog.close();
       onPlaySong(entry.playTitle, 'ヨルシカ', entry.album);
@@ -415,7 +422,7 @@ export function mountNbunaBookshelf(
       const albumBtn = document.createElement('button');
       albumBtn.type = 'button';
       albumBtn.className = 'quiet';
-      albumBtn.textContent = `翻阅专辑《${entry.album}》 →`;
+      albumBtn.textContent = `${uiTextTW("翻阅专辑《")}${entry.album}》 →`;
       albumBtn.onclick = () => {
         dialog.close();
         onOpenRelease(entry.releaseId);
@@ -442,7 +449,7 @@ export function mountNbunaBookshelf(
       btn.type = 'button';
       btn.className = 'bs-cat-btn' + (c.id === savedCat ? ' is-active' : '');
       const label = document.createElement('span');
-      label.textContent = c.label;
+      label.textContent = uiTextTW(c.label);
       const num = document.createElement('span');
       num.className = 'bs-cat-count';
       num.textContent = String(count);
@@ -467,7 +474,7 @@ export function mountNbunaBookshelf(
     if (!list.length) {
       const empty = document.createElement('p');
       empty.className = 'bs-empty';
-      empty.textContent = '书架上暂未找到匹配的典故条目。';
+      empty.textContent = uiTextTW('书架上暂未找到匹配的典故条目。');
       stage.append(empty);
       return;
     }
@@ -493,22 +500,22 @@ export function mountNbunaBookshelf(
         head.className = 'bs-work-head';
         const title = document.createElement('h2');
         title.className = 'bs-book-title';
-        title.textContent = b.book;
+        title.textContent = uiTextTW(b.book);
         const author = document.createElement('span');
         author.className = 'bs-book-author';
-        author.textContent = b.author;
+        author.textContent = uiTextTW(b.author);
         head.append(title, author);
 
         const orig = document.createElement('p');
         orig.className = 'bs-book-orig';
-        orig.textContent = b.orig;
+        orig.textContent = displaySource(b.orig);
 
         const echo = document.createElement('div');
         echo.className = 'bs-echo-box';
-        echo.title = '点击翻阅封面与原著概要';
+        echo.title = uiTextTW('点击翻阅封面与原著概要');
         const songLine = document.createElement('div');
         songLine.className = 'bs-echo-song';
-        songLine.textContent = `♪ 对应曲目 · ${b.song}`;
+        songLine.textContent = `${uiTextTW("♪ 对应曲目 · ")}${b.song}`;
         const lyricLine = document.createElement('p');
         lyricLine.className = 'bs-echo-lyric';
         lyricLine.textContent = b.lyric;
@@ -520,7 +527,7 @@ export function mountNbunaBookshelf(
         const playBtn = document.createElement('button');
         playBtn.type = 'button';
         playBtn.className = 'bs-play-btn';
-        playBtn.textContent = `▶ 聆听《${b.playTitle}》`;
+        playBtn.textContent = `${uiTextTW("▶ 聆听《")}${b.playTitle}》`;
         playBtn.onclick = event => {
           event.stopPropagation();
           onPlaySong(b.playTitle, 'ヨルシカ', b.album);
@@ -528,7 +535,7 @@ export function mountNbunaBookshelf(
         const readBtn = document.createElement('button');
         readBtn.type = 'button';
         readBtn.className = 'bs-read-btn';
-        readBtn.textContent = '翻阅详情 →';
+        readBtn.textContent = uiTextTW('翻阅详情 →');
         readBtn.onclick = () => openBookSpread(b);
         foot.append(playBtn, readBtn);
 
@@ -555,7 +562,7 @@ export function mountNbunaBookshelf(
           noEl.textContent = b.no.replace('LIT · ', '');
           const titleEl = document.createElement('span');
           titleEl.className = 'bs-spine-title';
-          titleEl.textContent = b.book.replace(/[《》]/g, '').split(' / ')[0];
+          titleEl.textContent = uiTextTW(b.book.replace(/[《》]/g, '').split(' / ')[0]);
           const songEl = document.createElement('span');
           songEl.className = 'bs-spine-song';
           songEl.textContent = b.playTitle;

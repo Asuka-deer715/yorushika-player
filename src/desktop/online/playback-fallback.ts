@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type { Player } from '../playback/player.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
@@ -181,7 +182,7 @@ export class OnlinePlaybackFallback {
       state.currentId = item.id;
       this.running = false;
       const reason = state.failures.at(-1);
-      this.notify(`${reason ? reason + ' ' : '当前音源不可用，'}正在尝试${names[platform]}。`);
+      this.notify(`${reason ? reason + ' ' : uiTextTW('当前音源不可用，')}${uiTextTW("正在尝试")}${names[platform]}。`);
       // 顺位切换平台播放的同时并行预缓存歌词，避免切源后出现无歌词空窗
       if (platform === 'netease') {
         void (globalThis as { window?: { netease?: { lyrics?: (id: string) => Promise<unknown> } } }).window?.netease
@@ -206,7 +207,7 @@ export class OnlinePlaybackFallback {
     }
     if (current()) {
       this.running = false;
-      this.notify('没有可播放的完整音源。' + state.failures.join(' '));
+      this.notify(uiTextTW('没有可播放的完整音源。') + state.failures.join(' '));
     }
   }
 }

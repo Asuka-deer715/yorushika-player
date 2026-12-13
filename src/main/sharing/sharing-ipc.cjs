@@ -8,6 +8,8 @@ const PROJECT_LINKS = Object.freeze({
   releases: 'https://github.com/Asuka-deer715/yorushika-player/releases',
   lyricCardPartner: 'https://github.com/spacedge/lyric-card-generator',
 });
+const { nativeInterfaceText } = require('../../../dist/main/window/interface-language.js');
+
 function registerSharing(entryUrl) {
   const { ipcMain, shell, dialog, BrowserWindow, app } = require('electron');
   // Node fetch does not use Electron's persistent login session/cookie jar.
@@ -40,8 +42,8 @@ function registerSharing(entryUrl) {
     saves.add(event.sender);
     try {
       const preferred = await fs.access('G:\\').then(() => 'G:\\', () => app.getPath('pictures'));
-      const result = await dialog.showSaveDialog(window, { title: '保存歌词分享卡片',
-        defaultPath: path.join(preferred, suggestedName(name)), filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      const result = await dialog.showSaveDialog(window, { title: nativeInterfaceText('保存歌词分享卡片','儲存歌詞分享卡片'),
+        defaultPath: path.join(preferred, suggestedName(name)), filters: [{ name: nativeInterfaceText('PNG 图片','PNG 圖片'), extensions: ['png'] }],
         properties: ['showOverwriteConfirmation', 'createDirectory'] });
       auth(event);
       if (result.canceled || !result.filePath) return { canceled: true };

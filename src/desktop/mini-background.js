@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../../dist/browser/desktop/localization/i18n.js';
 // 精简播放器自定义背景管理：支持图片与静音循环视频，持久化于 IndexedDB，并同步 has-custom-bg 状态类
 export function mountMiniBackground(root, controlsHost) {
   const input = document.createElement('input');
@@ -8,14 +9,14 @@ export function mountMiniBackground(root, controlsHost) {
   const choose = document.createElement('button');
   choose.type = 'button';
   choose.className = 'mini-util-text';
-  choose.textContent = '换背景';
-  choose.title = '选择精简播放器自定义背景（图片或视频）';
+  choose.textContent = uiTextTW('换背景');
+  choose.title = uiTextTW('选择精简播放器自定义背景（图片或视频）');
 
   const reset = document.createElement('button');
   reset.type = 'button';
   reset.className = 'mini-util-text';
-  reset.textContent = '恢复';
-  reset.title = '恢复默认主题背景';
+  reset.textContent = uiTextTW('恢复');
+  reset.title = uiTextTW('恢复默认主题背景');
   reset.hidden = true;
 
   if (controlsHost) {
@@ -88,12 +89,12 @@ export function mountMiniBackground(root, controlsHost) {
       !['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm'].includes(file.type) ||
       file.size > 50 * 1024 * 1024
     ) {
-      window.alert('请选择 50 MB 以内的图片或 MP4、WebM 视频。');
+      window.alert(uiTextTW('请选择 50 MB 以内的图片或 MP4、WebM 视频。'));
       return;
     }
     void transaction('readwrite', store => store.put(file, 'selected'))
       .then(() => display(file))
-      .catch(() => window.alert('背景保存失败，请重试。'));
+      .catch(() => window.alert(uiTextTW('背景保存失败，请重试。')));
   };
 
   void transaction('readonly', store => store.get('selected'))

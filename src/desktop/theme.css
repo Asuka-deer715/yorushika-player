@@ -276,7 +276,10 @@ body.sidebar-collapsed:not(.playback-page) .layout{grid-template-columns:60px mi
 
 /* A compact editorial wordmark keeps the title legible in every theme. */
 .brand-wordmark{display:inline-flex;align-items:center;gap:9px;min-width:0;white-space:nowrap;color:var(--text);user-select:none}
-.brand-wordmark-name{font-family:Georgia,serif;font-size:22px;font-weight:400;font-style:italic;line-height:1;letter-spacing:.02em}
+.brand-wordmark-name{display:block;width:164px;height:42px;background:var(--text);-webkit-mask:url("assets/handwritten-wordmark-ink.png") center / 150% auto no-repeat;mask:url("assets/handwritten-wordmark-ink.png") center / 150% auto no-repeat;clip-path:inset(0 100% 0 0)}
+.brand-ready .brand-wordmark-name{animation:brand-ink-reveal 1.5s cubic-bezier(.22,1,.36,1) both}
+@keyframes brand-ink-reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@media(prefers-reduced-motion:reduce){.brand-wordmark-name{clip-path:none}.brand-ready .brand-wordmark-name{animation:none}}
 .brand-wordmark-caption{display:grid;gap:3px;padding-left:9px;border-left:1px solid var(--line);font-size:10px;line-height:1;letter-spacing:.12em}
 .brand-wordmark-caption small{font-family:Georgia,serif;font-size:7px;line-height:1;letter-spacing:.06em;color:var(--muted)}
 

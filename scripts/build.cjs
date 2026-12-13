@@ -36,4 +36,14 @@ const ui = ts.createProgram([path.join(root, 'src/desktop/app.ts')], uiOptions);
 const uiResult = ui.emit();
 const uiErrors = ts.getPreEmitDiagnostics(ui).concat(uiResult.diagnostics);
 if (uiErrors.length) { console.error(ts.formatDiagnosticsWithColorAndContext(uiErrors, {getCanonicalFileName:f=>f,getCurrentDirectory:()=>root,getNewLine:()=> '\n'})); process.exitCode=1; }
-else fs.writeFileSync(path.join(root, 'dist/browser/package.json'), '{"type":"module"}');
+else {
+  fs.writeFileSync(path.join(root, 'dist/browser/package.json'), '{"type":"module"}');
+  // Electron loads the renderer from a file URL. Copy the browser ESM bundle and its licenses into the emitted tree.
+  const opencc = path.join(modules, 'opencc-js');
+  const output = path.join(root, 'dist/browser/desktop/localization/opencc');
+  fs.mkdirSync(path.join(output, 'LICENSES'), { recursive: true });
+  fs.copyFileSync(path.join(opencc, 'dist/esm/cn2t.js'), path.join(output, 'cn2t.js'));
+  for (const file of ['LICENSE', 'THIRD_PARTY_LICENSES.md', 'LICENSES/Apache-2.0.txt']) {
+    fs.copyFileSync(path.join(opencc, file), path.join(output, file));
+  }
+}

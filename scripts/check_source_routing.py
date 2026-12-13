@@ -11,9 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
     'app.ts': ('order:loadSourceOrder', 'preferOrder:true', 'GalleryPlayback(player,recoverySources', 'plannedRetry!==item.id'),
-    'online/source-recovery.ts': ('deps.order()', 'recoveryTrackCandidates', 'row.id===item.id||related.includes(row.id)'),
+    'online/source-recovery.ts': ('deps.order()', 'searchRecoveryCandidates', 'row.id===item.id||related.includes(row.id)'),
     'gallery/gallery-playback.ts': ('recoverSource(', ',sources)', 'this.player.play(media,[media])'),
-    'lyrics/bookmark-playback.ts': ('deps.order', 'deps.preferOrder', 'recoveryTrackCandidates'),
+    'lyrics/bookmark-playback.ts': ('deps.order', 'deps.preferOrder', 'searchRecoveryCandidates'),
     'shell/unified-search.ts': ('loadSourceOrder()', 'of order'),
     'online/playback-fallback.ts': ('loadSourceOrder', 'this.order()', '.filter('),
 }
@@ -21,7 +21,7 @@ TESTS = [
     'source-recovery', 'recovery-editions', 'gallery-playback', 'bookmark-playback',
     'source-routing', 'source-priority-regression', 'platform-accounts', 'platform-audio',
     'playback-fallback', 'source-routing-gate', 'media-fetch', 'platform-chorus', 'media-cover', 'remix-seek',
-    'audio-file-cache', 'catalog-cover-fallback', 'liked-tracks', 'platform-video',
+    'recovery-search', 'instrumental-recovery', 'audio-file-cache', 'catalog-cover-fallback', 'liked-tracks', 'platform-video',
 ]
 
 

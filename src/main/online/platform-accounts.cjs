@@ -7,6 +7,7 @@ const mediaFetch=process.versions?.electron?require('./media-fetch.cjs').createM
 const { InFlightRequests, withinDeadline } = require('./inflight-requests.cjs');
 const { createPlatformAudio, validTrackId } = require('./platform-audio.cjs');
 const { mergeLyricTracks, timedCount, fetchNeteasePublicLyrics } = require('./cross-platform-lyrics.cjs');
+const {parseWechatPoll,wechatQr}=require('./wechat-login.cjs');
 
 const STATUS_TTL_MS = 30000;
 const PLAYLIST_TTL_MS = 60000;
@@ -81,6 +82,9 @@ function registerAccounts(root, entry) {
   let state = { secret: crypto.randomBytes(32).toString('hex'), qq: '', kugou: null };
   let sessionUnreadable=false;
   const keys = { qq: '', kugou: '' };
+  const qrMode = {qq:'default',kugou:'default'};
+  const qrGeneration = {qq:0,kugou:0};
+  const qrPollPending = {qq:null,kugou:null};
   const statusCache = { qq: null, kugou: null };
   const statusPending = { qq: null, kugou: null };
   const playlistCache = { qq: null, kugou: null };
@@ -179,7 +183,9 @@ function registerAccounts(root, entry) {
       const h = new Headers();
       if (token) h.set('X-QQ-Session', token);
       // 允许同一已登录 QQ 账号走官方 web-session-vkey 策略；音频流仍由 platform-audio.cjs 严格校验完整与非加密
-      const res = await withinDeadline(handleRequest(new Request(u, { headers: h }), { QQ_SESSION_SECRET: state.secret }));
+      // 首次取码可能需要设备注册；慢网络或 WSL 下 12 秒不足以完成。
+      const timeout = route === '/login/qr/key' || route === '/login/qr/create' || (route === '/login/qr/check' && qrMode.qq === 'wechat') ? 30000 : 12000;
+      const res = await withinDeadline(handleRequest(new Request(u, { headers: h }), { QQ_SESSION_SECRET: state.secret }), timeout);
       const json = await res.json();
       return { json, cookie: res.headers.get('set-cookie') };
     } catch (error) {
@@ -213,11 +219,11 @@ function registerAccounts(root, entry) {
         if (!kugouCreateRequest) kugouCreateRequest = require(path.join(path.dirname(pkgPath), 'util', 'request.js')).createRequest;
         if (!kugouCookieToJson) kugouCookieToJson = require(path.join(path.dirname(pkgPath), 'util', 'index.js')).cookieToJson;
         const cookie = typeof params.cookie === 'string' ? kugouCookieToJson(params.cookie) : (params.cookie || {});
-        return await withinDeadline(fn({ ...params, cookie }, kugouCreateRequest));
+        return await withinDeadline(fn({ ...params, cookie }, kugouCreateRequest), method === 'login_wx_check' ? 45000 : method === 'login_wx_create' ? 30000 : 12000);
       }
       const api = require('kugoumusicapi');
       if (typeof api[method] !== 'function') throw Error('接口不可用');
-      return await withinDeadline(api[method](params));
+      return await withinDeadline(api[method](params), method === 'login_wx_check' ? 45000 : method === 'login_wx_create' ? 30000 : 12000);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '';
       if (msg.includes('接口模块缺失')) throw error;
@@ -314,66 +320,80 @@ function registerAccounts(root, entry) {
     }
   }
 
-  ipcMain.handle('platform:qr', async (e, p) => {
+  ipcMain.handle('platform:qr', async (e, p, mode = 'default') => {
     auth(e, p);
+    if (!['default','wechat'].includes(mode)) throw Error('不支持的登录方式');
     if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
-    if (p === 'kugou') {
+    const generation = ++qrGeneration[p]; keys[p] = ''; qrMode[p] = mode;
+    let image, key;
+    if (p === 'kugou' && mode === 'wechat') {
+      const data = wechatQr((await kugouCall('login_wx_create', {}))?.body);
+      image = data.image; key = data.uuid;
+    } else if (p === 'kugou') {
       const r = await kugouCall('login_qr_key', {});
-      const key = r?.body?.data?.qrcode;
+      key = r?.body?.data?.qrcode;
       if (typeof key !== 'string' || !key || key.length > 1024) throw Error('无法获取酷狗二维码，请稍后重试');
-      const qr = await kugouCall('login_qr_create', { key, qrimg: true });
-      const image = qr?.body?.data?.base64;
-      if (!isValidQrImage(image)) throw Error('无法生成酷狗二维码，请刷新重试');
-      keys.kugou = key;
-      return image;
+      image = (await kugouCall('login_qr_create', { key, qrimg: true }))?.body?.data?.base64;
+    } else {
+      const k = await qq('/login/qr/key', { channel: mode === 'wechat' ? 'wechat' : 'qq' }, '');
+      key = k.json?.data?.unikey;
+      if (typeof key !== 'string' || !key || key.length > 4096) throw Error('无法获取 QQ 音乐二维码');
+      image = (await qq('/login/qr/create', { key }, '')).json?.data?.qrimg;
     }
-    const k = await qq('/login/qr/key', { channel: 'qq' }, '');
-    const key = k.json?.data?.unikey;
-    if (!key) throw Error('无法获取 QQ 二维码');
-    const q = await qq('/login/qr/create', { key }, '');
-    const image = q.json?.data?.qrimg;
-    if (!isValidQrImage(image)) throw Error('无法创建 QQ 二维码');
-    keys.qq = String(key);
+    if (!isValidQrImage(image)) throw Error('无法生成二维码，请刷新重试');
+    if (qrGeneration[p] !== generation) throw Error('二维码已取消或刷新');
+    keys[p] = key;
     return image;
+  });
+
+  ipcMain.handle('platform:cancel-qr', (e,p) => {
+    auth(e,p); ++qrGeneration[p]; keys[p]='';
   });
 
   ipcMain.handle('platform:poll', async (e, p) => {
     auth(e, p);
     if (!keys[p]) throw Error('请重新获取二维码');
-    if (p === 'kugou') {
-      const checkingKey = keys.kugou;
-      const r = await kugouCall('login_qr_check', { key: checkingKey });
-      if (keys.kugou !== checkingKey) throw Error('二维码已刷新，请使用最新二维码');
-      const d = r?.body?.data || {};
-      const code = Number(d.status);
-      if (![0, 1, 2, 4].includes(code)) throw Error('酷狗二维码状态读取失败，请刷新重试');
-      if (code === 4 && d.token && /^\d{1,20}$/.test(String(d.userid))) {
-        clearCache('kugou');
-        state.kugou = { token: String(d.token), userid: String(d.userid) };
-        save();
-        keys.kugou = '';
-        return 803;
+    const checkingKey = keys[p], generation = qrGeneration[p], mode = qrMode[p];
+    if (qrPollPending[p]?.generation === generation) return qrPollPending[p].work;
+    const valid = () => keys[p] === checkingKey && qrGeneration[p] === generation;
+    const work = (async () => {
+      if (p === 'kugou' && mode === 'wechat') {
+        const result = parseWechatPoll((await kugouCall('login_wx_check', {uuid:checkingKey,timestamp:Date.now()}))?.body);
+        if (!valid()) throw Error('二维码已取消或刷新');
+        if (result.status === 408) return 801;
+        if (result.status === 404) return 802;
+        if (result.status === 402 || result.status === 403) { keys[p]=''; return result.status === 403 ? 804 : 800; }
+        if (result.status !== 405 || !result.code) throw Error('微信扫码状态异常，请重新获取二维码');
+        const response = await kugouCall('login_openplat', {code:result.code});
+        if (!valid()) throw Error('二维码已取消或刷新');
+        const data = response?.body?.data;
+        if (Number(response?.body?.status)!==1 || !data?.token || !/^\d{1,20}$/.test(String(data.userid))) throw Error('酷狗微信授权未完成，请重试');
+        clearCache(p); state.kugou = {token:String(data.token),userid:String(data.userid)}; save(); keys[p]=''; return 803;
       }
-      if (code === 4) throw Error('酷狗未返回有效登录凭证，请重新扫码');
-      if (code === 0) {
-        keys.kugou = '';
-        return 800;
+      if (p === 'kugou') {
+        const r = await kugouCall('login_qr_check', {key:checkingKey});
+        if (!valid()) throw Error('二维码已取消或刷新');
+        const d = r?.body?.data || {}, code = Number(d.status);
+        if (![0,1,2,4].includes(code)) throw Error('酷狗二维码状态读取失败，请刷新重试');
+        if (code === 4 && d.token && /^\d{1,20}$/.test(String(d.userid))) {
+          clearCache(p);state.kugou={token:String(d.token),userid:String(d.userid)};save();keys[p]='';return 803;
+        }
+        if (code === 4) throw Error('酷狗未返回有效登录凭证，请重新扫码');
+        if (code === 0) {keys[p]='';return 800;}
+        return code === 2 ? 802 : 801;
       }
-      return code === 2 ? 802 : 801;
-    }
-    const r = await qq('/login/qr/check', { key: keys.qq }, '');
-    const code = Number(r.json?.code) || 800;
-    if (code === 803) {
-      const match = r.cookie?.match(/qqmusic_session=([^;]+)/);
-      if (!match) throw Error('QQ 登录未返回会话');
-      clearCache('qq');
-      state.qq = match[1];
-      save();
-      keys.qq = '';
-    } else if (code === 800) {
-      keys.qq = '';
-    }
-    return code;
+      const r = await qq('/login/qr/check', {key:checkingKey}, '');
+      if (!valid()) throw Error('二维码已取消或刷新');
+      const code = Number(r.json?.code) || 800;
+      if (code === 803) {
+        const match = r.cookie?.match(/qqmusic_session=([^;]+)/);
+        if (!match) throw Error('QQ 登录未返回会话');
+        clearCache(p);state.qq=match[1];save();keys[p]='';
+      } else if (code === 800) keys[p]='';
+      return code;
+    })();
+    qrPollPending[p] = {generation,work};
+    try { return await work; } finally { if (qrPollPending[p]?.work === work) qrPollPending[p]=null; }
   });
 
   // 起播只读取本机会话存在性，不依赖可能超时/过期缓存的个人资料接口。
@@ -385,6 +405,7 @@ function registerAccounts(root, entry) {
 
   ipcMain.handle('platform:logout', async (e, p) => {
     auth(e, p);
+    ++qrGeneration[p];
     clearCache(p);
     if (p === 'qq') {
       const token = state.qq;
@@ -660,7 +681,7 @@ function registerAccounts(root, entry) {
       return result;
     });
   });
-  const video=require('./platform-video.cjs').createPlatformVideo({qq,kugouCall,sessionKey,getKugouSession:ensureKugouSession,fetch:mediaFetch});
+  const video=require('./platform-video.cjs').createPlatformVideo({qq,kugouCall,sessionKey,getKugouSession:ensureKugouSession,fetch:mediaFetch,searchFetch:process.versions?.electron?globalThis.fetch:mediaFetch});
   ipcMain.handle('platform:mv',async(e,p,id,query)=>{auth(e,p);return video.songMv(p,id,query);});
   ipcMain.handle('platform:mv-error',(e,p,id)=>{auth(e,p);if(!require('./platform-video.cjs').validMv(p,id))throw Error('无效MV编号');return video.playbackError(p,id);});
   return {...audio,mvStream:video.stream};

@@ -1,8 +1,9 @@
+import {searchRecoveryCandidates} from './recovery-search.js';
 import {sourceNames,routingReason} from './routing-status.js';
 import type {MediaRecord} from '../../shared/library.js';
 import type {NeteaseTrack} from '../../shared/netease.js';
 import type {SourceId} from './source-routing.js';
-import {trackIdentity,recoveryTrackCandidates} from './track-identity.js';
+import {trackIdentity} from './track-identity.js';
 export interface RecoverySources {
  onFallback?:(message:string)=>void;
  /** 只能返回数据库中明确关联的替代文件ID，不能按同名猜本地缓存。 */
@@ -39,7 +40,7 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  for(const platform of [...new Set(deps.order())]){
   try{
    if(!await deps.connected(platform)){reasons.push(`${sourceNames[platform]}未登录或会话失效`);continue;}
-   const tracks=recoveryTrackCandidates(await deps.search(platform,title,artist),title,artist,item.routing?.album);
+   const tracks=await searchRecoveryCandidates(deps.search,platform,title,artist,item.routing?.album,track=>item.kind==='mv'||audio(platform,track)!==null);
    let usable=false;
    for(const track of tracks){
     candidates.push({platform,track});

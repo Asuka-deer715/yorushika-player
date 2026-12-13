@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {togetherOperationAction,TogetherSeekEcho} from './together-operation.js';
 import {waitForTogetherReady} from './together-ready.js';
 import type { CollectionApi } from '../../shared/collection.js';
@@ -54,7 +55,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
   const panel = document.createElement('section');
   panel.id = 'listen-together-panel';
   panel.className = 'listen-together-panel';
-  panel.setAttribute('aria-label', '网易云一起听房间面板');
+  panel.setAttribute('aria-label', uiTextTW('网易云一起听房间面板'));
   panel.hidden = true;
   document.body.append(panel);
 
@@ -114,10 +115,10 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
           : active && count > 0
             ? ` · ${count}`
             : '';
-    toggleButton.innerHTML = `${icon('together')}<span>一起听${suffix}</span>${dot}`;
+    toggleButton.innerHTML = `${icon('together')}<span>${uiTextTW('一起听')}${suffix}</span>${dot}`;
     toggleButton.title = active
-      ? `网易云一起听进行中（${count || 1} 人在房）`
-      : '网易云一起听（与好友跨网同步听歌）';
+      ? `${uiTextTW("网易云一起听进行中（")}${count || 1} 人在房）`
+      : uiTextTW('网易云一起听（与好友跨网同步听歌）');
   };
 
   /** 将网易云曲目包装为播放器可播放的 MediaRecord */
@@ -339,7 +340,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
         });
       } catch (error) {
         const msg = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
-        if (msg) onNotify(`一起听同步失败：${msg}`, 3200);
+        if (msg) onNotify(`${uiTextTW('一起听同步失败：')}${msg}`, 3200);
       }
     }, kind === 'SEEK' ? 180 : 90);
   };
@@ -390,17 +391,17 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
       panel.innerHTML = `
         <div class="together-head">
           <div>
-            <strong>网易云一起听</strong>
-            <small>操作同步，平时各自播放</small>
+            <strong>${uiTextTW("网易云一起听")}</strong>
+            <small>${uiTextTW("操作同步，平时各自播放")}</small>
           </div>
           <button type="button" class="together-close" data-together-close aria-label="收起面板">×</button>
         </div>
         <div class="together-now-card">
-          <span class="together-eyebrow">需要登录账号</span>
-          <strong>尚未登录网易云音乐</strong>
-          <small>网易云官方「一起听」需要使用你本人的网易云账号建立房间或接受好友邀请（登录凭证仅加密保存在本机）。</small>
+          <span class="together-eyebrow">${uiTextTW("需要登录账号")}</span>
+          <strong>${uiTextTW("尚未登录网易云音乐")}</strong>
+          <small>${uiTextTW("网易云官方「一起听」需要使用你本人的网易云账号建立房间或接受好友邀请（登录凭证仅加密保存在本机）。")}</small>
         </div>
-        <button type="button" class="primary together-full-btn" data-together-go-login>前往个人主页登录网易云</button>
+        <button type="button" class="primary together-full-btn" data-together-go-login>${uiTextTW("前往个人主页登录网易云")}</button>
         <button type="button" class="quiet together-full-btn" data-together-recheck ${checkingAccount ? 'disabled' : ''}>
           ${checkingAccount ? '正在检查登录状态…' : '我已登录，重新检查'}
         </button>
@@ -421,7 +422,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
           ? `<div class="together-attach-card">
               <div>
                 <span class="together-eyebrow">发现进行中的房间</span>
-                <strong>当前网易云账号已在「一起听」中</strong>
+                <strong>${uiTextTW('当前网易云账号已在「一起听」中')}</strong>
                 <small>${
                   existingRoom.members.length
                     ? `房内成员：${existingRoom.members.map(m => esc(m.name)).join('、')}`
@@ -437,27 +438,27 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
       panel.innerHTML = `
         <div class="together-head">
           <div>
-            <strong>网易云一起听</strong>
-            <small>支持与手机 / 桌面网易云 App 好友跨网互通</small>
+            <strong>${uiTextTW("网易云一起听")}</strong>
+            <small>${uiTextTW("支持与手机 / 桌面网易云 App 好友跨网互通")}</small>
           </div>
           <button type="button" class="together-close" data-together-close aria-label="收起面板">×</button>
         </div>
         ${attachCard}
         <div class="together-create-box">
           <button type="button" class="primary together-full-btn" data-together-create ${busy || checkingAccount ? 'disabled' : ''}>
-            ${busy ? '正在连接网易云房间…' : checkingAccount ? '正在检查账号状态…' : '创建网易云一起听房间'}
+            ${busy ? '正在连接网易云房间…' : checkingAccount ? uiTextTW('正在检查账号状态…') : uiTextTW('创建网易云一起听房间')}
           </button>
         </div>
-        <div class="together-divider"><span>或粘贴好友的网易云邀请加入</span></div>
+        <div class="together-divider"><span>${uiTextTW("或粘贴好友的网易云邀请加入")}</span></div>
         <div class="together-join-box">
           <div class="together-join-row">
-            <input type="text" data-together-invite maxlength="2000" value="${esc(inviteDraft)}" placeholder="粘贴分享整段文字、163cn.tv 短链或邀请链接" autocomplete="off" spellcheck="false" ${busy ? 'disabled' : ''}>
-            <button type="button" class="quiet" data-together-paste ${busy ? 'disabled' : ''}>粘贴</button>
+            <input type="text" data-together-invite maxlength="2000" value="${esc(inviteDraft)}" placeholder="${uiTextTW("粘贴分享整段文字、163cn.tv 短链或邀请链接")}" autocomplete="off" spellcheck="false" ${busy ? 'disabled' : ''}>
+            <button type="button" class="quiet" data-together-paste ${busy ? 'disabled' : ''}>${uiTextTW("粘贴")}</button>
           </div>
-          <button type="button" class="secondary together-full-btn" data-together-join ${busy ? 'disabled' : ''}>接受邀请加入房间</button>
+          <button type="button" class="secondary together-full-btn" data-together-join ${busy ? 'disabled' : ''}>${uiTextTW("接受邀请加入房间")}</button>
         </div>
         ${state.error ? `<p class="together-error">${esc(state.error)}</p>` : ''}
-        <p class="together-footnote">支持双方共同切歌与调整进度；收到房间歌曲时将自动优先播放你本机导入的无损版本。</p>
+        <p class="together-footnote">${uiTextTW("支持双方共同切歌与调整进度；收到房间歌曲时将自动优先播放你本机导入的无损版本。")}</p>
       `;
       bindIdleEvents();
       return;
@@ -491,7 +492,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
           ${rttBadge}
         </div>
         <div class="together-head-actions">
-          <button type="button" class="quiet together-leave-btn" data-together-leave>结束一起听</button>
+          <button type="button" class="quiet together-leave-btn" data-together-leave>${uiTextTW("结束一起听")}</button>
           <button type="button" class="together-close" data-together-close aria-label="收起面板">×</button>
         </div>
       </div>
@@ -500,10 +501,10 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
         state.invite
           ? `<div class="together-invite-card">
               <div>
-                <small>发给微信 / QQ / 网易云好友即可点击加入</small>
+                <small>${uiTextTW("发给微信 / QQ / 网易云好友即可点击加入")}</small>
                 <code title="${esc(state.invite)}">${esc(state.invite)}</code>
               </div>
-              <button type="button" class="quiet" data-together-copy>复制链接</button>
+              <button type="button" class="quiet" data-together-copy>${uiTextTW("复制链接")}</button>
             </div>`
           : ''
       }
@@ -517,7 +518,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
       <div class="together-members">
         <div class="together-members-head">
           <span>在房同伴（${state.members.length || 1}）</span>
-          <small>双方均可切歌与控播</small>
+          <small>${uiTextTW("双方均可切歌与控播")}</small>
         </div>
         <div class="together-member-list">
           ${
@@ -532,13 +533,12 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
                         : `<span class="together-avatar-fallback" aria-hidden="true">${esc(m.name.slice(0, 1) || '♪')}</span>`
                     }
                     <strong>${esc(m.name)}</strong>
-                    ${idx === 0 && state.role === 'host' ? '<span class="together-host-tag">发起人</span>' : ''}
-                    <small>在线</small>
+                    ${idx === 0 && state.role === 'host' ? ("<span class=\"together-host-tag\">" + uiTextTW("发起人") + "</span>") : ''}
+                    <small>${uiTextTW("在线")}</small>
                   </div>`
                   )
                   .join('')
-              : '<p class="together-empty-members">正在等待好友点击邀请链接加入…</p>'
-          }
+              : ("<p class=\"together-empty-members\">" + uiTextTW("正在等待好友点击邀请链接加入…") + "</p>")}
         </div>
       </div>
 

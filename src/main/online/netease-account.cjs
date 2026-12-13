@@ -27,6 +27,16 @@ function safeCancelBody(response) {
   }
 }
 
+// 部分接口将错误响应作为 Buffer/JSON 字符串拒绝；只读取数字业务码。
+function phoneErrorCode(error) {
+  let body = error?.body ?? error?.response?.body;
+  if ((typeof body === 'string' || Buffer.isBuffer(body)) && body.length <= 65536) {
+    try { body = JSON.parse(String(body)); } catch { return null; }
+  }
+  const code = Number(body?.code);
+  return Number.isSafeInteger(code) && code > 0 && code <= 999999 ? code : null;
+}
+
 function createNetease(root, entryUrl) {
   const cachedAudioFetch=require('./audio-file-cache.cjs').createAudioFileCache(mediaFetch,path.join(root,'audio-cache'));
   const tmp = path.join(root, 'netease-tmp');
@@ -76,9 +86,37 @@ function createNetease(root, entryUrl) {
   const sessionFile = path.join(root, 'netease-session.enc');
   let cookie = '';
   let sessionUnreadable=false;
-  let qrKey = '';
   let uid = '';
   let accountGeneration = 0;
+  // 本地排障仅保留白名单字段；上游异常可能包含手机号、验证码或凭证，绝不能写入原文。
+  const phoneTraceFile = path.join(root, 'netease-phone-diagnostics.jsonl');
+  const tracePhone = (stage, outcome, value) => {
+    try {
+      const status = Number(value?.status ?? value?.response?.status);
+      const body = value?.body ?? value?.response?.body;
+      let parsed = body;
+      if (typeof body === 'string' || Buffer.isBuffer(body)) {
+        try { parsed = JSON.parse(String(body)); } catch { parsed = null; }
+      }
+      const code = Number(parsed?.code);
+      const raw = [value?.code, value?.cause?.code, value?.message, parsed?.msg, parsed?.message].filter(x => typeof x === 'string').join(' ');
+      const reason = /频繁|频率|次数|限流|rate.?limit|too many/i.test(raw) ? 'rate-limit'
+        : /风控|安全验证|行为验证|risk|security|captcha.?required/i.test(raw) ? 'security-check'
+        : /验证码|captcha|verification.?code/i.test(raw) ? 'verification-code'
+        : /手机号|手机号码|phone|mobile/i.test(raw) ? 'phone'
+        : /ETIMEDOUT|ECONNABORTED|timeout|超时/i.test(raw) ? 'timeout'
+        : /ECONNRESET|socket hang up/i.test(raw) ? 'connection-reset'
+        : /ECONNREFUSED/i.test(raw) ? 'connection-refused'
+        : /ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(raw) ? 'dns'
+        : /certificate|CERT_|SSL|TLS/i.test(raw) ? 'tls'
+        : /network|fetch failed/i.test(raw) ? 'network' : 'other';
+      const bodyType = Buffer.isBuffer(body) ? 'buffer' : body === null ? 'null' : typeof body;
+      const record = { time: new Date().toISOString(), stage, outcome, status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null, code: Number.isInteger(code) && code > 0 && code <= 999999 ? code : null, reason, bodyType };
+      fs.mkdirSync(root, { recursive: true });
+      if (fs.existsSync(phoneTraceFile) && fs.statSync(phoneTraceFile).size > 65536) fs.writeFileSync(phoneTraceFile, '', 'utf8');
+      fs.appendFileSync(phoneTraceFile, JSON.stringify(record) + '\n', 'utf8');
+    } catch { /* 排障记录失败不能阻断登录。 */ }
+  };
   const accountListeners = new Set();
   try {
     if (safeStorage.isEncryptionAvailable() && fs.existsSync(sessionFile)) {
@@ -153,34 +191,6 @@ function createNetease(root, entryUrl) {
     auth(e);
     return status();
   });
-  ipcMain.handle('netease:qr', async e => {
-    auth(e);
-    const key = await call(api.login_qr_key, {});
-    qrKey = String(key.body?.data?.unikey ?? '');
-    if (!qrKey) throw Error('无法创建登录二维码');
-    const qr = await call(api.login_qr_create, { key: qrKey, platform: 'web', qrimg: true });
-    const image = qr.body?.data?.qrimg;
-    if (typeof image !== 'string' || !image.startsWith('data:image/png;base64,')) throw Error('无法创建登录二维码');
-    return image;
-  });
-  ipcMain.handle('netease:poll', async e => {
-    auth(e);
-    if (!qrKey) throw Error('请重新生成二维码');
-    const r = await call(api.login_qr_check, { key: qrKey });
-    const code = Number(r.body?.code);
-    if (code === 803) {
-      const value = r.body?.cookie;
-      if (typeof value !== 'string' || !value.includes('MUSIC_U=')) throw Error('登录状态无效，请重新扫码');
-      if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
-      clearAccountCache();
-      cookie = value;
-      fs.writeFileSync(sessionFile, safeStorage.encryptString(cookie));
-      qrKey = '';
-      return { code, account: await status() };
-    }
-    if (![800, 801, 802].includes(code)) throw Error('登录状态读取失败，请重试');
-    return { code };
-  });
   const validPhone = phone => typeof phone === 'string' && /^1\d{10}$/.test(phone);
   let lastCaptcha = 0;
   ipcMain.handle('netease:send-captcha', async (e, phone) => {
@@ -188,25 +198,54 @@ function createNetease(root, entryUrl) {
     if (!validPhone(phone)) throw Error('请输入中国大陆手机号码');
     if (Date.now() - lastCaptcha < 60000) throw Error('请稍等后再发送验证码');
     lastCaptcha = Date.now();
-    const r = await call(api.captcha_sent, { phone });
-    if (r.body?.code !== 200) throw Error('验证码发送失败，可能需要平台验证');
+    let r;
+    try { r = await api.captcha_sent({ phone }); tracePhone('send', 'response', r); } catch (error) {
+      tracePhone('send', 'error', error);
+      const code = phoneErrorCode(error);
+      if (code === 8821) throw Error('NE_PHONE_SECURITY');
+      if (Number.isSafeInteger(code) && code > 0 && code <= 999999) throw Error(`NE_PHONE_PLATFORM_${code}`);
+      const networkCode = error?.code ?? error?.cause?.code;
+      if (['ETIMEDOUT', 'ECONNABORTED', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(networkCode)) throw Error(`NE_PHONE_NETWORK_${networkCode}`);
+      throw Error('NE_PHONE_NETWORK');
+    }
+    if (Number(r.body?.code) !== 200) {
+      const code = Number(r.body?.code);
+      throw Error(Number.isSafeInteger(code) && code > 0 && code <= 999999 ? `NE_PHONE_PLATFORM_${code}` : 'NE_PHONE_PLATFORM');
+    }
   });
   ipcMain.handle('netease:login-captcha', async (e, phone, captcha) => {
     auth(e);
     if (!validPhone(phone) || typeof captcha !== 'string' || !/^\d{4,8}$/.test(captcha)) {
       throw Error('请输入正确的手机号和验证码');
     }
-    const r = await call(api.login_cellphone, { phone, captcha });
-    const value = r.body?.cookie;
-    if (r.body?.code !== 200 || typeof value !== 'string' || !value.includes('MUSIC_U=')) {
-      throw Error('登录失败，验证码可能有误或需要平台验证');
+    let r;
+    // 上游以异常返回风控信息；仅提取固定数值，绝不输出手机号、验证码或响应正文。
+    try { r = await api.login_cellphone({ phone, captcha }); tracePhone('login', 'response', r); } catch (error) {
+      tracePhone('login', 'error', error);
+      const code = phoneErrorCode(error);
+      if (code === 8821) throw Error('NE_PHONE_SECURITY');
+      if (Number.isSafeInteger(code) && code > 0 && code <= 999999) throw Error(`NE_PHONE_PLATFORM_${code}`);
+      // 只保留固定的网络错误类别，不传播可能包含请求参数的异常正文。
+      const networkCode = error?.code ?? error?.cause?.code;
+      if (['ETIMEDOUT', 'ECONNABORTED', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(networkCode)) throw Error(`NE_PHONE_NETWORK_${networkCode}`);
+      throw Error('NE_PHONE_NETWORK');
     }
-    if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
+    const value = r.body?.cookie;
+    if (Number(r.body?.code) === 8821) throw Error('NE_PHONE_SECURITY');
+    if (Number(r.body?.code) !== 200) {
+      const code = Number(r.body?.code);
+      if (Number.isSafeInteger(code) && code > 0 && code <= 999999) throw Error(`NE_PHONE_PLATFORM_${code}`);
+      // 上游没有业务错误码时，只传递响应类型和 HTTP 状态，避免输出敏感正文。
+      const http = Number(r?.status);
+      const kind = r?.body === null ? 'NULL' : typeof r?.body === 'string' ? 'TEXT' : typeof r?.body === 'object' ? 'OBJECT' : 'EMPTY';
+      throw Error(`NE_PHONE_RESPONSE_${kind}_${Number.isInteger(http) && http >= 100 && http <= 599 ? http : 0}`);
+    }
+    if (typeof value !== 'string' || !value.includes('MUSIC_U=')) throw Error('NE_PHONE_NO_SESSION');
+    if (!safeStorage.isEncryptionAvailable()) throw Error('NE_PHONE_ENCRYPTION');
+    try { fs.writeFileSync(sessionFile, safeStorage.encryptString(value)); } catch { throw Error('NE_PHONE_SAVE'); }
     clearAccountCache();
     cookie = value;
-    fs.writeFileSync(sessionFile, safeStorage.encryptString(cookie));
-    qrKey = '';
-    return status();
+    try { return await status(); } catch { throw Error('NE_PHONE_STATUS'); }
   });
   let webLoginPending = false;
   ipcMain.handle('netease:login-web', async e => {
@@ -223,7 +262,6 @@ function createNetease(root, entryUrl) {
         clearAccountCache();
         cookie = value;
         uid = String(profile.userId);
-        qrKey = '';
         return { loggedIn: true, name: String(profile.nickname ?? '网易云用户'), member: memberOf(profile) };
       });
     } finally {
@@ -236,7 +274,6 @@ function createNetease(root, entryUrl) {
     cookie = '';
     sessionUnreadable=false;
     uid = '';
-    qrKey = '';
     try {
       fs.unlinkSync(sessionFile);
     } catch {}
@@ -314,9 +351,21 @@ function createNetease(root, entryUrl) {
   ipcMain.handle('netease:song-mv', async (e, id) => {
     auth(e);
     if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) throw Error('无效的歌曲编号');
-    const r = await call(api.song_detail, { ids: id, cookie });
-    const mv = r.body?.songs?.[0]?.mv;
-    return Number.isSafeInteger(mv) && mv > 0 ? String(mv) : null;
+    const current = cookie;
+    const r = await call(api.song_detail, { ids: id, cookie: current });
+    const song = r.body?.songs?.find(s => String(s.id) === id);
+    const mv = song?.mv;
+    if (cookie !== current) throw Error('账号已切换');
+    if (Number.isSafeInteger(mv) && mv > 0) return String(mv);
+    const title = typeof song?.name === 'string' ? song.name.trim() : '';
+    const artists = (Array.isArray(song?.ar) ? song.ar : song?.artists ?? []).map(a => String(a?.name ?? '').trim()).filter(Boolean);
+    if (!title || title.length > 100 || !artists.length) return null;
+    // 未挂载 MV 时仅搜索平台视频，确保歌手和完整版本都一致。
+    const found = await call(api.search, { keywords: `${title} ${artists.join(' ')}`, type: 1004, limit: 30, cookie: current });
+    if (cookie !== current) throw Error('账号已切换');
+    const rows = Array.isArray(found?.body?.result?.mvs) ? found.body.result.mvs : [];
+    const candidates = rows.filter(x => Number.isSafeInteger(x?.id) && x.id > 0).map(x => ({id:String(x.id),title:x.name,artists:Array.isArray(x.artists)?x.artists.map(a=>a.name):[x.artistName]}));
+    return require('./mv-identity.cjs').uniqueMatchingMv({title,artists},candidates);
   });
 
   const playbackErrors = new Map();

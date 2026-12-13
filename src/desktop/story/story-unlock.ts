@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { displayMediaName, removeTrackNumber } from '../../shared/media-name.js';
 import { sameSongTitle } from '../../shared/song-aliases.js';
 import { releases } from '../catalog/catalog-data.js';
@@ -236,7 +237,7 @@ export function showStoryKeepsakeToast(event: StoryDiscoveryEvent, onOpenStory: 
   toast.className = 'story-unlock-toast';
   const eyebrow = document.createElement('span');
   eyebrow.className = 'story-unlock-eyebrow';
-  eyebrow.textContent = event.newKeepsakes.length ? '拾得新特典 · 故事已显影' : '故事时间线已更新';
+  eyebrow.textContent = event.newKeepsakes.length ? uiTextTW('拾得新特典 · 故事已显影') : uiTextTW('故事时间线已更新');
 
   const detail = document.createElement('strong');
   const firstKeepsake = event.newKeepsakes[0] ? KEEPSAKE_TITLES[event.newKeepsakes[0]].title : '';
@@ -244,7 +245,7 @@ export function showStoryKeepsakeToast(event: StoryDiscoveryEvent, onOpenStory: 
   detail.textContent = firstKeepsake || firstChapter;
 
   const meta = document.createElement('small');
-  meta.textContent = `听《${event.songTitle}》时拾得 · 点击前往翻阅`;
+  meta.textContent = `${uiTextTW("听《")}${event.songTitle}${uiTextTW("》时拾得 · 点击前往翻阅")}`;
 
   toast.append(eyebrow, detail, meta);
   document.body.append(toast);

@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 /** One visible control coordinates existing story/train/film/inkflow/tsuki/fire451 lifecycles. */
 export function mountListeningMode(page:HTMLElement){
  const heading=page.querySelector<HTMLElement>('.section-heading');
@@ -14,7 +15,7 @@ export function mountListeningMode(page:HTMLElement){
  const mode=()=>fire451?.getAttribute('aria-pressed')==='true'?'fire451':tsuki?.getAttribute('aria-pressed')==='true'?'tsuki':inkflow?.getAttribute('aria-pressed')==='true'?'inkflow':film?.getAttribute('aria-pressed')==='true'?'film':train?.getAttribute('aria-pressed')==='true'?'train':story?.getAttribute('aria-expanded')==='true'?'story':'default';
  const order=['default',...(story?['story']:[]),...(train?['train']:[]),...(film?['film']:[]),...(inkflow?['inkflow']:[]),...(tsuki?['tsuki']:[]),...(fire451?['fire451']:[])];
  const names:Record<string,string>={default:'默认',story:'故事',train:'窗边',film:'胶片',inkflow:'墨流',tsuki:'月步',fire451:'451'};
- const sync=()=>{const active=mode();const next=order[(order.indexOf(active)+1)%order.length];button.textContent=names[active]+' ↻';button.title=`当前：${names[active]}；点击切换到${names[next]}`;button.setAttribute('aria-label',button.title);};
+ const sync=()=>{const active=mode();const next=order[(order.indexOf(active)+1)%order.length];button.textContent=names[active]+' ↻';button.title=`${uiTextTW("当前：")}${names[active]}${uiTextTW("；点击切换到")}${names[next]}`;button.setAttribute('aria-label',button.title);};
  button.onclick=()=>{const active=mode(),next=order[(order.indexOf(active)+1)%order.length];if(active==='train')train?.click();if(active==='story')story?.click();if(active==='film')film?.click();if(active==='inkflow')inkflow?.click();if(active==='tsuki')tsuki?.click();if(active==='fire451')fire451?.click();if(next==='train')train?.click();if(next==='story')story?.click();if(next==='film')film?.click();if(next==='inkflow')inkflow?.click();if(next==='tsuki')tsuki?.click();if(next==='fire451')fire451?.click();sync();};
  heading.append(button);sync();
  const observer=new MutationObserver(()=>{if(!page.isConnected){observer.disconnect();return;}sync();});

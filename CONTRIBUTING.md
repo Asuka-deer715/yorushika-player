@@ -1,6 +1,6 @@
 # 参与贡献
 
-感谢你帮助改进 Yorushika Player！提交前可以先通过 Issue 描述问题或方案，避免重复劳动。
+感谢你帮助改进 Yorushika Player！提交前可以先通过 Issue 描述问题或方案，避免重复劳动。环境、项目结构和跨平台协作请参见[开发者文档中心](docs/developer/README.md)。
 
 ## 开发与提交
 

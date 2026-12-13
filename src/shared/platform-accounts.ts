@@ -2,6 +2,7 @@
 import type { Lyrics } from './collection.js';
 
 export type PlatformId = 'qq' | 'kugou';
+export type PlatformLoginMode = 'default' | 'wechat';
 
 /** 会员状态采用保守三态：无法确认时一律使用 unknown，避免误判。 */
 export type MemberStatus = 'yes' | 'no' | 'unknown';
@@ -33,7 +34,8 @@ export interface PlatformAccountsApi {
   songMv(platform:PlatformId,id:string,query:string):Promise<string|null>;
   mvError(platform:PlatformId,id:string):Promise<string>;
   hasSession(platform:PlatformId):Promise<boolean>;
-  qr(platform: PlatformId): Promise<string>;
+  qr(platform: PlatformId, mode?: PlatformLoginMode): Promise<string>;
+  cancelQr(platform: PlatformId): Promise<void>;
   poll(platform: PlatformId): Promise<number>;
   status(platform: PlatformId, force?: boolean): Promise<PlatformAccountStatus>;
   playlists(platform: PlatformId, force?: boolean): Promise<PlatformPlaylist[]>;

@@ -1,3 +1,4 @@
+import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {mountTsukiHomeLyrics} from './tsuki-home-lyrics.js';
 import type { MediaRecord } from '../../shared/library.js';
 import {mountTsukiHomeEntrance} from './tsuki-home-entrance.js';
@@ -112,7 +113,7 @@ export function mountTsukiHomeView(host: HTMLElement, deps: HomeViewDeps): void 
   const line = document.createElement('div'); line.className = 'tsuki-horizon-line';
   const rail = document.createElement('div'); rail.className = 'tsuki-horizon-track';
   rail.tabIndex = 0; rail.setAttribute('role', 'slider');
-  rail.setAttribute('aria-label', '月光地平线：歌曲进度，从右向左推进'); rail.setAttribute('aria-valuemin', '0'); rail.setAttribute('aria-valuemax', '100');
+  rail.setAttribute('aria-label', uiTextTW('月光地平线：歌曲进度，从右向左推进')); rail.setAttribute('aria-valuemin', '0'); rail.setAttribute('aria-valuemax', '100');
   const nodes = document.createElement('div'); nodes.className = 'tsuki-horizon-nodes';
 
   const vtitle = document.createElement('div');
@@ -246,7 +247,7 @@ export function mountTsukiHomeView(host: HTMLElement, deps: HomeViewDeps): void 
   };
 
   horizon.append(line, posterBtn, rail, nodes);
-  const liveLyrics=document.createElement('div');liveLyrics.className='tsuki-home-live-lyrics';liveLyrics.hidden=true;liveLyrics.setAttribute('aria-label','当前歌词');
+  const liveLyrics=document.createElement('div');liveLyrics.className='tsuki-home-live-lyrics';liveLyrics.hidden=true;liveLyrics.setAttribute('aria-label',uiTextTW('当前歌词'));
   hero.append(vtitle, quoteCol, horizon, liveLyrics);
   root.append(hero);
 
