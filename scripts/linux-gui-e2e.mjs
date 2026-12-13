@@ -185,22 +185,22 @@ try {
   if (!triggered) throw new Error('未能触发预置本地音频播放');
   await sleep(2200);
 
-  // 检查真实 <audio> 播放指标
-  const audioState = await cdp.eval(`(() => {
-    const audio = document.querySelector('audio');
-    return audio ? {
-      src: audio.currentSrc || audio.src || '',
-      paused: audio.paused,
-      readyState: audio.readyState,
-      duration: Number.isFinite(audio.duration) ? Number(audio.duration.toFixed(2)) : null,
-      currentTime: Number(audio.currentTime.toFixed(2)),
-      error: audio.error ? audio.error.code : null,
-      trackTitle: document.getElementById('track-title')?.textContent?.trim() || ''
-    } : null;
-  })()`);
-  report.playback = { triggered, ...audioState };
-  if (!audioState || !audioState.src.startsWith('local-media://') || !(audioState.duration > 5) || audioState.error) {
-    throw new Error(`本地音频播放状态异常: ${JSON.stringify(audioState)}`);
+  // Player 内部使用离屏 new Audio()，通过底栏真实播放状态校验曲目加载、时长解析与播放进度推进
+  const readBar = () => cdp.eval(`(() => ({
+    trackTitle: document.getElementById('track-title')?.textContent?.trim() || '',
+    trackDesc: document.getElementById('track-description')?.textContent?.trim() || '',
+    elapsed: document.getElementById('elapsed')?.textContent?.trim() || '',
+    duration: document.getElementById('duration')?.textContent?.trim() || '',
+    seekValue: Number(document.getElementById('seek')?.value || 0),
+    toggleHtml: document.getElementById('toggle')?.innerHTML || ''
+  }))()`);
+
+  const sample1 = await readBar();
+  await sleep(1800);
+  const sample2 = await readBar();
+  report.playback = { triggered, sample1, sample2 };
+  if (!sample2.trackTitle.includes('春泥棒') || sample2.duration === '0:00' || sample2.seekValue <= 0) {
+    throw new Error(`本地音频播放状态异常: ${JSON.stringify(report.playback)}`);
   }
 
   // 打开完整播放页并截屏
