@@ -10,6 +10,8 @@ const {
   resolveFfmpegBinary,
   biliCacheCandidateRoots,
   mainWindowFrameOptions,
+  linuxTrayLikelyHidden,
+  auxiliaryWindowPlatformOptions,
 } = require('../dist/main/platform.js');
 const { needsLinuxNoSandbox } = require('../scripts/start.cjs');
 
@@ -122,4 +124,24 @@ test('mainWindowFrameOptions 在 Linux 默认使用系统原生标题栏，Windo
   assert.equal(winDefault.useTitleBarOverlay, true);
   assert.equal(winDefault.titleBarStyle, 'hidden');
   assert.ok(winDefault.titleBarOverlay);
+});
+
+test('linuxTrayLikelyHidden 仅在原生 GNOME 静默无托盘环境返回 true，支持强制开关', () => {
+  assert.equal(linuxTrayLikelyHidden('win32', { XDG_CURRENT_DESKTOP: 'GNOME' }), false);
+  assert.equal(linuxTrayLikelyHidden('linux', { XDG_CURRENT_DESKTOP: 'GNOME' }), true);
+  assert.equal(linuxTrayLikelyHidden('linux', { XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }), false);
+  assert.equal(linuxTrayLikelyHidden('linux', { XDG_CURRENT_DESKTOP: 'KDE' }), false);
+  assert.equal(
+    linuxTrayLikelyHidden('linux', { XDG_CURRENT_DESKTOP: 'GNOME', YORUSHIKA_LINUX_FORCE_TRAY: '1' }),
+    false,
+  );
+});
+
+test('auxiliaryWindowPlatformOptions 默认透明，Linux 支持 YORUSHIKA_LINUX_OPAQUE_AUX 回退不透明', () => {
+  assert.deepEqual(auxiliaryWindowPlatformOptions('win32', { YORUSHIKA_LINUX_OPAQUE_AUX: '1' }), { transparent: true });
+  assert.deepEqual(auxiliaryWindowPlatformOptions('linux', {}), { transparent: true });
+  assert.deepEqual(auxiliaryWindowPlatformOptions('linux', { YORUSHIKA_LINUX_OPAQUE_AUX: '1' }), {
+    transparent: false,
+    backgroundColor: '#1f2830',
+  });
 });

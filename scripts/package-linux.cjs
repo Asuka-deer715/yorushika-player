@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
@@ -194,5 +195,21 @@ echo "已安装桌面快捷方式：$TARGET_DESKTOP"
 const installDesktopPath = path.join(destination, 'install-desktop.sh');
 fs.writeFileSync(installDesktopPath, installDesktopScript, 'utf8');
 fs.chmodSync(installDesktopPath, 0o755);
+
+// 默认生成可直接作为 GitHub Release 附件分发的 .tar.gz 压缩包与 .sha256 校验文件
+if (process.env.YORUSHIKA_SKIP_TARBALL !== '1') {
+  const folderName = path.basename(destination);
+  const tarballName = `${folderName}.tar.gz`;
+  const tarballPath = path.join(path.dirname(destination), tarballName);
+  const tar = spawnSync('tar', ['-czf', tarballPath, '-C', path.dirname(destination), folderName], { stdio: 'inherit' });
+  if (tar.status !== 0) {
+    throw new Error('生成 Linux .tar.gz 归档失败，请确认系统已安装 tar');
+  }
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(tarballPath)).digest('hex');
+  const checksumPath = `${tarballPath}.sha256`;
+  fs.writeFileSync(checksumPath, `${digest}  ${tarballName}\n`, 'utf8');
+  console.log(tarballPath);
+  console.log(checksumPath);
+}
 
 console.log(destination);

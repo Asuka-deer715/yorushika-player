@@ -29,9 +29,21 @@ jobs:
       - run: npm test
       - run: python scripts/check_theme_consistency.py
       - run: python scripts/check_source_routing.py
-      - name: Build Linux application directory
+      - name: Build and verify Linux release bundle
         if: runner.os == 'Linux'
         run: |
           npm run package:linux
-          test -x release/Yorushika-*-linux-*/yorushika-player.sh
-          test -f release/Yorushika-*-linux-*/resources/app/package.json
+          BUNDLE_DIR="$(ls -d release/Yorushika-*-linux-* | grep -v '\.tar\.gz' | head -n 1)"
+          test -x "$BUNDLE_DIR/yorushika-player.sh"
+          test -x "$BUNDLE_DIR/install-desktop.sh"
+          test -f "$BUNDLE_DIR/resources/app/package.json"
+          bash -n "$BUNDLE_DIR/yorushika-player.sh"
+          bash -n "$BUNDLE_DIR/install-desktop.sh"
+          TMP_XDG="$(mktemp -d)"
+          XDG_DATA_HOME="$TMP_XDG" "$BUNDLE_DIR/install-desktop.sh"
+          test -f "$TMP_XDG/applications/yorushika-player.desktop"
+          test -f "$TMP_XDG/icons/hicolor/256x256/apps/yorushika-player.png"
+          XDG_DATA_HOME="$TMP_XDG" "$BUNDLE_DIR/install-desktop.sh" --uninstall
+          test ! -f "$TMP_XDG/applications/yorushika-player.desktop"
+          rm -rf "$TMP_XDG"
+          (cd release && sha256sum -c Yorushika-*-linux-*.tar.gz.sha256)

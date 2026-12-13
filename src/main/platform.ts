@@ -102,3 +102,43 @@ export function mainWindowFrameOptions(
     titleBarOverlay: { color: '#f5f5f1', symbolColor: '#202c35', height: 58 },
   };
 }
+
+/**
+ * 判断当前 Linux 桌面是否可能静默隐藏托盘图标：
+ * 原生 GNOME（不含自带 AppIndicator 扩展的 Ubuntu GNOME）中 Electron 创建 Tray 不会抛错但图标不可见，
+ * 若允许“隐藏到托盘”会导致窗口消失无法找回。用户安装扩展后可设 YORUSHIKA_LINUX_FORCE_TRAY=1 强制启用。
+ */
+export function linuxTrayLikelyHidden(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (platform !== 'linux') return false;
+  if (env.YORUSHIKA_LINUX_FORCE_TRAY === '1') return false;
+  const desktop = [env.XDG_CURRENT_DESKTOP, env.XDG_SESSION_DESKTOP, env.DESKTOP_SESSION]
+    .filter(Boolean)
+    .join(':')
+    .toLowerCase();
+  return desktop.includes('gnome') && !desktop.includes('ubuntu');
+}
+
+export interface AuxiliaryWindowPlatformOptions {
+  transparent: boolean;
+  backgroundColor?: string;
+}
+
+/**
+ * 返回辅助浮窗（迷你模式 / 桌面歌词）的平台窗口选项：
+ * 默认使用透明背景；Linux 无合成器 X11 环境出现黑底时可通过 YORUSHIKA_LINUX_OPAQUE_AUX=1 回退不透明深色底。
+ */
+export function auxiliaryWindowPlatformOptions(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): AuxiliaryWindowPlatformOptions {
+  if (platform === 'linux' && env.YORUSHIKA_LINUX_OPAQUE_AUX === '1') {
+    return {
+      transparent: false,
+      backgroundColor: '#1f2830',
+    };
+  }
+  return { transparent: true };
+}
