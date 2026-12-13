@@ -47,3 +47,36 @@ jobs:
           test ! -f "$TMP_XDG/applications/yorushika-player.desktop"
           rm -rf "$TMP_XDG"
           (cd release && sha256sum -c Yorushika-*-linux-*.tar.gz.sha256)
+      - name: Linux GUI smoke test (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox scrot fonts-noto-cjk
+          BUNDLE_DIR="$(ls -d release/Yorushika-*-linux-* | grep -v '\.tar\.gz' | head -n 1)"
+          TMP_DATA="$(mktemp -d)"
+          mkdir -p release/linux-gui-smoke
+          xvfb-run -a -s "-screen 0 1440x960x24" bash -lc "
+            set -euo pipefail
+            openbox >/tmp/openbox.log 2>&1 &
+            sleep 1
+            YORUSHIKA_DATA_DIR='$TMP_DATA' '$BUNDLE_DIR/yorushika-player.sh' --no-sandbox --disable-gpu >release/linux-gui-smoke/yorushika-linux.log 2>&1 &
+            APP_PID=\$!
+            sleep 10
+            if ! kill -0 \$APP_PID; then
+              cat release/linux-gui-smoke/yorushika-linux.log || true
+              exit 1
+            fi
+            scrot -z release/linux-gui-smoke/linux-home.png
+            kill \$APP_PID || true
+            wait \$APP_PID || true
+          "
+          cat release/linux-gui-smoke/yorushika-linux.log || true
+          test -s release/linux-gui-smoke/linux-home.png
+          rm -rf "$TMP_DATA"
+      - name: Upload Linux GUI smoke screenshot
+        if: runner.os == 'Linux' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gui-smoke
+          path: release/linux-gui-smoke/
+          if-no-files-found: ignore
