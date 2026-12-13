@@ -9,6 +9,7 @@ const {
   ffmpegExecutableName,
   resolveFfmpegBinary,
   biliCacheCandidateRoots,
+  mainWindowFrameOptions,
 } = require('../dist/main/platform.js');
 const { needsLinuxNoSandbox } = require('../scripts/start.cjs');
 
@@ -104,4 +105,21 @@ test('needsLinuxNoSandbox 仅在 Linux 受限 userns 且 chrome-sandbox 非 root
     }),
     false,
   );
+});
+
+test('mainWindowFrameOptions 在 Linux 默认使用系统原生标题栏，Windows 保留自定义标题栏', () => {
+  const linuxDefault = mainWindowFrameOptions('linux', {});
+  assert.equal(linuxDefault.useTitleBarOverlay, false);
+  assert.equal(linuxDefault.titleBarStyle, 'default');
+  assert.equal(linuxDefault.titleBarOverlay, undefined);
+
+  const linuxCustom = mainWindowFrameOptions('linux', { YORUSHIKA_LINUX_CUSTOM_TITLEBAR: '1' });
+  assert.equal(linuxCustom.useTitleBarOverlay, true);
+  assert.equal(linuxCustom.titleBarStyle, 'hidden');
+  assert.ok(linuxCustom.titleBarOverlay);
+
+  const winDefault = mainWindowFrameOptions('win32', {});
+  assert.equal(winDefault.useTitleBarOverlay, true);
+  assert.equal(winDefault.titleBarStyle, 'hidden');
+  assert.ok(winDefault.titleBarOverlay);
 });

@@ -44,10 +44,11 @@ let playerTray;
 const windowColors=new WeakMap();
 const introWindows=new WeakSet();
 const dialogBackdrops=new WeakMap();
-const { appIconPath } = require('../../dist/main/platform.js');
+const { appIconPath, mainWindowFrameOptions } = require('../../dist/main/platform.js');
+const mainFrameOptions = mainWindowFrameOptions();
 const {captionColors,defaults:captionDefaults}=require('./window/titlebar-colors.cjs');
 function updateCaption(window){
-  if (typeof window.setTitleBarOverlay !== 'function') return;
+  if (!mainFrameOptions.useTitleBarOverlay || typeof window.setTitleBarOverlay !== 'function') return;
   if(introWindows.has(window)){
     // 开场动画期间让原生标题栏按钮与当前主题底色融合，避免固定深色色块穿帮
     const introBg=(windowColors.get(window)??captionDefaults).color;
@@ -75,8 +76,8 @@ function createWindow(defaultLanguage) {
     backgroundColor: '#f5f5f1',
     show: false,
     autoHideMenuBar: true,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#f5f5f1', symbolColor: '#202c35', height: 58 },
+    titleBarStyle: mainFrameOptions.titleBarStyle,
+    ...(mainFrameOptions.titleBarOverlay ? { titleBarOverlay: mainFrameOptions.titleBarOverlay } : {}),
     webPreferences: {
       preload: path.resolve(__dirname, '../../dist/main/preload.js'),
       additionalArguments: [`--yorushika-default-language=${defaultLanguage}`],

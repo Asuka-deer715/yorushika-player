@@ -73,3 +73,32 @@ export function biliCacheCandidateRoots(
     path.join(app.getPath('appData'), 'bilibili', 'download'),
   ];
 }
+
+export interface MainWindowFrameOptions {
+  useTitleBarOverlay: boolean;
+  titleBarStyle: 'hidden' | 'default';
+  titleBarOverlay?: { color: string; symbolColor: string; height: number };
+}
+
+/**
+ * 返回主窗口标题栏配置：
+ * Windows/macOS 使用无边框自定义标题栏；Linux 默认使用系统原生标题栏，
+ * 避免 GNOME/KDE/Wayland 下 titleBarOverlay 缺失窗口控制按钮导致无法关闭或拖拽。
+ */
+export function mainWindowFrameOptions(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): MainWindowFrameOptions {
+  const useCustomOnLinux = env.YORUSHIKA_LINUX_CUSTOM_TITLEBAR === '1';
+  if (platform === 'linux' && !useCustomOnLinux) {
+    return {
+      useTitleBarOverlay: false,
+      titleBarStyle: 'default',
+    };
+  }
+  return {
+    useTitleBarOverlay: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#f5f5f1', symbolColor: '#202c35', height: 58 },
+  };
+}
