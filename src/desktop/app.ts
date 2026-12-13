@@ -69,8 +69,7 @@ import { installCloseDialog } from './shell/close-dialog.js';
 import {VideosView} from './video/videos-view.js';
 import { SettingsView } from './settings/settings-view.js';
 import {scheduleUpdateNotice} from './settings/update-notice.js';
-import { matchingVideos } from './playback/mv-matching.js';
-import { findLocalMvForCatalog, resolveLocalMvCandidates, resolveOnlineWindowMv } from './playback/window-train-mv.js';
+import { openFilmShelf } from './video/film-shelf-view.js';
 import { CatalogView } from './catalog/catalog-view.js';
 import { onlineLyricsForm } from './lyrics/online-lyrics-view.js';
 import { enhanceSelect } from './components/soft-select.js';
@@ -139,14 +138,16 @@ const sourcesView=new OnlineSourcesView(window.sources,notify,()=>{player.audio.
 async function playCatalogOnline(title:string,artist:string,albumHint?:string,queue?:MediaRecord[],index?:number){
  const item=queue?.[index??-1]??{id:'catalog-audio:'+title,name:`${artist} - ${title}`,routing:{title,artist,album:albumHint},kind:'audio' as const,url:'',missing:true};await player.play(item,queue??[item]);open('now');
 }
-async function playCatalogMv(title:string,artist:string,releaseId?:string){
- const local=await findLocalMvForCatalog(title,records,releaseId);if(local){await player.play(local,[local]);open('now');return;}
- await player.play({id:'catalog-mv:'+title,name:`${artist} - ${title}`,kind:'mv',url:'',missing:true},[]);open('now');
+async function playCatalogMv(title:string, artist:string, releaseId:string) {
+ const item: MediaRecord = {
+  id:'catalog-audio:'+releaseId+':'+title, name:artist+' - '+title,
+  routing:{title,artist}, kind:'audio', url:'', missing:true,
+ };
+ openFilmShelf(player, window.collection, item, records, bilibiliState, {releaseId,track:title});
 }
 let videoLayout='split';
 let mvAudioOnly=false;
 let mvOrigin:MediaRecord|null=null;
-let mvOriginQueue:MediaRecord[]=[];
 let records:MediaRecord[]=[];
 // 查找期间再次点书签或主动切歌，丢弃旧请求，避免迟到结果抢走当前播放。
 let bookmarkGeneration=0;
@@ -167,10 +168,9 @@ async function playBookmark(item:Bookmark){
   if(online[1]==='netease')void window.netease.lyrics(online[2]).catch(()=>{});
   else void window.platformAccounts.lyrics(online[1] as 'qq'|'kugou',online[2]).catch(()=>{});
  }
- mvOrigin=null;mvOriginQueue=[];
+ mvOrigin=null;
  if(media.kind==='mv'&&item.audioId){
   mvOrigin=bookmarkMedia({...item,id:item.audioId,audioId:undefined},records);
-  mvOriginQueue=mvOrigin?[mvOrigin]:[];
  }
  const local=records.some(row=>row===media);
  void player.play(media,local?records.filter(row=>row.kind===media.kind&&!row.missing):[media],item.time??0);
@@ -351,98 +351,25 @@ async function importAudioFolder(button:HTMLButtonElement){
 }
 async function importFiles(kind:MediaKind){try{const result=await window.library.importFiles(kind,localStorage.getItem('audio-import-prefix')??'ヨルシカ');records=result.items;render();if(kind==='audio'&&result.importedIds?.length)void autoFindMetadata(result.importedIds);if(result.cache){const summary=formatText("找到 {1} 组缓存，成功导入 {2} 个视频，可在“MV 与现场”查看。",result.cache.found,result.cache.converted);notify(result.failures.length?summary+' '+result.failures.map(item=>`${item.name}：${item.message}`).join('；'):summary);}else if(result.failures.length)notify(result.failures.map(item=>`${item.name}：${item.message}`).join('；'))}catch(error){notify(uiTextTW('导入失败：')+(error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /,''))}}
 const lyricOffsetControl=new LyricOffsetControl(window.collection,offset=>lyricsDisplay.setOffset(offset),notify);
-const mvButton=document.createElement('button');mvButton.className='player-mv';mvButton.textContent='MV';mvButton.title=t('选择本地 MV');mvButton.setAttribute('aria-label',t('选择本地 MV'));mvButton.setAttribute('aria-expanded','false');const mvPanel=document.createElement('div');mvPanel.className='current-queue mv-picker';mvPanel.hidden=true;document.body.append(mvPanel);document.querySelector('.volume')!.before(mvButton,lyricOffsetControl.element,createDesktopLyricsToggle());
-async function showMvChoices(){
- const current=player.current;
- const linkedAudio=current?.kind==='mv'&&!mvOrigin?await window.collection.audioForVideo(current.id):null;
- const audio=current?.kind==='audio'?current:(mvOrigin??records.find(item=>item.id===linkedAudio)??null);
- mvPanel.replaceChildren();
- const heading=document.createElement('strong');heading.textContent=t('选择 MV（本地优先）');mvPanel.append(heading);
- const line=(message:string)=>{mvPanel.hidden=true;mvButton.setAttribute('aria-expanded','false');notify(message,2000);};
- if(!audio){line(t('请先播放一首歌曲，再选择关联视频。'));return;}
- const isOnlineAudio=/^(?:netease|qq|kugou):/.test(audio.id);
- if(current?.kind==='mv'){
-  const back=document.createElement('button');back.textContent=t('切回音频（保留进度）');
-  back.onclick=()=>{const position=player.media.currentTime;void player.play(audio,mvOriginQueue.length?mvOriginQueue:records.filter(item=>item.kind==='audio'&&!item.missing),position);mvOrigin=null;mvPanel.hidden=true;mvButton.setAttribute('aria-expanded','false');open('now');};
-  mvPanel.append(back);
+const mvButton = document.createElement('button');
+mvButton.className = 'player-mv';
+mvButton.textContent = 'MV';
+mvButton.title = t('歌曲影像');
+mvButton.setAttribute('aria-label', mvButton.title);
+mvButton.setAttribute('aria-haspopup','dialog');
+document.querySelector('.volume')!.before(mvButton,lyricOffsetControl.element,createDesktopLyricsToggle());
+mvButton.onclick = () => {
+ if (player.current?.kind === 'mv') {
+  mvAudioOnly = !mvAudioOnly;
+  mvButton.innerHTML = mvAudioOnly ? 'MV' : icon('music');
+  mvButton.title = mvAudioOnly ? t('恢复 MV 画面') : t('切换为音频画面');
+  mvButton.setAttribute('aria-label',mvButton.title);
+  if(route==='now') render();
+  return;
  }
- const linked=isOnlineAudio?[]:await window.collection.videos(audio.id).catch(()=>[] as string[]);
- if(!mvPanel.isConnected||mvPanel.hidden)return;
- const videos=records.filter(item=>item.kind==='mv'&&!item.missing);
- // 统一复用本地优先解析（包含显式关联、专辑关联、同名本地音频关联、曲名与别名智能匹配）
- const resolvedLocals=await resolveLocalMvCandidates(audio.name,records,{item:audio});
- if(!mvPanel.isConnected||mvPanel.hidden)return;
- const localCandidates=resolvedLocals.map(c=>c.record).filter((v):v is MediaRecord=>Boolean(v));
- const suggested=new Set(matchingVideos(audio.name,videos).map(item=>item.id));
- const playLocalVideo=async(video:MediaRecord)=>{
-  try{
-   // 仅对本地音频写入关联表，在线音频直接播放本地 MV（避免外键报错）
-   if(!isOnlineAudio)await window.collection.linkVideo(audio.id,video.id);
-   if(current?.kind==='audio'){mvOrigin=audio;mvOriginQueue=player.queue.slice();}
-   mvPanel.hidden=true;mvButton.setAttribute('aria-expanded','false');
-   notify(`${uiTextTW("已优先播放本地 MV：")}${video.name}`,2200);
-   void player.play(video,[video]);open('now');
-  }catch(error){line((error as Error).message);}
- };
- const playOnlineFallback=async(triggerBtn?:HTMLButtonElement)=>{
-  if(triggerBtn){triggerBtn.disabled=true;triggerBtn.textContent=uiTextTW('正在查找在线 MV…');}
-  try{
-   const onlineUrl=await resolveOnlineWindowMv(audio);
-   if(!onlineUrl){
-    if(triggerBtn){triggerBtn.disabled=false;triggerBtn.textContent=uiTextTW('未找到已登录平台的歌曲关联 MV');}
-    else line('本地与已登录平台均未找到这首歌的 MV。');
-    return;
-   }
-   const mvUrl=new URL(onlineUrl);const mvId=mvUrl.pathname.slice(1);const mvPlatform=mvUrl.host;
-   if(current?.kind==='audio'){mvOrigin=audio;mvOriginQueue=player.queue.slice();}
-   const video:MediaRecord={id:mvPlatform+':'+mvId,name:audio.name,kind:'mv',url:onlineUrl,missing:false};
-   mvPanel.hidden=true;mvButton.setAttribute('aria-expanded','false');
-   void player.play(video,[video]);open('now');
-  }catch{
-   if(triggerBtn){triggerBtn.disabled=false;triggerBtn.textContent=uiTextTW('在线 MV 查找失败，请重试');}
-   else line('在线 MV 查找失败，请检查网络。');
-  }
- };
- // 当前正在播放音频且恰好命中 1 个本地 MV 时，直接秒开本地 MV（零网络请求）
- if(current?.kind==='audio'&&localCandidates.length===1){await playLocalVideo(localCandidates[0]);return;}
- const makeRow=(video:MediaRecord,container:HTMLElement)=>{
-  const row=document.createElement('div');
-  const play=document.createElement('button');
-  play.textContent=(linked.includes(video.id)?t('本地已关联 · '):suggested.has(video.id)?t('本地匹配 · '):t('本地视频 · '))+video.name;
-  play.onclick=()=>void playLocalVideo(video);
-  row.append(play);
-  if(!isOnlineAudio&&linked.includes(video.id)){
-   const remove=document.createElement('button');remove.className='quiet';remove.textContent=t('取消关联');
-   remove.onclick=async()=>{await window.collection.unlinkVideo(audio.id,video.id);void showMvChoices();};
-   row.append(remove);
-  }
-  container.append(row);
- };
- if(localCandidates.length){
-  for(const video of localCandidates)makeRow(video,mvPanel);
- }else{
-  const p=document.createElement('p');p.textContent=t('未在本地找到同名 MV，可选择下方在线 MV 或手动关联本地视频。');mvPanel.append(p);
- }
- // 在线 MV 作为次级兜底选项排在本地 MV 之后
- const onlineBtn=document.createElement('button');
- onlineBtn.className='quiet';
- onlineBtn.textContent=t('播放在线 MV（按音源顺位）');
- onlineBtn.onclick=()=>void playOnlineFallback(onlineBtn);
- mvPanel.append(onlineBtn);
- const candidateIds=new Set(localCandidates.map(v=>v.id));
- const others=videos.filter(v=>!candidateIds.has(v.id));
- if(others.length){
-  const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent=t('手动选择其他本地视频');details.append(summary);
-  const hint=document.createElement('p');hint.textContent=isOnlineAudio?t('点击后将直接播放所选本地视频。'):t('请选择当前歌曲对应的视频，点击后将保存关联。');details.append(hint);
-  for(const video of others)makeRow(video,details);
-  mvPanel.append(details);
- }
-}
-let mvDismiss:ReturnType<typeof setTimeout>|undefined;
-const closeMv=()=>{clearTimeout(mvDismiss);mvPanel.hidden=true;mvButton.setAttribute('aria-expanded','false');};
-const scheduleMvClose=()=>{clearTimeout(mvDismiss);mvDismiss=setTimeout(()=>{if(!mvPanel.matches(':hover')&&!mvButton.matches(':hover'))closeMv();},1000);};
-for(const target of [mvButton,mvPanel]){target.addEventListener('pointerleave',scheduleMvClose);target.addEventListener('pointerenter',()=>clearTimeout(mvDismiss));}
-mvButton.onclick=()=>{if(player.current?.kind==='mv'){closeMv();mvAudioOnly=!mvAudioOnly;mvButton.innerHTML=mvAudioOnly?'MV':icon('music');mvButton.title=mvAudioOnly?t('恢复 MV 画面'):t('切换为音频画面');mvButton.setAttribute('aria-label',mvButton.title);if(route==='now')render();return;}clearTimeout(mvDismiss);mvPanel.hidden=!mvPanel.hidden;mvButton.setAttribute('aria-expanded',String(!mvPanel.hidden));if(!mvPanel.hidden)void showMvChoices();};
+ if (!player.current) { notify(t('请先播放一首歌曲，再选择关联视频。'),2000); return; }
+ openFilmShelf(player,window.collection,player.current,records,bilibiliState);
+};
 const playbackMore=createPlaybackMore(player,window.collection,()=>mvOrigin?.id,notify);document.querySelector('.volume')!.before(playbackMore);
 const queueButton=document.createElement('button');queueButton.className='queue-toggle';queueButton.innerHTML=icon('queue');queueButton.title=t('播放列表');queueButton.setAttribute('aria-label',t('播放列表'));queueButton.setAttribute('aria-expanded','false');queueButton.setAttribute('aria-controls','current-queue');const queuePanel=document.createElement('div');queuePanel.id='current-queue';queuePanel.className='current-queue';queuePanel.hidden=true;document.body.append(queuePanel);document.querySelector('.volume')!.before(queueButton);
 function renderQueue(){queuePanel.replaceChildren();const heading=document.createElement('strong');heading.textContent=t('播放列表');queuePanel.append(heading);if(!player.queue.length){const empty=document.createElement('p');empty.textContent=t('还没有播放的歌曲');queuePanel.append(empty);}for(const item of player.queue){const button=document.createElement('button');button.type='button';button.textContent=item.name;button.setAttribute('aria-current',String(item.id===player.current?.id));button.onclick=()=>{void player.play(item,player.queue);renderQueue();};queuePanel.append(button);}}
@@ -586,7 +513,7 @@ player.addEventListener('play-request',()=>{
  if(route==='now')queueMicrotask(()=>render());
 });
 let displayedTrack:string|null=null;
-player.addEventListener('change',()=>{if(bilibiliState?.active){updateBilibiliBar();return;}lyricOffsetControl.sync(player.current?.id??null);if(player.current&&(Date.now()-lastSessionSave>1500||displayedTrack!==player.current.id)){saveSession();lastSessionSave=Date.now();}if(displayedTrack!==player.current?.id){mvAudioOnly=false;mvButton.innerHTML=player.current?.kind==='mv'?icon('music'):'MV';mvButton.title=player.current?.kind==='mv'?t('切换为音频画面'):t('选择本地 MV');mvButton.setAttribute('aria-label',mvButton.title);displayedTrack=player.current?.id??null;if(player.current?.kind==='audio'&&!/^(?:netease|qq|kugou):/.test(player.current.id)&&!playbackMetadataAttempted.has(player.current.id)){playbackMetadataAttempted.add(player.current.id);void autoFindMetadata([player.current.id],false);}if(route==='now'||route==='settings'||route==='online')render();void updateCover();}const media=player.media;lyricsDisplay.update(media.currentTime);element('track-title').textContent=player.current?(player.current.kind==='audio'?songDisplayName(player.current.name):player.current.name):uiTextTW('选择一首，开始聆听');element('track-description').textContent=onlineLabel(player.current?.id)||(player.current?.kind==='mv'?t('本地视频'):t('本地音乐 · Yorushika'));element('toggle').innerHTML=icon(media.paused?'play':'pause');element('elapsed').textContent=time(media.currentTime);element('duration').textContent=time(media.duration);if(!seekAdjusting){element<HTMLInputElement>('seek').value=String(Number.isFinite(media.duration)&&media.duration>0?media.currentTime/media.duration*1000:0);element<HTMLInputElement>('seek').style.setProperty('--seek-progress',Number(element<HTMLInputElement>('seek').value)/10+'%');syncTsukiFootprints();}});
+player.addEventListener('change',()=>{if(bilibiliState?.active){updateBilibiliBar();return;}lyricOffsetControl.sync(player.current?.id??null);if(player.current&&(Date.now()-lastSessionSave>1500||displayedTrack!==player.current.id)){saveSession();lastSessionSave=Date.now();}if(displayedTrack!==player.current?.id){mvAudioOnly=false;mvButton.setAttribute('aria-haspopup',player.current?.kind==='mv'?'false':'dialog');mvButton.innerHTML=player.current?.kind==='mv'?icon('music'):'MV';mvButton.title=player.current?.kind==='mv'?t('切换为音频画面'):t('歌曲影像');mvButton.setAttribute('aria-label',mvButton.title);displayedTrack=player.current?.id??null;if(player.current?.kind==='audio'&&!/^(?:netease|qq|kugou):/.test(player.current.id)&&!playbackMetadataAttempted.has(player.current.id)){playbackMetadataAttempted.add(player.current.id);void autoFindMetadata([player.current.id],false);}if(route==='now'||route==='settings'||route==='online')render();void updateCover();}const media=player.media;lyricsDisplay.update(media.currentTime);element('track-title').textContent=player.current?(player.current.kind==='audio'?songDisplayName(player.current.name):player.current.name):uiTextTW('选择一首，开始聆听');element('track-description').textContent=onlineLabel(player.current?.id)||(player.current?.kind==='mv'?t('本地视频'):t('本地音乐 · Yorushika'));element('toggle').innerHTML=icon(media.paused?'play':'pause');element('elapsed').textContent=time(media.currentTime);element('duration').textContent=time(media.duration);if(!seekAdjusting){element<HTMLInputElement>('seek').value=String(Number.isFinite(media.duration)&&media.duration>0?media.currentTime/media.duration*1000:0);element<HTMLInputElement>('seek').style.setProperty('--seek-progress',Number(element<HTMLInputElement>('seek').value)/10+'%');syncTsukiFootprints();}});
 setInterval(updateHomeGreeting,60000);document.addEventListener('visibilitychange',updateHomeGreeting);applyLyricFonts();applyLyricColor();document.documentElement.lang=interfaceLanguage();window.interfacePreferences?.setLanguage?.(document.documentElement.lang);document.body.dataset.font=localStorage.getItem('desktop-font')??'sans';render();void load();
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.fullscreenElement){event.preventDefault();void document.exitFullscreen();}else if(event.key==='Escape'&&route==='now'){event.preventDefault();closePlayer();}});

@@ -73,7 +73,7 @@ Video import accepts ordinary files or a Bilibili download cache directory. Bili
 
 ## Usage
 
-- **Local MV**: import audio and video, then select **MV** on the player bar. A single linked or clearly name-matched video plays directly; multiple candidates can be selected. An associated audio track's lyrics can be used when the video has none.
+- **Song films** — Choose MV on the player bar or Films beside an album track. Preview a version, then close to resume the song. Stars stay on this device. Use `Artist - Title [LIVE 2024 Show]` for local recordings or link them manually in the video list.
 - **Lyrics and artwork**: play a local track and search under Online links. Local lyric import is in Settings; MV lyric timing can be adjusted from the player bar. Online services can change or become unavailable.
 - **Bilibili cache**: select the download directory, then an output directory. Original cache files are retained; large videos need sufficient disk space.
 - **Embedded subtitles**: select a track on the player screen. Image and ASS/SSA subtitles are cached on first preparation; time depends on video duration, resolution and hardware. The original video is not modified. Special ASS fonts may differ if they are not available locally.
