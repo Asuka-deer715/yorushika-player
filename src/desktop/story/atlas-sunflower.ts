@@ -1,6 +1,7 @@
 import { t } from '../localization/i18n.js';
 import { matchesWords, searchWords } from '../search/catalog-index.js';
 import { sunflowerVideo } from './atlas-evidence.js';
+import { citation } from './atlas-reading.js';
 import { storyText } from './story-volumes.js';
 
 // The underscore is the upload title, never a useful music search key.
@@ -81,20 +82,13 @@ export function openSunflower(trigger: HTMLElement) {
     <small>n-buna　 /　 2025.07</small>
     <h2 lang="ja">向日葵</h2>
     <p></p><blockquote lang="ja">「結婚してください」</blockquote>
-    <button type="button" class="sun-original"></button>
     <span role="status"></span>
   </section></article>`;
   sheet.querySelector('p')!.textContent = storyText([
     '歌名之前，他只写了一行。', '曲名の前に、ただ一行。', 'Just one line before the title.',
   ]);
-  const link = sheet.querySelector<HTMLButtonElement>('.sun-original')!;
-  link.textContent = storyText(['听原曲', '原曲を聴く', 'Listen on YouTube']) + ' ↗';
-  link.onclick = async () => {
-    const status = sheet.querySelector('span')!;
-    status.textContent = '';
-    try { await window.storySources.open(sunflowerVideo); }
-    catch { status.textContent = t('暂时无法打开资料。'); }
-  };
+  const status = sheet.querySelector<HTMLElement>('[role="status"]')!;
+  status.before(citation(storyText(['听原曲', '原曲を聴く', 'Listen']), sunflowerVideo, status, 'sun-original'));
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'sun-close';

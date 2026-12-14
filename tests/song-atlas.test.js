@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { exhibition, uniqueEdition } from '../dist/browser/desktop/story/atlas-editions.js';
 import { readingFor } from '../dist/browser/desktop/story/atlas-reading.js';
 import { sources } from '../dist/browser/desktop/story/story-library.js';
-import { isTrackReference } from '../dist/browser/desktop/story/atlas-evidence.js';
+import { bilibiliRepost, isTrackReference, sunflowerVideo } from '../dist/browser/desktop/story/atlas-evidence.js';
 import { atlasNote, trackReferences } from '../dist/browser/desktop/story/atlas-notes.js';
 import { printMarkup } from '../dist/browser/desktop/story/atlas-prints.js';
 import { releases } from '../dist/browser/desktop/catalog/catalog-data.js';
@@ -579,6 +579,37 @@ test('区分单曲与专辑故事，正文不补写望远镜、地球或电影�
   assert.match(trackReferences('30', 16).image, /ototoy/);
 });
 
+test('图录的 YouTube 画面与向日葵各有对应的 B 站转载，只允许登记的完整地址', () => {
+  const originals = [sunflowerVideo];
+  for (const { album, index } of exhibition()) {
+    const { image, source } = trackReferences(album.id, index);
+    for (const url of [source, image]) {
+      if (url?.startsWith('https://www.youtube.com/')) originals.push(url);
+      else if (url) assert.equal(bilibiliRepost(url), undefined);
+    }
+  }
+  const expected = new Map([
+    ['qdTknzp6oPg', 'BV1mV4y197cL'], // 冬のおくりもの, 12:38
+    ['POCs38Rputs', 'BV12s411r7b5'],
+    ['wPG94NfY6GI', 'BV1Av4y1L77T'],
+    ['UtxNReo-K-I', 'BV1eE41197wf'],
+    ['XNnyJ7sYVfE', 'BV1sts6eVEHd'],
+    ['sh-_Arc_Rh0', 'BV1uW33zdEps'],
+  ]);
+  assert.equal(new Set(originals).size, expected.size);
+  for (const original of originals) {
+    const bv = expected.get(new URL(original).searchParams.get('v'));
+    assert.ok(bv, original);
+    const repost = bilibiliRepost(original);
+    assert.equal(repost, 'https://www.bilibili.com/video/' + bv + '/');
+    assert.ok(isTrackReference(original) && isTrackReference(repost));
+    assert.equal(bilibiliRepost(original + '&list=other'), undefined);
+    assert.equal(isTrackReference(repost + '?p=2'), false);
+    assert.equal(isTrackReference(repost.replace('https:', 'http:')), false);
+  }
+  assert.equal(isTrackReference('https://www.bilibili.com/video/BV1xx411c7mD/'), false);
+});
+
 test('图录保留官网曲名，兼容画集和数字发行的写法', () => {
   assert.equal(uniqueEdition({ title: '第二夜' })?.track, '第ニ夜');
   assert.equal(uniqueEdition({ title: '始発とカフカ' })?.track, '始発カフカ');
@@ -852,7 +883,6 @@ test('曲间呼应在同一故事内双向可达，只指向可读版本，每�
 
 test('向日葵是可搜索的独立插页，不虚构唱片或将下划线当作歌名', async () => {
   const { matchesSunflower } = await import('../dist/browser/desktop/story/atlas-sunflower.js');
-  const { sunflowerVideo } = await import('../dist/browser/desktop/story/atlas-evidence.js');
   for (const input of ['向日葵', 'ひまわり', 'ヒマワリ', 'Sunflower', 'n-buna 向日葵', 'Himawari']) {
     assert.equal(matchesSunflower(input), true, input);
   }

@@ -321,8 +321,25 @@ export function trackReferences(id: string, index: number) {
 // destinations merely because they belong to a known host.
 // A single personal upload, outside the discography and listening tracker.
 export const sunflowerVideo = 'https://www.youtube.com/watch?v=sh-_Arc_Rh0';
+
+// Pair the exact video, not just a song title. 春の夢 uses the full animated
+// short 冬のおくりもの, not the standalone theme song.
+const reposts = new Map([
+  [artwork['collab-n-haru-no-yume'][1], 'https://www.bilibili.com/video/BV1mV4y197cL/'],
+  [artwork['collab-n-gunjou'][1], 'https://www.bilibili.com/video/BV12s411r7b5/'],
+  [artwork['collab-s-romance'][1], 'https://www.bilibili.com/video/BV1Av4y1L77T/'],
+  [artwork['collab-s-melt'][1], 'https://www.bilibili.com/video/BV1eE41197wf/'],
+  [artwork['collab-s-ソウルズ'][1], 'https://www.bilibili.com/video/BV1sts6eVEHd/'],
+  [sunflowerVideo, 'https://www.bilibili.com/video/BV1uW33zdEps/'],
+]);
+
+export function bilibiliRepost(original: string) {
+  return reposts.get(original);
+}
+
 const destinations = new Set([
   sunflowerVideo,
+  ...reposts.values(),
   ...Object.values(sectionReferences).flat().map(ref => ref.url),
   ...Object.values(tieIns).map(row => row[3]),
   ...Object.values(notes).flat().map(row => row[3]),

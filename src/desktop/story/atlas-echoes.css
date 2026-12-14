@@ -109,6 +109,7 @@ dialog.atlas-sunflower {
 .atlas-sunflower p { font: 14px/1.6 var(--sun-font); margin: 0 0 7px; }
 .atlas-sunflower blockquote { margin: 0 0 40px; font: 500 18px/1.6 var(--sun-font); letter-spacing: .06em; }
 .atlas-sunflower button { cursor: pointer; color: var(--sun-ink); }
+.atlas-sunflower .atlas-video-links { justify-content: center; font: 14px/1.4 var(--sun-font); }
 .atlas-sunflower .sun-original { border-bottom: 1px solid #cc9c45; padding: 3px 0; font: 14px/1.4 var(--sun-font); }
 .atlas-sunflower .sun-close { position: absolute; top: 2px; right: 6px; width: 40px; height: 40px; font: 23px/1 Georgia, serif; }
 .atlas-sunflower [role="status"] { display: block; font-size: 12px; }

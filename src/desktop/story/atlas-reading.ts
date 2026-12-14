@@ -1,6 +1,7 @@
 import { readerSources } from './notes-books.js';
 import { storyText } from './story-volumes.js';
 import { trackReferences } from './atlas-notes.js';
+import { bilibiliRepost } from './atlas-evidence.js';
 import { atlasText } from './atlas-text.js';
 import { interfaceLanguage, t } from '../localization/i18n.js';
 import { bookReadings } from './reading-books.js';
@@ -115,8 +116,33 @@ function readSource(trigger: HTMLElement, refs: readonly Reference[], start: num
   revealAtlas([body], 'enter');
 }
 
-// Keep the song's evidence distinct from the chapter's longer reading notes.
 // Use the existing allowlisted external-link bridge, never a renderer navigation.
+export function citation(label: string, url: string, status: HTMLElement, className = 'atlas-citation') {
+  function external(name: string, destination: string) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.title = destination;
+    button.textContent = name + ' ↗';
+    button.onclick = async () => {
+      status.textContent = '';
+      try { await window.storySources.open(destination); }
+      catch { status.textContent = t('暂时无法打开资料。'); }
+    };
+    return button;
+  }
+  const repost = bilibiliRepost(url);
+  if (!repost) return external(label, url);
+  const group = document.createElement('span');
+  group.className = 'atlas-video-links';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  const bili = storyText(['B 站转载', 'Bilibili 転載', 'Bilibili repost']);
+  group.append(label, external(bili, repost), external('YouTube', url));
+  return group;
+}
+
+// Keep the song's evidence distinct from the chapter's longer reading notes.
 export function trackLinks(release: string, index: number, tieOnly = false) {
   const row = document.createElement('div');
   row.className = 'atlas-evidence';
@@ -125,26 +151,20 @@ export function trackLinks(release: string, index: number, tieOnly = false) {
   const status = document.createElement('span');
   status.role = 'status';
   function link(label: string, url: string, className = 'atlas-citation') {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = className;
-    button.title = url;
     // This interview is not accessible from all regions. Keep the source
     // identifiable and its offline notes available even without the article.
     if (url === 'https://spice.eplus.jp/articles/65707') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.title = url;
       button.textContent = label + ' · SPICE';
       button.setAttribute('aria-haspopup', 'dialog');
       button.onclick = () => readSource(button, [{ label: 'SPICE', url }], 0);
       row.append(button);
       return;
     }
-    button.textContent = label + ' ↗';
-    button.onclick = async () => {
-      status.textContent = '';
-      try { await window.storySources.open(url); }
-      catch { status.textContent = t('暂时无法打开资料。'); }
-    };
-    row.append(button);
+    row.append(citation(label, url, status, className));
   }
   if (refs.tieIn) {
     const [zh, ja, en, url] = refs.tieIn;

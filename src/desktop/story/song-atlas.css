@@ -733,6 +733,13 @@ dialog.atlas-enlarged {
   overflow-wrap: anywhere;
 }
 .atlas-evidence [role=status]:empty { display: none; }
+.atlas-video-links {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.atlas-video-links button { white-space: nowrap; }
 .song-atlas .atlas-citation { color: var(--atlas-ink); font-weight: 400; }
 .atlas-copy .atlas-evidence { margin-top: 12px; }
 .atlas-right .atlas-evidence { margin-top: 6px; row-gap: 7px; font-size: 13px; }
