@@ -52,6 +52,58 @@ const DEFAULT_PALETTE: ReadonlyArray<RGB> = [
   [0.14, 0.48, 0.72],
 ];
 
+/** 夜鹿代表作/专辑专属水墨色板（命中时优先采用，保留标志性视觉情绪） */
+const SIGNATURE_PALETTES: ReadonlyArray<{ pattern: RegExp; colors: ReadonlyArray<RGB> }> = [
+  {
+    // 《盗作》系：品红 + 深靛紫 + 亮钴蓝 + 暗紫红
+    pattern: /盗作|花人局|思想犯|夜行|花に亡霊|花亡灵|爆弾魔|逃亡|昼鳶|春ひさぎ|レプリカント/,
+    colors: [
+      [0.74, 0.07, 0.28],
+      [0.24, 0.11, 0.54],
+      [0.13, 0.24, 0.80],
+      [0.48, 0.09, 0.42],
+    ],
+  },
+  {
+    // 《春泥棒 / 樱花》系：樱灰粉 + 淡茶墨 + 浅花青 + 柔樱
+    pattern: /春泥棒|桜|花|風を食む|左右盲|晴る/,
+    colors: [
+      [0.74, 0.34, 0.44],
+      [0.48, 0.34, 0.32],
+      [0.28, 0.44, 0.62],
+      [0.64, 0.42, 0.48],
+    ],
+  },
+  {
+    // 《藍二乗 / 夏晴》系：深群青 + 亮钴蓝 + 靛紫墨 + 花浅葱
+    pattern: /藍二乗|蓝二乘|ただ君に晴れ|ヒッチコック|雨とカプチーノ|言って|雲と幽霊|8\/31|8I31|だから僕は音楽を辞めた/,
+    colors: [
+      [0.10, 0.26, 0.68],
+      [0.16, 0.38, 0.84],
+      [0.24, 0.18, 0.56],
+      [0.14, 0.48, 0.74],
+    ],
+  },
+  {
+    // 《月夜 / 幻燈 / 451》系：月夜深靛 + 灰青墨 + 暖灯赭 + 淡月蓝
+    pattern: /月|エルマ|エイミー|心に穴|靴の花火|アルジャーノン|斜陽|アポリア|幻燈|451|都落ち/,
+    colors: [
+      [0.10, 0.20, 0.48],
+      [0.18, 0.30, 0.56],
+      [0.48, 0.34, 0.26],
+      [0.28, 0.36, 0.54],
+    ],
+  },
+];
+
+function matchSignaturePalette(title: string): ReadonlyArray<RGB> | null {
+  if (!title) return null;
+  for (const entry of SIGNATURE_PALETTES) {
+    if (entry.pattern.test(title)) return entry.colors;
+  }
+  return null;
+}
+
 function hexToNormRgb(hex: string): RGB {
   const [r, g, b] = hexToRgb(hex);
   return [r / 255, g / 255, b / 255];
@@ -309,6 +361,7 @@ export class InkflowWashLayer {
   private waves: InkWave[] = [];
   private focal: FocalRipple | null = null;
   private palette: ReadonlyArray<RGB> = DEFAULT_PALETTE;
+  private signatureLocked = false;
   private trackId = '';
   private coverSrc = '';
   private coverSeq = 0;
@@ -438,14 +491,20 @@ export class InkflowWashLayer {
     }
   }
 
-  /** 切歌时铺展新纸，色板默认先对齐主题强调色，待封面就绪后自动切为封面动态色板。 */
-  setTrack(trackId: string): void {
+  /**
+   * 切歌时铺展新纸：
+   * 1. 若命中夜鹿特定代表作（如《盗作》《春泥棒》《藍二乗》《月夜/幻燈》），优先使用专属标志色板；
+   * 2. 其他曲目先对齐当前页面主题色，待封面就绪后自动融合「页面主题色 + 封面色」。
+   */
+  setTrack(trackId: string, trackTitle = ''): void {
     if (trackId === this.trackId) return;
     this.trackId = trackId;
     this.coverSrc = '';
     this.coverSeq++;
     this.darkSurface = detectDarkSurface(this.host);
-    this.palette = buildFallbackAccentPalette(this.host);
+    const signature = matchSignaturePalette(trackTitle);
+    this.signatureLocked = Boolean(signature);
+    this.palette = signature ?? buildFallbackAccentPalette(this.host);
     this.paletteIndex = 0;
     this.waves.length = 0;
     this.focal = null;
@@ -454,8 +513,9 @@ export class InkflowWashLayer {
     this.clear();
   }
 
-  /** 复用歌词卡片 OKLCH 封面取色引擎动态提取当前歌曲封面色调。 */
+  /** 复用歌词卡片 OKLCH 封面取色引擎动态提取当前歌曲封面色调（特定代表作已锁定专属色板时不覆盖）。 */
   setCoverImage(imgEl: HTMLImageElement | null): void {
+    if (this.signatureLocked) return;
     const src = imgEl?.currentSrc || imgEl?.src || '';
     if (!src || src === this.coverSrc) return;
     if (src.startsWith('data:image/svg+xml')) {

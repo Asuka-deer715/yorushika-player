@@ -286,7 +286,7 @@ export function mountInkflowScene(
     lastTime=NaN;lastTrackId=player.current?.id??'';
     const cleanTitle = cleanSongTitle(player.current?.name ?? '');
     const trackKey = player.current?.id ?? cleanTitle;
-    washLayer?.setTrack(trackKey);
+    washLayer?.setTrack(trackKey, cleanTitle);
     washLayer?.setBpm(bpmEstimator.setTrack(trackKey));
     cachedAvoidX = undefined;
     const coverImg = document.querySelector<HTMLImageElement>('#visual img, .mini-art img');
@@ -809,7 +809,7 @@ export function mountInkflowScene(
     scene.append(washLayer.canvas, viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
     host.append(scene);
     // 确保 scene 挂载进 DOM 后再读取主题色与封面色，避免未挂载节点读不到 --accent 回退默认蓝色
-    washLayer.setTrack(item.id);
+    washLayer.setTrack(item.id, cleanSongTitle(item.name));
     washLayer.setBpm(bpmEstimator.setTrack(item.id));
     cachedAvoidX = undefined;
     washLayer.setCoverImage(document.querySelector<HTMLImageElement>('#visual img, .mini-art img'));
