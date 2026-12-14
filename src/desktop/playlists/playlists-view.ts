@@ -1,4 +1,4 @@
-import { openYouTubeMusicImport } from './youtube-music-view.js';
+import { openMultiPlatformPlaylistImport } from './multi-playlist-import.js';
 import {mountLikedTracks} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
@@ -216,7 +216,16 @@ export class PlaylistsView {
     importLink.type = 'button';
     importLink.className = 'quiet';
     importLink.textContent = t('导入歌单链接');
-    importLink.onclick = openYouTubeMusicImport;
+    importLink.onclick = () =>
+      openMultiPlatformPlaylistImport({
+        api: this.api,
+        records,
+        notify: this.report,
+        onImported: async () => {
+          this.playlists = await this.api.playlists();
+          this.render(container, records);
+        },
+      });
     tools.append(searchWrap, segmented, importLink);
     masthead.append(left, tools);
     root.append(masthead);

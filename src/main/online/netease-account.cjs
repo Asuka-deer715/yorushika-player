@@ -329,7 +329,15 @@ function createNetease(root, entryUrl) {
       const r = await call(api.user_playlist, { uid, cookie: current, limit: 100 });
       if (cookie !== current) throw Error('账号已切换，请重新读取歌单');
       if (r.body?.code !== 200 || !Array.isArray(r.body.playlist)) throw Error('无法读取歌单');
-      const items = r.body.playlist.map(p => ({ id: String(p.id), name: String(p.name), count: Number(p.trackCount) || 0 }));
+      const rank = { liked: 0, created: 1, collected: 2 };
+      const items = r.body.playlist
+        .map(p => {
+          const isLiked = Number(p.specialType) === 5;
+          const isOwned = !p.subscribed && (p.userId === undefined || String(p.userId) === String(uid));
+          const category = isLiked ? 'liked' : isOwned ? 'created' : 'collected';
+          return { id: String(p.id), name: String(p.name), count: Number(p.trackCount) || 0, category };
+        })
+        .sort((a, b) => rank[a.category] - rank[b.category]);
       playlistCache = { cookie: current, items, until: Date.now() + 60000 };
       return items;
     });

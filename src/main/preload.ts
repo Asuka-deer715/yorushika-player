@@ -109,6 +109,13 @@ const listenTogether:ListenTogetherApi={
 contextBridge.exposeInMainWorld('listenTogether',listenTogether);
 
 import type { ProjectLinksApi, LyricCardAssetsApi } from '../shared/sharing';
+import type { PlaylistImportApi } from '../shared/playlist-import';
+const playlistImport: PlaylistImportApi = {
+  supportedPlatforms: () => ipcRenderer.invoke('playlist-import:platforms'),
+  parse: input => ipcRenderer.invoke('playlist-import:parse', input),
+  openExternal: url => ipcRenderer.invoke('playlist-import:open-external', url),
+};
+contextBridge.exposeInMainWorld('playlistImport', playlistImport);
 const projectLinks: ProjectLinksApi = {
   list: () => ipcRenderer.invoke('project-links:list'),
   open: key => ipcRenderer.invoke('project-links:open', key),

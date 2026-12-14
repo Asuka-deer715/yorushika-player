@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const {
+  extractUrl,
+  isAllowedExternalUrl,
+  parseYouTubeHtml,
+  parseSpotifyEmbedHtml,
+  parseAppleMusicHtml,
+  createPlaylistImporterRegistry,
+} = require('../src/main/online/playlist-importers.cjs');
+
+test('extractUrl 从中文分享文案中提取合法音乐平台链接并拦截非白名单域名', () => {
+  const fromShare = extractUrl('分享歌单《夜鹿精选》https://music.163.com/playlist?id=12345678（来自@网易云音乐）');
+  assert.equal(fromShare?.href, 'https://music.163.com/playlist?id=12345678');
+
+  assert.equal(extractUrl('https://evil.example.com/playlist?id=123'), null);
+  assert.equal(isAllowedExternalUrl('https://open.spotify.com/track/abc123'), true);
+  assert.equal(isAllowedExternalUrl('http://127.0.0.1:8080/secret'), false);
+});
+
+test('六大平台歌单解析：网易云、QQ、酷狗、YouTube Music、Spotify、Apple Music 均支持一键解析', async () => {
+  const fakeYtHtml = `<html><script>var ytInitialData = ${JSON.stringify({
+    metadata: { playlistMetadataRenderer: { title: 'Yorushika Best' } },
+    contents: [
+      {
+        playlistVideoRenderer: {
+          videoId: 'Sw1Flgub9s8',
+          title: { runs: [{ text: '春泥棒' }] },
+          shortBylineText: { runs: [{ text: 'ヨルシカ - Topic' }] },
+        },
+      },
+    ],
+  })};</script></html>`;
+
+  const fakeSpotifyHtml = `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        state: {
+          data: {
+            entity: {
+              name: 'Yorushika Night',
+              trackList: [{ title: 'ただ君に晴れ', subtitle: 'ヨルシカ', uri: 'spotify:track:6abc123456' }],
+            },
+          },
+        },
+      },
+    },
+  })}</script></html>`;
+
+  const fakeAppleHtml = `<html><script type="application/ld+json">${JSON.stringify({
+    '@type': 'MusicPlaylist',
+    name: 'Yorushika Essentials',
+    track: [
+      {
+        name: 'だから僕は音楽を辞めた',
+        byArtist: [{ name: 'ヨルシカ' }],
+        url: 'https://music.apple.com/jp/song/123456',
+      },
+    ],
+  })}</script></html>`;
+
+  const registry = createPlaylistImporterRegistry({
+    fetch: async url => {
+      const s = String(url);
+      if (s.includes('youtube.com/playlist')) return { ok: true, text: async () => fakeYtHtml };
+      if (s.includes('open.spotify.com/embed')) return { ok: true, text: async () => fakeSpotifyHtml };
+      if (s.includes('music.apple.com')) return { ok: true, text: async () => fakeAppleHtml };
+      return { ok: false, status: 404, text: async () => '' };
+    },
+    neteaseApi: {
+      playlist_detail: async () => ({ body: { playlist: { name: '夜鹿私藏' } } }),
+      playlist_track_all: async () => ({
+        body: { songs: [{ id: 1811921555, name: '春泥棒', ar: [{ name: 'ヨルシカ' }] }] },
+      }),
+    },
+    qqSongListDetail: async () => ({
+      cdlist: [{ dissname: 'QQ 夜鹿歌单', songlist: [{ songmid: '003abc', songname: '花に亡霊', singer: [{ name: 'ヨルシカ' }] }] }],
+    }),
+    kugouApi: {
+      playlist_track_all: async () => ({
+        body: { data: { name: '酷狗夜鹿', songs: [{ hash: 'AABBCC1122', songname: '雨とカプチーノ', singername: 'ヨルシカ' }] } },
+      }),
+    },
+  });
+
+  const platforms = registry.supportedPlatforms().map(p => p.id);
+  assert.deepEqual(platforms, ['netease', 'qq', 'kugou', 'youtube', 'spotify', 'apple']);
+
+  const ne = await registry.parse('https://music.163.com/#/playlist?id=987654321');
+  assert.equal(ne.platform, 'netease');
+  assert.equal(ne.tracks[0].mediaId, 'netease:1811921555');
+
+  const qq = await registry.parse('https://y.qq.com/n/ryqq/playlist/765432109');
+  assert.equal(qq.platform, 'qq');
+  assert.equal(qq.tracks[0].mediaId, 'qq:003abc');
+
+  const kg = await registry.parse('https://www.kugou.com/yy/special/single/556677.html');
+  assert.equal(kg.platform, 'kugou');
+  assert.equal(kg.tracks[0].mediaId, 'kugou:AABBCC1122');
+
+  const yt = await registry.parse('https://music.youtube.com/playlist?list=PL1234567890abcd');
+  assert.equal(yt.platform, 'youtube');
+  assert.equal(yt.title, 'Yorushika Best');
+  assert.equal(yt.tracks[0].artist, 'ヨルシカ');
+
+  const sp = await registry.parse('https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd');
+  assert.equal(sp.platform, 'spotify');
+  assert.equal(sp.tracks[0].title, 'ただ君に晴れ');
+
+  const am = await registry.parse('https://music.apple.com/jp/playlist/yorushika/pl.u-1234567890');
+  assert.equal(am.platform, 'apple');
+  assert.equal(am.tracks[0].title, 'だから僕は音楽を辞めた');
+});
+
+test('插件式 registerProvider 支持动态扩展新平台（预留插件广场接口）', async () => {
+  const registry = createPlaylistImporterRegistry();
+  registry.registerProvider({
+    id: 'custom-test',
+    name: '自定义插件源',
+    match: url => (url.hostname === 'music.163.com' && url.searchParams.get('custom') ? 'c1' : null),
+    importPlaylist: async () => ({
+      platform: 'custom-test',
+      platformName: '自定义插件源',
+      playlistId: 'c1',
+      title: '测试扩展歌单',
+      sourceUrl: 'https://music.163.com/playlist?custom=1',
+      tracks: [{ title: '藍二乗', artist: 'ヨルシカ' }],
+    }),
+  });
+  assert.ok(registry.supportedPlatforms().some(p => p.id === 'custom-test'));
+  assert.ok(typeof parseYouTubeHtml === 'function');
+  assert.ok(typeof parseSpotifyEmbedHtml === 'function');
+  assert.ok(typeof parseAppleMusicHtml === 'function');
+});

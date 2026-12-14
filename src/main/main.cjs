@@ -164,6 +164,7 @@ app.whenReady().then(() => {
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
   registerCollectionIpc(collectionStore, entryUrl);
   require('./online/youtube-music.cjs').registerYouTubeMusic(dataRoot, entryUrl);
+  require('./online/playlist-importers.cjs').registerPlaylistImporters(entryUrl);
   require('./updates/update-ipc.cjs').registerUpdates(dataRoot,entryUrl);
   require('./sharing/sharing-ipc.cjs').registerSharing(entryUrl);
   sourceStore = new OnlineSourceStore(path.join(dataRoot, 'library.sqlite'));
