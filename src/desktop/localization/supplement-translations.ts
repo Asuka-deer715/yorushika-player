@@ -633,7 +633,7 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   ],
   "译": [
     "訳",
-    "Translation"
+    "TR"
   ],
   "显示中文翻译": [
     "中国語訳を表示",
@@ -641,7 +641,7 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   ],
   "音": [
     "音",
-    "Romaji"
+    "RO"
   ],
   "显示罗马音": [
     "ローマ字を表示",
@@ -653,7 +653,7 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   ],
   "词": [
     "詞",
-    "Lyrics"
+    "LY"
   ],
   "原文": [
     "原文",
