@@ -55,6 +55,11 @@ export function traditionalInterfaceText(text: string): string {
   return t(text);
 }
 
+/** 繁体中文界面下将中文歌词翻译轨转为台湾繁体（直接复用内置 OpenCC，不影响日文原文与本地缓存原档）。 */
+export function localizeLyricTranslation(text: string): string {
+  return interfaceLanguage() === 'zh-TW' && text ? toTraditional(text) : text;
+}
+
 export function t(text: string): string {
   const language = interfaceLanguage();
   if (language === 'zh-TW') return toTaiwanInterfaceText(text);

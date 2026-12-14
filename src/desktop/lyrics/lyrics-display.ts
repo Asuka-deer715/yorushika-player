@@ -4,7 +4,7 @@ import {isLinkedLyricsOptInCategory,writeVideoLinkedLyricsPreference} from './vi
 import {displayLyricTracks} from '../../shared/instrumental-lyrics.js';
 import {LyricScroll} from './lyric-scroll.js';
 import {bookmarks,toggleBookmark} from './bookmarks.js';
-import {t} from '../localization/i18n.js';
+import {localizeLyricTranslation,t} from '../localization/i18n.js';
 import {formatLyricsLrc, type CollectionApi, type Lyrics, type LyricLanguage } from '../../shared/collection.js';
 import type { VideoCategory } from '../../shared/library.js';
 export class LyricsDisplay {
@@ -23,6 +23,10 @@ export class LyricsDisplay {
  private time=0;
  /** 供全幅「原稿墨流」等沉浸场景读取当前已加载的同步歌词数据。 */
  get currentLyrics():Lyrics{return this.data;}
+ private buildDisplayTracks(id:string,raw:Lyrics['tracks']):Lyrics['tracks']{
+  const shifted=applyLineOffsets(id,raw);
+  return {...shifted,translation:shifted.translation.map(line=>({...line,text:localizeLyricTranslation(line.text)}))};
+ }
  constructor(private api:CollectionApi,private seek:(time:number)=>void,private onOpenCard?:(data:Lyrics,currentTime:number)=>void){}
  async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title="",videoCategory?:VideoCategory){
   const changedTrack=this.mediaId!==id;
@@ -34,7 +38,7 @@ export class LyricsDisplay {
   try{
    const result=await loadPlaybackLyrics(this.api,id,title,fallbackId,this.isVideo,undefined,this.isVideo?{videoCategory}:undefined);
    if(generation!==this.generation)return;
-   this.bookmarkAudioId=result.audioId;this.linkedLyricsEnabled=result.linkedLyricsEnabled;this.usingVideoOwnLyrics=result.usingVideoOwnLyrics;this.rawTracks=displayLyricTracks(result.lyrics.tracks);this.data={...result.lyrics,tracks:applyLineOffsets(id,this.rawTracks)};this.render();
+   this.bookmarkAudioId=result.audioId;this.linkedLyricsEnabled=result.linkedLyricsEnabled;this.usingVideoOwnLyrics=result.usingVideoOwnLyrics;this.rawTracks=displayLyricTracks(result.lyrics.tracks);this.data={...result.lyrics,tracks:this.buildDisplayTracks(id,this.rawTracks)};this.render();
    window.dispatchEvent(new CustomEvent('playback-lyrics-ready',{detail:{id,lyrics:this.data}}));
   }catch{if(generation===this.generation)host.textContent=t('歌词读取失败，请在设置中重试。');}
  }
@@ -77,7 +81,7 @@ export class LyricsDisplay {
   const lineOffsets=readLineOffsets(this.mediaId);
   const nudgeLine=(baseTime:number,delta:number,reset=false)=>{
    adjustLineOffset(this.mediaId,baseTime,delta,reset);
-   this.data={...this.data,tracks:applyLineOffsets(this.mediaId,this.rawTracks)};
+   this.data={...this.data,tracks:this.buildDisplayTracks(this.mediaId,this.rawTracks)};
    this.render(true);
    window.dispatchEvent(new CustomEvent('playback-lyrics-ready',{detail:{id:this.mediaId,lyrics:this.data}}));
   };
