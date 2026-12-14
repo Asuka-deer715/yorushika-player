@@ -45,10 +45,10 @@ export function openInterviewReader(
   destination: (key: StoryChapterKey) => string, jump: (key: StoryChapterKey) => void,
   select: (index: number) => void,
 ) {
-  const host = trigger.closest<HTMLElement>('#story-page');
-  const dialog = trigger.closest('dialog');
-  if (!host || !dialog) return;
-  const scroll = dialog.scrollTop;
+  const host = trigger.closest<HTMLElement>('.atlas-timeline');
+  const root = trigger.closest<HTMLElement>('.song-atlas');
+  if (!host || !root) return;
+  const scroll = root.scrollTop;
   const previous = Array.from(host.children) as HTMLElement[];
   previous.forEach(child => child.hidden = true);
   const article = document.createElement('article');
@@ -56,14 +56,14 @@ export function openInterviewReader(
   const back = document.createElement('button');
   back.type = 'button';
   back.className = 'story-detail-back';
-  back.textContent = '← ' + t('返回故事时间线');
+  back.textContent = '← ' + t('返回循歌而行');
   let at = initial;
   const close = (sync = true) => {
     article.remove();
     previous.forEach(child => child.hidden = false);
     if (!sync) return;
     select(at);
-    dialog.scrollTop = at === initial ? scroll : 0;
+    root.scrollTop = at === initial ? scroll : 0;
     host.querySelector<HTMLButtonElement>('.atlas-interview')?.focus({ preventScroll: true });
   };
   back.onclick = () => close();
@@ -111,7 +111,7 @@ export function openInterviewReader(
     });
     article.append(nav);
     appendNotes(article, page, destination, key => { close(false); jump(key); });
-    dialog.scrollTop = 0;
+    root.scrollTop = 0;
     heading.focus({ preventScroll: true });
   };
   host.append(article);

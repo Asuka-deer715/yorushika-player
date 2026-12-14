@@ -144,22 +144,32 @@ async function waitForUi(cdp, expression, description) {
   throw new Error(`等待界面超时：${description}`);
 }
 
-// 图录挂在 body 下，后台的 #page 仍是歌单，不能用它判断故事页是否打开。
+// 侧栏有两个独立页面。只有播放页和专辑页的快捷入口使用弹窗。
 async function checkStoryAtlas(cdp, file) {
-  await cdp.eval(`document.querySelector('#navigation .open-atlas')?.click()`);
-  await waitForUi(cdp, `!!document.querySelector('dialog.song-atlas[open] .atlas-book:not([hidden]) .atlas-track')`, '作品图录');
-  const track = await cdp.eval(`document.querySelector('dialog.song-atlas[open] .atlas-track').textContent.trim()`);
+  const atlas = '#page > .atlas-page';
+  const timeline = atlas + ' .atlas-timeline:not([hidden])';
+  await cdp.eval(`document.querySelector('#navigation .open-atlas[data-route="atlas"]').click()`);
+  await waitForUi(cdp, `!!document.querySelector('${atlas} .atlas-book:not([hidden]) .atlas-track')`, '作品图录');
+  const track = await cdp.eval(`document.querySelector('${atlas} .atlas-track').textContent.trim()`);
   if (!track) throw new Error('作品图录没有显示曲名');
   // 预置音频仅 12 秒，避免在解锁前将阅读提示误当作章节正文。
-  await cdp.eval(`document.querySelector('dialog.song-atlas[open] .atlas-preview[aria-pressed="false"]').click()`);
-  await cdp.eval(`document.querySelector('dialog.song-atlas[open] .atlas-story-tab').click()`);
-  await waitForUi(cdp, `!!document.querySelector('dialog.song-atlas[open] #story-page:not([hidden]) .atlas-stop[aria-current="step"]')`, '故事时间线');
+  await cdp.eval(`document.querySelector('${atlas} .atlas-preview[aria-pressed="false"]').click()`);
+  await cdp.eval(`document.querySelector('${atlas} .atlas-story-tab').click()`);
+  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-stop[aria-current="step"]')`, '循歌而行');
+  const separate = await cdp.eval(`(() => {
+    const page = document.querySelector('${atlas}');
+    return document.querySelectorAll('.song-atlas').length === 1 &&
+      page.querySelector('.atlas-story-tab').textContent.trim() === '循歌而行' &&
+      !page.querySelector('.atlas-write, [data-route="personal-story"]') &&
+      !page.textContent.includes('书写你的故事');
+  })()`);
+  if (!separate) throw new Error('图录重复打开、页签名称错误或仍含书写入口');
   // 从当前曲目进入时直达章节，从专辑总览进入时还需点击「阅读故事」。
-  await cdp.eval(`document.querySelector('#story-page .atlas-read-volume')?.click()`);
-  await waitForUi(cdp, `!!document.querySelector('#story-page .atlas-stage[data-chapter] .atlas-interview')`, '故事正文与出处入口');
+  await cdp.eval(`document.querySelector('${timeline} .atlas-read-volume')?.click()`);
+  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-stage[data-chapter] .atlas-interview')`, '故事正文与出处入口');
   await sleep(900);
   const story = await cdp.eval(`(() => {
-    const page = document.querySelector('dialog.song-atlas[open] #story-page:not([hidden])');
+    const page = document.querySelector('${timeline}');
     return {
       heading: page.querySelector('.atlas-stage h3').textContent.trim(),
       textLen: page.querySelector('.atlas-excerpt').textContent.trim().length,
@@ -171,10 +181,10 @@ async function checkStoryAtlas(cdp, file) {
     throw new Error(`故事章节与时间线选中项不一致：${JSON.stringify(story)}`);
   }
   screenshot(file);
-  await cdp.eval(`document.querySelector('#story-page .atlas-interview').click()`);
-  await waitForUi(cdp, `!!document.querySelector('#story-page .atlas-reader .atlas-originals .atlas-citation')`, '本节出处');
+  await cdp.eval(`document.querySelector('${timeline} .atlas-interview').click()`);
+  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-reader .atlas-originals .atlas-citation')`, '本节出处');
   const reading = await cdp.eval(`(() => {
-    const reader = document.querySelector('#story-page .atlas-reader');
+    const reader = document.querySelector('${timeline} .atlas-reader');
     return {
       chapter: reader.dataset.chapter,
       heading: reader.querySelector('h2').textContent.trim(),
@@ -184,11 +194,43 @@ async function checkStoryAtlas(cdp, file) {
   if (reading.heading !== story.heading || reading.chapter !== story.chapter || reading.paragraphs < 2) {
     throw new Error(`展开的正文与章节不一致或不完整：${JSON.stringify(reading)}`);
   }
-  await cdp.eval(`document.querySelector('#story-page .story-detail-back').click()`);
-  await waitForUi(cdp, `!!document.querySelector('#story-page .atlas-stage:not([hidden]) .atlas-interview')`, '返回故事时间线');
-  await cdp.eval(`document.querySelector('dialog.song-atlas[open] .atlas-close').click()`);
-  await waitForUi(cdp, `!document.querySelector('dialog.song-atlas')`, '关闭图录');
-  return { track, ...story };
+  await cdp.eval(`document.querySelector('${timeline} .story-detail-back').click()`);
+  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-stage:not([hidden]) .atlas-interview')`, '返回循歌而行');
+
+  // 预置曲目可能已经解锁一章，空白手账和已拾得页面都要能预览全书。
+  await cdp.eval(`document.querySelector('#navigation [data-route="story"]').click()`);
+  await waitForUi(cdp, `!!document.querySelector('#story-page .story-unlock-bar') && !document.querySelector('.song-atlas')`, '故事时间线');
+  await cdp.eval(`(() => {
+    const story = document.querySelector('#story-page');
+    const preview = story.querySelector('.story-unopened-actions .quiet');
+    if (preview) return preview.click();
+    story.querySelector('.story-options summary').click();
+    story.querySelector('.story-preview-toggle').click();
+  })()`);
+  await waitForUi(cdp, `document.querySelectorAll('#story-page .story-node .story-interview-trigger').length === 10`, '预览原版十章');
+  const classic = await cdp.eval(`(() => {
+    const story = document.querySelector('#story-page');
+    const writing = document.querySelectorAll('#navigation .story-submenu:not([hidden]) [data-route="personal-story"]');
+    const chapters = story.querySelectorAll('.story-node').length;
+    story.querySelector('.story-interview-trigger').click();
+    const tabs = story.querySelectorAll('.story-interview-tab');
+    const first = story.querySelector('.story-interview-header h1').textContent.trim();
+    tabs[1].click();
+    return {
+      chapters, interviews: tabs.length, writing: writing.length,
+      switched: !!first && first !== story.querySelector('.story-interview-header h1').textContent.trim(),
+      question: !!story.querySelector('.story-interview-q')?.textContent.trim(),
+      answer: !!story.querySelector('.story-interview-a')?.textContent.trim()
+    };
+  })()`);
+  if (classic.chapters !== 10 || classic.interviews !== 10 || classic.writing !== 1 ||
+      !classic.switched || !classic.question || !classic.answer) {
+    throw new Error(`故事时间线、访谈或书写入口异常：${JSON.stringify(classic)}`);
+  }
+  await cdp.eval(`document.querySelector('#story-page .story-interview-page .story-detail-back').click()`);
+  await waitForUi(cdp, `!document.querySelector('.story-interview-page') &&
+    !!document.querySelector('#story-page .story-track:not([hidden]) .story-interview-trigger')`, '返回故事时间线');
+  return { track, ...story, classic };
 }
 
 const report = {

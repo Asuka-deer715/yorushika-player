@@ -40,8 +40,8 @@ export function sourceButtons(container: HTMLElement, refs: readonly Reference[]
 }
 
 function readSource(trigger: HTMLElement, refs: readonly Reference[], start: number) {
-  const parent = trigger.closest<HTMLDialogElement>('dialog.song-atlas');
-  if (!parent?.open || parent.querySelector('.atlas-reading')) return;
+  const parent = trigger.closest<HTMLElement>('.song-atlas');
+  if (!parent?.isConnected || parent.querySelector('.atlas-reading')) return;
   const sheet = document.createElement('dialog');
   sheet.className = 'atlas-reading';
   sheet.setAttribute('aria-labelledby', 'reading-title');
@@ -84,7 +84,7 @@ function readSource(trigger: HTMLElement, refs: readonly Reference[], start: num
   sheet.onkeydown = event => event.stopPropagation();
   sheet.onclose = () => {
     sheet.remove();
-    if (!parent.open) return;
+    if (!parent.isConnected) return;
     if (trigger.isConnected) trigger.focus({ preventScroll: true });
     else parent.querySelector<HTMLElement>('.atlas-heading [aria-pressed=true]')?.focus({ preventScroll: true });
   };

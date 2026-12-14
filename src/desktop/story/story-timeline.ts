@@ -77,7 +77,6 @@ interface TimelineActions {
   isPreviewing(): boolean;
   turn(page: AtlasPage): void;
   openRelease(id: string): void;
-  writeStory(): void;
   notify(message: string): void;
 }
 
@@ -168,7 +167,7 @@ export function mountStoryTimeline(
   startAtAlbums = false,
 ) {
   const arcs = storyArcs(timelineEntries(actions.pages, actions.origin));
-  const dialog = host.closest('dialog')!;
+  const root = host.closest<HTMLElement>('.song-atlas')!;
   const position = arcs.map(arc => Math.max(0, arc.entries.findIndex(e => e.chapter.key === key)));
   let current = Math.max(0, arcs.findIndex(arc => arc.entries.some(e => e.chapter.key === key)));
   let outer = startAtAlbums || arcs[current].entries.length === 1;
@@ -185,10 +184,10 @@ export function mountStoryTimeline(
   const menu = node('div', 'menu');
   const reset = control('reset', t('重置探索进度'), () => {
     options.open = false;
-    if (!window.confirm(t('确定清空听歌探索进度吗？'))) return;
+    if (!window.confirm(t('重置会同时清空「故事时间线」和「循歌而行」的听歌进度，确定继续吗？'))) return;
     resetStoryUnlockState();
   });
-  menu.append(control('write', t('书写你的故事'), actions.writeStory), reset);
+  menu.append(reset);
   options.append(summary, menu);
   const backToAlbums = control('back-albums', '← ' + storyText(['专辑时间线', 'アルバム年表', 'Albums']), overview);
   const chooser = node('select', 'chooser');
@@ -201,7 +200,7 @@ export function mountStoryTimeline(
   navigation.setAttribute('aria-label', t('按章节浏览'));
   const axis = node('div', 'axis');
   axis.setAttribute('role', 'group');
-  axis.setAttribute('aria-label', t('故事时间线，可左右滚动'));
+  axis.setAttribute('aria-label', t('循歌而行，可左右滚动'));
   const rail = node('div', 'rail');
   axis.append(rail);
   const prev = control('previous', '←', () => go(cursor() - 1));
@@ -238,7 +237,7 @@ export function mountStoryTimeline(
     mountRail();
   }
 
-  // Keep the reading position local to this dialog. In particular, following
+  // Keep the reading position local to this reader. In particular, following
   // an echo never plays the other recording or writes discovery progress.
   const illuminated = new Map<number, AtlasPage>();
   let followed: AtlasPage | undefined;
@@ -337,9 +336,9 @@ export function mountStoryTimeline(
         position[current] = index;
       }
       render('turn');
-      if (navigation.getBoundingClientRect().top < dialog.getBoundingClientRect().top + 60) dialog.scrollTop = 0;
+      if (navigation.getBoundingClientRect().top < root.getBoundingClientRect().top + 60) root.scrollTop = 0;
     }, railEvents.signal, outer ? enter : undefined);
-    dialog.scrollTop = 0;
+    root.scrollTop = 0;
     if (!initial) markers[cursor()].focus({ preventScroll: true });
   }
 
@@ -388,7 +387,7 @@ export function mountStoryTimeline(
     chooser.selectedIndex = cursor();
     prev.disabled = cursor() === 0;
     next.disabled = cursor() === markers.length - 1;
-    dialog.dataset.album = outer ? albums[0].id : chapter.id;
+    root.dataset.album = outer ? albums[0].id : chapter.id;
     actions.notify('');
     if (outer && entries.length > 1) {
       delete stage.dataset.chapter;
@@ -473,7 +472,7 @@ export function mountStoryTimeline(
   }
 
   mountRail(true);
-  dialog.addEventListener('click', event => {
+  root.addEventListener('click', event => {
     if (!options.contains(event.target as Node)) options.open = false;
   }, { signal });
   host.addEventListener('click', event => {

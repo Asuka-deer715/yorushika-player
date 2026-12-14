@@ -72,7 +72,7 @@ export function sunflowerBookmark() {
 }
 
 export function openSunflower(trigger: HTMLElement) {
-  const parent = trigger.closest('dialog.song-atlas') ?? document.body;
+  const parent = trigger.closest('.song-atlas') ?? document.body;
   if (parent.querySelector('.atlas-sunflower')) return;
   const sheet = document.createElement('dialog');
   sheet.className = 'atlas-sunflower';

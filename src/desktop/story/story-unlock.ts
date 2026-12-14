@@ -34,7 +34,7 @@ export const STORY_UNLOCK_STORAGE_KEY = 'story-timeline-unlocks';
 export const THEME_451_UNLOCK_KEY = 'theme-451-unlocked';
 
 // Expanding the collection must never move the goalposts for the original theme.
-const THEME_CHAPTERS: StorySourceKey[] = [
+export const THEME_CHAPTERS = [
   'prologue',
   'meeting',
   'amy-departure',
@@ -45,7 +45,7 @@ const THEME_CHAPTERS: StorySourceKey[] = [
   'plagiarism-boy',
   'creation',
   'creation-moon',
-];
+] as const satisfies readonly StorySourceKey[];
 
 export const ALL_STORY_CHAPTER_KEYS = sections.map(s => s.key);
 
@@ -245,7 +245,7 @@ function showNextToast() {
   toast.className = 'story-unlock-toast';
   const eyebrow = document.createElement('span');
   eyebrow.className = 'story-unlock-eyebrow';
-  eyebrow.textContent = t('故事时间线已更新');
+  eyebrow.textContent = t('循歌而行 · 拾得新篇章');
 
   const detail = document.createElement('strong');
   detail.textContent = storyText(sections.find(s => s.key === chapter)!.title);
