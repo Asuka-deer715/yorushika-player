@@ -7,7 +7,7 @@ import { PlatformLyrics } from '../online/platform-lyrics';
 import type { LyricProvider } from '../../shared/collection';
 import { OnlineLyrics } from '../online/online-lyrics';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { CollectionStore } from './collection-store';
 import { parseLyrics, type LyricLanguage } from '../../shared/collection';
 export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
@@ -54,4 +54,5 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('lyrics:get',(e,media)=>{auth(e);return store.lyrics(id(media));});
  ipcMain.handle('lyrics:offset',(e,media,offset)=>{auth(e);if(typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>600000)throw new Error('偏移范围为正负 600 秒');store.setOffset(id(media),offset);});
  ipcMain.handle('lyrics:import',async(e,media,language:LyricLanguage)=>{auth(e);id(media);if(!['original','translation','romaji'].includes(language))throw new Error('无效的歌词语言');const selected=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:nativeInterfaceText('歌词','歌詞'),extensions:['lrc','txt']}]});if(selected.canceled)return store.lyrics(media);const file=selected.filePaths[0];if((await stat(file)).size>2*1024*1024)throw new Error('歌词文件不能超过 2 MB');const lines=parseLyrics(await readFile(file,'utf8'));if(!lines.length)throw new Error('文件中没有可显示的歌词');return store.saveLyrics(media,language,lines);});
+ ipcMain.handle('lyrics:export',async(e,content:unknown,suggestedName:unknown)=>{auth(e);if(typeof content!=='string'||!content.trim()||content.length>2*1024*1024)throw new Error('没有可导出的歌词内容');const safeBase=(typeof suggestedName==='string'?suggestedName:'lyrics').replace(/[<>:"/\\|?*\x00-\x1f]+/g,'_').trim().slice(0,80)||'lyrics';const selected=await dialog.showSaveDialog({defaultPath:safeBase.endsWith('.lrc')?safeBase:`${safeBase}.lrc`,filters:[{name:nativeInterfaceText('LRC 歌词','LRC 歌詞'),extensions:['lrc']}]});if(selected.canceled||!selected.filePath)return false;await writeFile(selected.filePath,content,'utf8');return true;});
 }

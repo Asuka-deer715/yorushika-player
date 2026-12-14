@@ -5,7 +5,7 @@ import {displayLyricTracks} from '../../shared/instrumental-lyrics.js';
 import {LyricScroll} from './lyric-scroll.js';
 import {bookmarks,toggleBookmark} from './bookmarks.js';
 import {t} from '../localization/i18n.js';
-import type { CollectionApi, Lyrics, LyricLanguage } from '../../shared/collection.js';
+import {formatLyricsLrc, type CollectionApi, type Lyrics, type LyricLanguage } from '../../shared/collection.js';
 import type { VideoCategory } from '../../shared/library.js';
 export class LyricsDisplay {
  private generation=0;
@@ -89,6 +89,7 @@ export class LyricsDisplay {
   for(const [language,label,title] of [['translation','译','显示中文翻译'],['romaji','音','显示罗马音']] as const){const button=document.createElement('button');button.textContent=label;button.title=title;button.setAttribute('aria-label',title);button.setAttribute('aria-pressed',String(localStorage.getItem('lyrics-'+language)==='true'));button.disabled=!this.data.tracks[language].length;if(button.disabled)button.title=t('当前版本没有')+(language==='translation'?t('翻译'):t('罗马音'));button.onclick=()=>{localStorage.setItem('lyrics-'+language,String(localStorage.getItem('lyrics-'+language)!=='true'));this.render(true);};tools.append(button);}
   const toggle=document.createElement('button');toggle.textContent=t('词');toggle.title=t('显示或隐藏歌词');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(this.visible));toggle.onclick=()=>{this.visible=!this.visible;viewport.hidden=!this.visible;toggle.setAttribute('aria-pressed',String(this.visible));if(this.visible){this.active=null;this.update(this.time);}};tools.append(toggle);
   if(this.onOpenCard){const shareCard=document.createElement('button');shareCard.textContent='卡';shareCard.title=t('生成歌词分享卡片');shareCard.setAttribute('aria-label',shareCard.title);shareCard.onclick=()=>this.onOpenCard!(this.data,this.time);tools.append(shareCard);}
+  if(this.api.exportLyrics){const exp=document.createElement('button');exp.textContent=t('导');exp.title=t('导出微调后的 LRC 歌词');exp.setAttribute('aria-label',exp.title);exp.disabled=!this.data.tracks.original.length;exp.onclick=()=>{const lrc=formatLyricsLrc(this.data,this.mediaTitle);if(!lrc.trim())return;void this.api.exportLyrics!(lrc,this.mediaTitle||'lyrics').catch(()=>{});};tools.append(exp);}
   host.append(tools);
   if(preservePosition){
    viewport.style.scrollBehavior='auto';

@@ -53,7 +53,7 @@ const collection: CollectionApi = {
  likedTracks:()=>ipcRenderer.invoke('collection:liked'),setLikedTrack:(track,liked)=>ipcRenderer.invoke('collection:like',track,liked),
  playlists:()=>ipcRenderer.invoke('collection:list'),createPlaylist:name=>ipcRenderer.invoke('collection:create',name),deletePlaylist:id=>ipcRenderer.invoke('collection:delete',id),
  addToPlaylist:(id,items)=>ipcRenderer.invoke('collection:add',id,items),addOnlineToPlaylist:(id,track)=>ipcRenderer.invoke('collection:add-online',id,track),addOnlineBatchToPlaylist:(id,tracks)=>ipcRenderer.invoke('collection:add-online-batch',id,tracks),removeFromPlaylist:(id,items)=>ipcRenderer.invoke('collection:remove',id,items),
- lyrics:id=>ipcRenderer.invoke('lyrics:get',id),importLyrics:(id,language)=>ipcRenderer.invoke('lyrics:import',id,language),setOffset:(id,offset)=>ipcRenderer.invoke('lyrics:offset',id,offset),
+ lyrics:id=>ipcRenderer.invoke('lyrics:get',id),importLyrics:(id,language)=>ipcRenderer.invoke('lyrics:import',id,language),exportLyrics:(content,suggestedName)=>ipcRenderer.invoke('lyrics:export',content,suggestedName),setOffset:(id,offset)=>ipcRenderer.invoke('lyrics:offset',id,offset),
 };
 contextBridge.exposeInMainWorld('collection',collection);
 

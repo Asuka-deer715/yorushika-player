@@ -46,6 +46,7 @@ export interface CollectionApi {
  reorderPlaylist(id:string,mediaIds:string[]):Promise<Playlist[]>;
  lyrics(id: string): Promise<Lyrics>;
  importLyrics(id: string, language: LyricLanguage): Promise<Lyrics>;
+ exportLyrics?(content: string, suggestedName: string): Promise<boolean>;
  setOffset(id: string, offset: number): Promise<void>;
 }
 /** 将 mm:ss.xx 形式的时间戳转为秒；无效格式返回 null。 */
@@ -164,4 +165,20 @@ export function parseLyrics(text: string): LyricLine[] {
     }
   }
   return result.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
+}
+
+/** 将微调后的歌词轨道格式化为标准 LRC 文本（已把全局 offset 合并进每行绝对时间，他人导入即准）。 */
+export function formatLyricsLrc(lyrics: Lyrics, title = ''): string {
+  const offsetSec = (lyrics.offset || 0) / 1000;
+  const header = title.trim() ? `[ti:${title.trim().replace(/[\r\n\]]+/g, ' ')}]\n` : '';
+  const fmt = (sec: number) => {
+    const safe = Math.max(0, sec);
+    const m = Math.floor(safe / 60);
+    const s = safe - m * 60;
+    return `[${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}]`;
+  };
+  const lines = lyrics.tracks.original
+    .filter(line => line.text.trim().length > 0)
+    .map(line => (line.time === null ? line.text.trim() : `${fmt(line.time + offsetSec)}${line.text.trim()}`));
+  return header + lines.join('\n') + (lines.length ? '\n' : '');
 }

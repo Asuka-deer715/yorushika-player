@@ -6,7 +6,7 @@ import { resolve, join } from 'node:path';
 const require=createRequire(import.meta.url);
 const {LibraryStore}=require('../dist/main/library/library-store.js');
 const {CollectionStore}=require('../dist/main/collection/collection-store.js');
-const {parseLyrics}=require('../dist/shared/collection.js');
+const {parseLyrics,formatLyricsLrc}=require('../dist/shared/collection.js');
 test('playlist descriptions persist independently and can be cleared',()=>{
  const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-description-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);let store=new CollectionStore(file);
  try{const a=store.create('a')[0],b=store.create('b')[1];assert.equal(a.description,'');store.setPlaylistDescription(a.id,'第一行\n第二行');store.close();store=new CollectionStore(file);assert.equal(store.playlists()[0].description,'第一行\n第二行');assert.equal(store.playlists()[1].description,'');store.setPlaylistDescription(a.id,'');assert.equal(store.playlists()[0].description,'');assert.throws(()=>store.setPlaylistDescription('missing','x'));}finally{store.close();library.close();rmSync(dir,{recursive:true});}
@@ -83,4 +83,10 @@ test('多平台逐字歌词解析：支持网易云 YRC、QQ QRC、酷狗 KRC �
  assert.equal(elrc[0].words.length,3);
  assert.equal(elrc[0].words[0].start,5);
  assert.ok(Math.abs(elrc[0].words[0].duration-0.3)<1e-6);
+});
+test('formatLyricsLrc 将全局与单句微调后的歌词导出为标准 LRC 并可无损回读',()=>{
+ const exported=formatLyricsLrc({offset:500,tracks:{original:[{time:10,text:'春泥棒'},{time:15.5,text:'花に亡霊'}],translation:[],romaji:[]}},'春泥棒');
+ assert.match(exported,/^\[ti:春泥棒\]\n\[00:10\.50\]春泥棒\n\[00:16\.00\]花に亡霊\n$/);
+ const reparsed=parseLyrics(exported);
+ assert.deepEqual(reparsed,[{time:10.5,text:'春泥棒'},{time:16,text:'花に亡霊'}]);
 });
