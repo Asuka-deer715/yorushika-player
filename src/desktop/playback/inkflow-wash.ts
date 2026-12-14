@@ -496,12 +496,20 @@ export class InkflowWashLayer {
   }
 
   setEnabled(on: boolean): void {
+    const wasOff = !this.enabled;
     this.enabled = on;
     this.canvas.hidden = !on;
     if (!on) {
       this.waves.length = 0;
       this.focal = null;
       this.clear();
+      return;
+    }
+    this.syncDimensions();
+    if (wasOff) {
+      this.lastSpawnAt = 0;
+      this.lastDrawAt = 0;
+      this.trigger(performance.now(), undefined, true);
     }
   }
 
@@ -518,14 +526,14 @@ export class InkflowWashLayer {
     };
   }
 
-  /** 按实时 BPM 小节拍 + 音乐能量 + 避让留白触发新一波平铺水墨。 */
-  trigger(nowMs = performance.now(), avoidX?: number): void {
+  /** 按实时 BPM 小节拍 + 音乐能量 + 避让留白触发新一波平铺水墨（force=true 用于手动重新开启时即时反馈）。 */
+  trigger(nowMs = performance.now(), avoidX?: number, force = false): void {
     if (!this.enabled || this.finaleMode) return;
-    if (this.audioAvailable && this.smoothEnergy < 0.035) return;
+    if (!force && this.audioAvailable && this.smoothEnergy < 0.035) return;
 
     const barMs = (60_000 / this.bpm) * 4; // 1 小节（4 拍）时长
     const minCooldown = Math.max(1400, Math.min(2800, barMs * 0.85));
-    if (nowMs - this.lastSpawnAt < minCooldown && this.waves.length > 0) return;
+    if (!force && nowMs - this.lastSpawnAt < minCooldown && this.waves.length > 0) return;
     this.lastSpawnAt = nowMs;
 
     const rel = this.audioAvailable
