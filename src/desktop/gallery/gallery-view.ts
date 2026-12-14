@@ -3,6 +3,7 @@ import { parseGalleryPlaque, previewGalleryFavorite } from './gallery-favorite.j
 import { createGalleryImage, showGalleryImage } from './gallery-placeholder.js';
 import { t } from '../localization/i18n.js';
 import { mountLocalGallery } from './gallery-local.js';
+import { mountCommunityFanart } from './community-fanart-section.js';
 import { officialGallery } from './official-gallery.js';
 import { collaborations, exhibitions, type GalleryCollectionImage } from './gallery-collections.js';
 
@@ -86,6 +87,7 @@ export async function mountGallery(host: HTMLElement, play?: GalleryPlay) {
   host.append(root);
 
   const releaseMine = mountLocalGallery(mine, 'mine', play);
+  mountCommunityFanart(fanart);
   const releaseFanart = mountLocalGallery(fanart, 'fanart');
 
   const officialObserver = new IntersectionObserver(

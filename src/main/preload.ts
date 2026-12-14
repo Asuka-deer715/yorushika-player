@@ -112,6 +112,7 @@ contextBridge.exposeInMainWorld('listenTogether',listenTogether);
 import type { ProjectLinksApi, LyricCardAssetsApi } from '../shared/sharing';
 import type { PlaylistImportApi } from '../shared/playlist-import';
 import type { CatalogUpdatesApi } from '../shared/catalog-updates';
+import type { CommunityFanartApi } from '../shared/community-fanart';
 const playlistImport: PlaylistImportApi = {
   supportedPlatforms: () => ipcRenderer.invoke('playlist-import:platforms'),
   parse: input => ipcRenderer.invoke('playlist-import:parse', input),
@@ -122,6 +123,12 @@ const catalogUpdates: CatalogUpdatesApi = {
   sync: () => ipcRenderer.invoke('catalog:remote-updates'),
 };
 contextBridge.exposeInMainWorld('catalogUpdates', catalogUpdates);
+const communityFanart: CommunityFanartApi = {
+  list: () => ipcRenderer.invoke('fanart:community-list'),
+  openSubmit: () => ipcRenderer.invoke('fanart:open-submit'),
+  openSource: url => ipcRenderer.invoke('fanart:open-source', url),
+};
+contextBridge.exposeInMainWorld('communityFanart', communityFanart);
 const projectLinks: ProjectLinksApi = {
   list: () => ipcRenderer.invoke('project-links:list'),
   open: key => ipcRenderer.invoke('project-links:open', key),
