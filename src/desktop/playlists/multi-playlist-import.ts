@@ -126,12 +126,15 @@ export function openMultiPlatformPlaylistImport(options: {
         const created = playlists.at(-1);
         if (!created) throw new Error('创建本地歌单失败');
 
-        // 优先使用自带三平台音源 ID；海外平台自动按歌名匹配本地曲库
+        // 提前对本地音频建一次索引，避免大歌单导入时在循环内重复执行 O(N*M) 正则清洗
         const localByKey = new Map<string, MediaRecord>();
+        const localIndexed: Array<{ key: string; rec: MediaRecord }> = [];
         for (const rec of options.records) {
           if (rec.kind !== 'audio' || rec.missing) continue;
           const key = normalizeMatchKey(rec.name);
-          if (key && !localByKey.has(key)) localByKey.set(key, rec);
+          if (!key) continue;
+          if (!localByKey.has(key)) localByKey.set(key, rec);
+          localIndexed.push({ key, rec });
         }
 
         const localIds: string[] = [];
@@ -161,9 +164,7 @@ export function openMultiPlatformPlaylistImport(options: {
           const trackKey = normalizeMatchKey(track.title);
           const localHit =
             localByKey.get(trackKey) ||
-            options.records.find(
-              rec => rec.kind === 'audio' && !rec.missing && trackKey.length >= 2 && normalizeMatchKey(rec.name).includes(trackKey),
-            );
+            (trackKey.length >= 2 ? localIndexed.find(entry => entry.key.includes(trackKey))?.rec : undefined);
           if (localHit && !seenIds.has(localHit.id)) {
             seenIds.add(localHit.id);
             localIds.push(localHit.id);
@@ -202,8 +203,14 @@ export function openMultiPlatformPlaylistImport(options: {
         if (localIds.length > 0) {
           await options.api.addToPlaylist(created.id, localIds);
         }
-        for (const online of onlineTracks) {
-          await options.api.addOnlineToPlaylist(created.id, online);
+        if (onlineTracks.length > 0) {
+          if (options.api.addOnlineBatchToPlaylist) {
+            await options.api.addOnlineBatchToPlaylist(created.id, onlineTracks);
+          } else {
+            for (const online of onlineTracks) {
+              await options.api.addOnlineToPlaylist(created.id, online);
+            }
+          }
         }
 
         await options.onImported();

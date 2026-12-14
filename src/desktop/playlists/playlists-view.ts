@@ -1020,8 +1020,18 @@ export class PlaylistsView {
       toolbar.append(remove);
     }
 
-    for (const [index, id] of playlist.mediaIds.entries()) {
-      const item = records.find(record => record.id === id) ?? playlist.onlineTracks?.find(record => record.id === id);
+    // 提前建立 O(1) 曲目查找表，并按批渐进挂载 DOM，避免千首歌单打开时主线程卡顿
+    const recordMap = new Map<string, MediaRecord>();
+    for (const rec of records) recordMap.set(rec.id, rec);
+    for (const rec of playlist.onlineTracks ?? []) {
+      if (!recordMap.has(rec.id)) recordMap.set(rec.id, rec);
+    }
+
+    const BATCH_SIZE = 100;
+    let renderedCount = 0;
+
+    const createTrackRow = (index: number, id: string): HTMLDivElement => {
+      const item = recordMap.get(id);
       const row = document.createElement('div');
       row.className = 'catalog-track playlist-track';
       if (this.editing) {
@@ -1074,7 +1084,49 @@ export class PlaylistsView {
       rowActions.append(button);
       if (item?.kind === 'audio' && !/^(netease|qq|kugou):/.test(item.id)) rowActions.append(playlistSongMenu(this.api, item.id, this.report));
       row.append(rowActions);
-      container.append(row);
+      return row;
+    };
+
+    const listHost = document.createElement('div');
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'quiet';
+    moreBtn.style.marginTop = '12px';
+
+    let observer: IntersectionObserver | null = null;
+    const appendNextBatch = () => {
+      const end = Math.min(renderedCount + BATCH_SIZE, playlist.mediaIds.length);
+      if (end <= renderedCount) return;
+      const frag = document.createDocumentFragment();
+      for (let i = renderedCount; i < end; i++) {
+        frag.append(createTrackRow(i, playlist.mediaIds[i]));
+      }
+      listHost.append(frag);
+      renderedCount = end;
+      const remaining = playlist.mediaIds.length - renderedCount;
+      if (remaining > 0) {
+        moreBtn.textContent = formatText('加载更多曲目（剩余 {1} 首）', remaining);
+        moreBtn.hidden = false;
+      } else {
+        moreBtn.remove();
+        observer?.disconnect();
+      }
+    };
+
+    moreBtn.onclick = appendNextBatch;
+    container.append(listHost);
+    appendNextBatch();
+    if (renderedCount < playlist.mediaIds.length) {
+      container.append(moreBtn);
+      if (typeof IntersectionObserver !== 'undefined') {
+        observer = new IntersectionObserver(
+          entries => {
+            if (entries.some(e => e.isIntersecting)) appendNextBatch();
+          },
+          { rootMargin: '240px' },
+        );
+        observer.observe(moreBtn);
+      }
     }
   }
 }

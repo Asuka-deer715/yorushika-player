@@ -37,3 +37,18 @@ test('playlist relations and per-version lyrics survive restart',()=>{
  }finally{store.close();library.close();rmSync(dir,{recursive:true});}
 });
 test('lyrics preserve plain text and expand repeated timestamps',()=>{assert.deepEqual(parseLyrics('[ti:title]\n[offset:-500]\n[00:02.00][00:01.00]line\nplain'),[{time:.5,text:'line'},{time:1.5,text:'line'},{time:null,text:'plain'}]);});
+test('大歌单批量导入 1000 首在线曲目在单次事务中快速落盘并保持顺序',()=>{
+ const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-batch-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);const store=new CollectionStore(file);
+ try{
+  const playlist=store.create('千首歌单')[0];
+  const batch=Array.from({length:1000},(_,i)=>({id:`spotify:track_${i}`,name:`ヨルシカ - Song ${i}`,kind:'audio',missing:false,url:'',routing:{title:`Song ${i}`,artist:'ヨルシカ'}}));
+  const t0=Date.now();
+  const playlists=store.addOnlineBatch(playlist.id,batch);
+  const elapsed=Date.now()-t0;
+  assert.equal(playlists[0].mediaIds.length,1000);
+  assert.equal(playlists[0].mediaIds[0],'spotify:track_0');
+  assert.equal(playlists[0].mediaIds[999],'spotify:track_999');
+  assert.equal(playlists[0].onlineTracks.length,1000);
+  assert.ok(elapsed<2000,`期望 1000 首单事务写入 <2000ms，实际 ${elapsed}ms`);
+ }finally{store.close();library.close();rmSync(dir,{recursive:true});}
+});

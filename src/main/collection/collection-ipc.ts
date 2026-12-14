@@ -43,6 +43,7 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('collection:delete',(e,p)=>{auth(e);return store.deletePlaylist(id(p));});
  ipcMain.handle('collection:add',(e,p,items)=>{auth(e);return store.add(id(p),ids(items));});
  ipcMain.handle('collection:add-online',(e,p,track:unknown)=>{auth(e);return store.addOnline(id(p),track);});
+ ipcMain.handle('collection:add-online-batch',(e,p,tracks:unknown)=>{auth(e);if(!Array.isArray(tracks))throw new Error('无效的在线曲目列表');return store.addOnlineBatch(id(p),tracks);});
  ipcMain.handle('collection:remove',(e,p,items)=>{auth(e);return store.remove(id(p),ids(items));});
  ipcMain.handle('collection:reorder',(e,p,items)=>{auth(e);return store.reorder(id(p),ids(items));});
  ipcMain.handle('lyrics:platform-search',async(e,source,title,artist)=>{auth(e);const p=provider(source);if(typeof title!=='string'||!title.trim()||title.length>200||typeof artist!=='string'||artist.length>200)throw new Error('请填写有效的歌曲名和歌手');return platformSearch.search(p,title.trim(),artist.trim());});

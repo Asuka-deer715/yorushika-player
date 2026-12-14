@@ -39,6 +39,7 @@ export interface CollectionApi {
  deletePlaylist?(id: string): Promise<Playlist[]>;
  addToPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
  addOnlineToPlaylist(id:string, track:MediaRecord):Promise<Playlist[]>;
+ addOnlineBatchToPlaylist?(id:string, tracks:MediaRecord[]):Promise<Playlist[]>;
  removeFromPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
  reorderPlaylist(id:string,mediaIds:string[]):Promise<Playlist[]>;
  lyrics(id: string): Promise<Lyrics>;
