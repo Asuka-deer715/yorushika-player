@@ -130,14 +130,16 @@ begin
     Result := Digits;
 end;
 
-{ 仅按白名单提取操作名与 Windows 错误码，绝不读取或透传文件路径、用户名等隐私信息。 }
-function SummarizeInstallLog(): String;
+{ 仅按白名单提取操作名与 Windows 错误码，绝不读取或透传文件路径、用户名等隐私信息。
+  只有日志中确实存在安装报错时，才将 HasError 置为 True，避免用户主动取消时误弹窗。 }
+function SummarizeInstallLog(var HasError: Boolean): String;
 var
   LogPath, Line, LowerLine, Op, Code, Entry: String;
   Lines: TArrayOfString;
   I: Integer;
 begin
   Result := '';
+  HasError := False;
   LogPath := ExpandConstant('{log}');
   if (LogPath = '') or (not FileExists(LogPath)) then Exit;
   if not LoadStringsFromFile(LogPath, Lines) then Exit;
@@ -156,14 +158,24 @@ begin
       Code := ExtractErrorCodeFromLine(Line);
       if Code <> '' then
       begin
+        HasError := True;
         Entry := '- ' + Op + ' / Windows error ' + Code;
         if Pos(Entry, Result) = 0 then
           Result := Result + Entry + #13#10;
       end;
+    end
+    else if (Pos('error code', LowerLine) > 0) or (Pos('错误代码', Line) > 0) or (Pos('exception message:', LowerLine) > 0) then
+    begin
+      HasError := True;
+      Code := ExtractErrorCodeFromLine(Line);
+      if Code <> '' then
+        Entry := '- Installer / Windows error ' + Code
+      else
+        Entry := '- Installer reported an exception at ' + LastStage;
+      if Pos(Entry, Result) = 0 then
+        Result := Result + Entry + #13#10;
     end;
   end;
-  if Result = '' then
-    Result := '- No specific file error code matched (installation interrupted at ' + LastStage + ')' + #13#10;
 end;
 
 procedure InitializeWizard();
@@ -190,12 +202,14 @@ end;
 procedure DeinitializeSetup();
 var
   Summary, Body, IssueUrl: String;
+  HasError: Boolean;
   ErrorCode: Integer;
 begin
-  { 仅在非静默安装、已开始安装但未正常完成时自动触发脱敏诊断反馈。 }
+  { 仅在非静默安装、已开始安装、未正常完成且日志中确实记录到报错时触发，用户主动取消不打扰。 }
   if InstallStarted and (not InstallSucceeded) and (not WizardSilent) then
   begin
-    Summary := SummarizeInstallLog();
+    Summary := SummarizeInstallLog(HasError);
+    if not HasError then Exit;
     if MsgBox(
       '安装过程未能正常完成。安装器已自动收集脱敏诊断信息（仅含系统版本、安装器版本、失败阶段和错误码，不包含个人路径或文件）。' + #13#10 + #13#10 +
       '是否立即在浏览器中打开 GitHub Issue 预填页面反馈此问题？（你可以先核对内容再自行决定是否提交）',
