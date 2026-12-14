@@ -15,19 +15,25 @@ export class VideoSubtitles {
   player.addEventListener('change',()=>{// MV 歌词模式由外层关闭自动探测，避免在线 ID 或无字幕视频触发提取错误。
   const id=this.automatic&&player.current?.kind==='mv'?player.current.id:'';if(id!==this.id)void this.load(id);});
  }
+ get activeNativeSubtitle():boolean{return Boolean(this.selected);}
+ private notifySubtitleState(){
+  if(typeof window!=='undefined'&&typeof window.dispatchEvent==='function'&&typeof CustomEvent!=='undefined'){
+   window.dispatchEvent(new CustomEvent('video-native-subtitle-changed',{detail:{id:this.id,active:Boolean(this.selected)}}));
+  }
+ }
  mount(host:HTMLElement){this.host=host;this.overlay.attach();this.render();}
  private clear(){this.track?.remove();this.track=null;if(this.url)URL.revokeObjectURL(this.url);this.url='';this.overlay.clear();}
  private async load(id:string){
-  this.id=id;const generation=++this.generation;++this.selection;void this.library.cancelSubtitleOverlay();this.preparing=false;this.jobId='';this.progress=null;this.clear();this.streams=[];this.selected='';this.render();if(!id)return;
+  this.id=id;const generation=++this.generation;++this.selection;void this.library.cancelSubtitleOverlay();this.preparing=false;this.jobId='';this.progress=null;this.clear();this.streams=[];this.selected='';this.notifySubtitleState();this.render();if(!id)return;
   try{const streams=await this.library.subtitleTracks(id);if(generation!==this.generation)return;this.streams=streams;this.render();const first=streams.find(s=>s.supported&&s.default)??streams.find(s=>s.supported);if(first)await this.select(String(first.index),generation);}
   catch{if(generation===this.generation)this.report(t('无法读取视频内嵌字幕。'));}
  }
  private async select(value:string,generation=this.generation){
-  const selection=++this.selection;void this.library.cancelSubtitleOverlay();this.selected=value;this.preparing=false;this.jobId='';this.progress=null;this.clear();this.render();if(!value)return;
+  const selection=++this.selection;void this.library.cancelSubtitleOverlay();this.selected=value;this.preparing=false;this.jobId='';this.progress=null;this.clear();this.notifySubtitleState();this.render();if(!value)return;
   try{const stream=this.streams.find(item=>String(item.index)===value)!;
    if(stream.render==='styled'||stream.render==='bitmap'){this.preparing=true;this.jobId=crypto.randomUUID();this.render();const url=await this.library.subtitleOverlay(this.id,Number(value),this.jobId);if(generation!==this.generation||selection!==this.selection)return;this.preparing=false;this.jobId='';this.overlay.show(url);this.render();return;}
    const text=await this.library.subtitleText(this.id,Number(value));if(generation!==this.generation||selection!==this.selection)return;this.url=URL.createObjectURL(new Blob([text],{type:'text/vtt'}));const track=document.createElement('track');track.kind='subtitles';track.label=stream.label;track.src=this.url;track.default=true;track.onload=()=>{track.track.mode='showing';};this.player.video.append(track);track.track.mode='showing';this.track=track;}
-  catch{if(generation===this.generation&&selection===this.selection){this.preparing=false;this.render();this.report(t('字幕加载失败，请尝试其他轨道。'));}}
+  catch{if(generation===this.generation&&selection===this.selection){this.preparing=false;this.selected='';this.notifySubtitleState();this.render();this.report(t('字幕加载失败，请尝试其他轨道。'));}}
  }
  private render(){
   if(!this.host?.isConnected)return;this.host.replaceChildren();if(!this.streams.length)return;
