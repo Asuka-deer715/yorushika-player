@@ -1931,8 +1931,10 @@ body.tsuki-shell-active .player{background:#062573!important;color:#fef3d5!impor
 }
 .home-film-img[hidden]{display:none}
 
-/* 单句歌词独立 ±0.5s 微调控件（悬停、激活或已调整时显现） */
-.lyric-line-nudge{display:inline-flex;align-items:center;gap:4px;margin-top:4px;opacity:0;transition:opacity .15s ease}
+/* 单句歌词独立微调控件（仅开启「轴」调轴模式时显示，平时零视觉干扰） */
+.lyric-line-nudge{display:inline-flex;align-items:center;gap:4px;margin-top:6px;opacity:.72;transition:opacity .15s ease}
 .lyric-group:hover .lyric-line-nudge,.lyric-group.active .lyric-line-nudge,.lyric-line-nudge.is-adjusted{opacity:1}
-.lyric-line-nudge button{font-size:11px;line-height:1.2;padding:2px 6px;border:1px solid var(--line);border-radius:3px;color:var(--muted);background:transparent}
+.lyric-line-nudge button{font-size:11px;line-height:1.2;min-width:22px;padding:2px 6px;border:1px solid var(--line);border-radius:99px;color:var(--muted);background:transparent}
+.lyric-line-nudge button.lyric-line-nudge-val{border-color:transparent;font-variant-numeric:tabular-nums;min-width:38px}
+.lyric-line-nudge.is-adjusted button.lyric-line-nudge-val{color:var(--accent)}
 .lyric-line-nudge button:hover{color:var(--accent);border-color:var(--accent)}
