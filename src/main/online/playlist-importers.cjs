@@ -3,7 +3,7 @@
  * 内置网易云音乐、QQ 音乐、酷狗音乐、YouTube Music、Spotify、Apple Music 六大平台公开歌单解析，
  * 零 OAuth JSON / 零 API Key 即可解析公开分享链接；后续插件广场可通过 registerProvider 动态注册更多平台。
  */
-const { ipcMain, shell } = require('electron');
+const { ipcMain, shell, net } = require('electron');
 
 // 严格白名单：仅允许访问受信任的音乐平台域名，防止任意内网 SSRF
 const ALLOWED_HOSTS = new Set([
@@ -254,7 +254,10 @@ function parseAppleMusicHtml(html, playlistId, sourceUrl) {
 
 /** 创建可扩展的插件式歌单导入注册表（支持后续插件广场注册新平台）。 */
 function createPlaylistImporterRegistry(deps = {}) {
-  const fetchFn = deps.fetch || globalThis.fetch;
+  // Electron 运行时优先使用 Chromium 网络栈 net.fetch（自动走 Windows/Linux 系统代理），单测环境回退 globalThis.fetch
+  const fetchFn =
+    deps.fetch ||
+    (process.versions?.electron && net?.fetch ? (url, opts) => net.fetch(url, opts) : globalThis.fetch);
   const providers = [];
 
   const registerProvider = provider => {

@@ -30,11 +30,11 @@ export function openMultiPlatformPlaylistImport(options: {
   }
 
   const dialog = document.createElement('dialog');
-  dialog.className = 'ytm-dialog multi-playlist-import';
+  dialog.className = 'edit-dialog ytm-dialog multi-playlist-import';
   dialog.setAttribute('aria-label', uiTextTW('导入多平台歌单'));
 
   const header = document.createElement('div');
-  header.className = 'ytm-head';
+  header.className = 'ytm-row';
   const heading = document.createElement('h2');
   heading.textContent = uiTextTW('导入多平台歌单');
   const closeBtn = document.createElement('button');
@@ -45,44 +45,49 @@ export function openMultiPlatformPlaylistImport(options: {
   header.append(heading, closeBtn);
 
   const hint = document.createElement('p');
-  hint.className = 'ytm-status';
   hint.textContent = uiTextTW(
-    '支持直接粘贴分享链接或分享文案：网易云音乐 · QQ 音乐 · 酷狗音乐 · YouTube Music · Spotify · Apple Music（公开歌单免登录一键导入）。',
+    '粘贴分享链接或分享文案：支持网易云音乐 · QQ 音乐 · 酷狗音乐 · YouTube Music · Spotify · Apple Music（公开歌单免登录一键导入）。',
   );
 
   const form = document.createElement('form');
   form.className = 'ytm-form';
+  const fieldLabel = document.createElement('label');
+  fieldLabel.className = 'ytm-field';
+  fieldLabel.textContent = uiTextTW('歌单分享链接');
   const input = document.createElement('input');
   input.type = 'text';
-  input.placeholder = uiTextTW('粘贴任意平台歌单分享链接，如 https://music.163.com/playlist?id=...');
+  input.placeholder = uiTextTW('https://music.youtube.com/playlist?list=... 或网易云/QQ/酷狗/Spotify/Apple Music 链接');
   input.setAttribute('aria-label', uiTextTW('歌单分享链接'));
   const parseBtn = document.createElement('button');
   parseBtn.type = 'submit';
   parseBtn.className = 'primary';
   parseBtn.textContent = uiTextTW('解析歌单');
-  form.append(input, parseBtn);
+  form.append(fieldLabel, input, parseBtn);
 
   const status = document.createElement('p');
   status.className = 'ytm-status';
   status.setAttribute('role', 'status');
 
   const previewHost = document.createElement('div');
-  previewHost.className = 'ytm-tracks';
+  previewHost.className = 'ytm-preview';
 
-  // 折叠保留原有 Google OAuth 私密歌单入口，不干扰普通用户
+  // 折叠保留原有 Google OAuth 私密歌单入口，与 Codex 对齐的 .ytm-account 样式一致
   const advanced = document.createElement('details');
-  advanced.className = 'ytm-section';
+  advanced.className = 'ytm-account';
   const advSummary = document.createElement('summary');
-  advSummary.textContent = uiTextTW('高级选项：YouTube Music 私密歌单账号授权');
+  advSummary.textContent = uiTextTW('YouTube Music 账号（私密歌单高级选项）');
+  const advBody = document.createElement('div');
+  advBody.className = 'ytm-account-body';
   const advBtn = document.createElement('button');
   advBtn.type = 'button';
   advBtn.className = 'quiet';
-  advBtn.textContent = uiTextTW('打开 YouTube 账号设置');
+  advBtn.textContent = uiTextTW('打开 YouTube 账号与收藏管理');
   advBtn.onclick = () => {
     dialog.close();
     openYouTubeMusicImport();
   };
-  advanced.append(advSummary, advBtn);
+  advBody.append(advBtn);
+  advanced.append(advSummary, advBody);
 
   dialog.append(header, hint, form, status, previewHost, advanced);
   dialog.addEventListener('close', () => dialog.remove());
