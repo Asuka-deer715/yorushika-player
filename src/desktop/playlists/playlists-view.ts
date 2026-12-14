@@ -84,6 +84,8 @@ export class PlaylistsView {
   private dragSourceId = '';
   /** 缓存首曲异步拉取到的封面图，避免重复请求并支持书腰动态切换。 */
   private inferredCovers = new Map<string, string>();
+  /** 监听外部（如播放栏/曲目菜单）加入歌单后的实时刷新句柄，避免重复绑定或泄漏。 */
+  private cleanupPlaylistSync?: () => void;
 
   constructor(
     private api: CollectionApi,
@@ -99,6 +101,25 @@ export class PlaylistsView {
   }
 
   async mount(container: HTMLElement, records: MediaRecord[]) {
+    this.cleanupPlaylistSync?.();
+    const onChanged = () => {
+      if (!container.isConnected) {
+        this.cleanupPlaylistSync?.();
+        return;
+      }
+      void this.api
+        .playlists()
+        .then(lists => {
+          this.playlists = lists;
+          if (container.isConnected) this.render(container, records);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('playlists-changed', onChanged);
+    this.cleanupPlaylistSync = () => {
+      window.removeEventListener('playlists-changed', onChanged);
+      this.cleanupPlaylistSync = undefined;
+    };
     try {
       this.playlists = await this.api.playlists();
       if (container.isConnected) this.render(container, records);
