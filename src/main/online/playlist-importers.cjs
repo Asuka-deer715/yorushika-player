@@ -149,12 +149,34 @@ function parseYouTubeHtml(html, playlistId) {
       for (const item of node) walk(item);
       return;
     }
+    // 1) 兼容旧版 YouTube playlistVideoRenderer
     const r = node.playlistVideoRenderer;
     if (r && typeof r === 'object') {
       const vid = String(r.videoId || '').trim();
       const name = String(r.title?.runs?.[0]?.text || r.title?.simpleText || '').trim();
       const artist = String(
         r.shortBylineText?.runs?.[0]?.text || r.longBylineText?.runs?.[0]?.text || '',
+      )
+        .replace(/\s*-\s*Topic$/i, '')
+        .trim();
+      if (/^[A-Za-z0-9_-]{11}$/.test(vid) && name && !seen.has(vid)) {
+        seen.add(vid);
+        tracks.push({
+          title: name.slice(0, 300),
+          artist: artist.slice(0, 200),
+          externalUrl: `https://music.youtube.com/watch?v=${vid}`,
+        });
+      }
+      return;
+    }
+    // 2) 兼容 2026 新版 YouTube lockupViewModel 结构
+    const lv = node.lockupViewModel;
+    if (lv && typeof lv === 'object') {
+      const vid = String(lv.contentId || '').trim();
+      const meta = lv.metadata?.lockupMetadataViewModel;
+      const name = String(meta?.title?.content || '').trim();
+      const artist = String(
+        meta?.metadata?.contentMetadataViewModel?.metadataRows?.[0]?.metadataParts?.[0]?.text?.content || '',
       )
         .replace(/\s*-\s*Topic$/i, '')
         .trim();
