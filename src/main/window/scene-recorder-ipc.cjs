@@ -1,10 +1,12 @@
 /**
  * 沉浸主题视频录制主进程 IPC：
  * - recorder:window-source 返回主窗口自身的 MediaSourceId，精准捕获当前播放器画面；
- * - recorder:save-video    保存录制的视频（若本机有 ffmpeg 且用户选 .mp4 则自动转码为通用 MP4，否则直接保存 .webm）。
+ * - recorder:get-dir / choose-dir / open-dir 管理用户在「设置 → 常规」自定义的录制视频保存目录；
+ * - recorder:save-video    自动保存至设定目录（本机有 ffmpeg 时转码为通用 MP4，否则保存 .webm）并返回实际保存路径。
  */
-const { dialog, ipcMain, app } = require('electron');
+const { dialog, ipcMain, app, shell } = require('electron');
 const { execFile } = require('node:child_process');
+const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
@@ -12,7 +14,6 @@ const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 
-/** 检测本机是否可用 ffmpeg（结果缓存一次，避免重复探测）。 */
 let cachedHasFfmpeg = null;
 async function hasFfmpeg() {
   if (cachedHasFfmpeg !== null) return cachedHasFfmpeg;
@@ -25,17 +26,64 @@ async function hasFfmpeg() {
   return cachedHasFfmpeg;
 }
 
-function registerSceneRecorderIpc(mainWindow, entryUrl) {
+function defaultSaveDir() {
+  try {
+    return app.getPath('videos');
+  } catch {
+    return app.getPath('downloads');
+  }
+}
+
+function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot) {
+  const configFile = path.join(dataRoot || app.getPath('userData'), 'recorder-settings.json');
   const auth = event => {
     if (event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== entryUrl) {
       throw new Error('不允许的调用来源');
     }
   };
 
+  const readSaveDir = () => {
+    try {
+      const parsed = JSON.parse(fsSync.readFileSync(configFile, 'utf8'));
+      if (typeof parsed?.saveDir === 'string' && parsed.saveDir.trim()) return parsed.saveDir.trim();
+    } catch {
+      /* 使用系统默认视频目录 */
+    }
+    return defaultSaveDir();
+  };
+
+  const writeSaveDir = dir => {
+    fsSync.mkdirSync(path.dirname(configFile), { recursive: true });
+    fsSync.writeFileSync(configFile, JSON.stringify({ saveDir: dir }, null, 2), 'utf8');
+  };
+
   ipcMain.handle('recorder:window-source', event => {
     auth(event);
     if (!mainWindow || mainWindow.isDestroyed()) throw new Error('主窗口不可用');
     return mainWindow.getMediaSourceId();
+  });
+
+  ipcMain.handle('recorder:get-dir', event => {
+    auth(event);
+    return readSaveDir();
+  });
+
+  ipcMain.handle('recorder:choose-dir', async event => {
+    auth(event);
+    const selected = await dialog.showOpenDialog(mainWindow, {
+      defaultPath: readSaveDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (selected.canceled || !selected.filePaths[0]) return null;
+    writeSaveDir(selected.filePaths[0]);
+    return selected.filePaths[0];
+  });
+
+  ipcMain.handle('recorder:open-dir', async event => {
+    auth(event);
+    const dir = readSaveDir();
+    await fs.mkdir(dir, { recursive: true });
+    await shell.openPath(dir);
   });
 
   ipcMain.handle('recorder:save-video', async (event, rawBytes, suggestedName) => {
@@ -48,24 +96,16 @@ function registerSceneRecorderIpc(mainWindow, entryUrl) {
       (typeof suggestedName === 'string' ? suggestedName : 'yorushika-scene')
         .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
         .trim()
-        .slice(0, 80) || 'yorushika-scene';
+        .slice(0, 64) || 'yorushika-scene';
+
+    const saveDir = readSaveDir();
+    await fs.mkdir(saveDir, { recursive: true });
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
 
     const canMp4 = await hasFfmpeg();
-    const filters = canMp4
-      ? [
-          { name: 'MP4 视频（推荐分享）', extensions: ['mp4'] },
-          { name: 'WebM 视频（无损原档）', extensions: ['webm'] },
-        ]
-      : [{ name: 'WebM 视频', extensions: ['webm'] }];
-
-    const selected = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: `${safeBase}.${canMp4 ? 'mp4' : 'webm'}`,
-      filters,
-    });
-    if (selected.canceled || !selected.filePath) return { saved: false };
-
-    const target = selected.filePath;
-    if (canMp4 && target.toLowerCase().endsWith('.mp4')) {
+    if (canMp4) {
+      const target = path.join(saveDir, `${safeBase}-${stamp}.mp4`);
       const tmp = path.join(app.getPath('temp'), `yorushika-rec-${Date.now()}.webm`);
       await fs.writeFile(tmp, bytes);
       try {
@@ -74,14 +114,15 @@ function registerSceneRecorderIpc(mainWindow, entryUrl) {
           ['-y', '-i', tmp, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target],
           { timeout: 180000, windowsHide: true },
         );
-        return { saved: true, format: 'mp4' };
+        return { saved: true, format: 'mp4', filePath: target };
       } finally {
         await fs.unlink(tmp).catch(() => {});
       }
     }
 
+    const target = path.join(saveDir, `${safeBase}-${stamp}.webm`);
     await fs.writeFile(target, bytes);
-    return { saved: true, format: 'webm' };
+    return { saved: true, format: 'webm', filePath: target };
   });
 }
 

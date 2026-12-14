@@ -133,6 +133,9 @@ const communityFanart: CommunityFanartApi = {
 contextBridge.exposeInMainWorld('communityFanart', communityFanart);
 const sceneRecorder: SceneRecorderApi = {
   windowSourceId: () => ipcRenderer.invoke('recorder:window-source'),
+  getSaveDir: () => ipcRenderer.invoke('recorder:get-dir'),
+  chooseSaveDir: () => ipcRenderer.invoke('recorder:choose-dir'),
+  openSaveDir: () => ipcRenderer.invoke('recorder:open-dir'),
   saveVideo: (bytes, suggestedName) => ipcRenderer.invoke('recorder:save-video', bytes, suggestedName),
 };
 contextBridge.exposeInMainWorld('sceneRecorder', sceneRecorder);

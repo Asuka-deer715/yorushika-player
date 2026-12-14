@@ -105,18 +105,18 @@ function expandWordCharTimes(words: LyricWord[] | undefined, jp: string, offsetS
   return times;
 }
 
-/** 计算单句落笔耗时（秒）：优先使用歌词真实结束时间，缺失时退回按字数与句间时长估算。 */
+/** 计算单句落笔耗时（秒）：优先使用歌词真实结束时间，缺失时贴合句间时长并兼顾标点换气，避免长句抢跑。 */
 function computeWriteSpan(verse: Pick<TimedVerse, 'jp' | 'actual' | 'end' | 'duration'>): number {
   if (verse.end !== undefined && verse.end > verse.actual) {
     return Math.max(0.25, verse.end - verse.actual);
   }
   const chars = [...verse.jp];
   if (!chars.length) return 0.65;
-  const totalWeight = chars.reduce((sum, ch) => sum + (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1), 0);
-  return Math.max(0.65, Math.min(verse.duration * 0.72, totalWeight * 0.25));
+  const totalWeight = chars.reduce((sum, ch) => sum + (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.65 : 1), 0);
+  return Math.max(0.65, Math.min(verse.duration * 0.86, totalWeight * 0.34));
 }
 
-/** 计算当前播放时刻已落笔字数：优先严格按逐字时间轴对轴（唱到哪字写哪字、停声即收笔），无逐字轴时退回估算节奏。 */
+/** 计算当前播放时刻已落笔字数：优先严格按逐字时间轴对轴（唱到哪字写哪字、停声即收笔），无逐字轴时退回贴合节奏估算。 */
 function computeRevealedCount(verse: TimedVerse, now: number, reduced: boolean): number {
   const chars = [...verse.jp];
   const total = chars.length;
@@ -131,7 +131,7 @@ function computeRevealedCount(verse: TimedVerse, now: number, reduced: boolean):
     return Math.max(1, count);
   }
   const elapsed = Math.max(0, now - verse.actual);
-  const weights = chars.map(ch => (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1));
+  const weights = chars.map(ch => (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.65 : 1));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
   const writeSpan = computeWriteSpan(verse);
   const progress = elapsed / writeSpan;

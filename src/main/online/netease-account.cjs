@@ -289,7 +289,11 @@ function createNetease(root, entryUrl) {
       const file = path.join(lyricCacheDir, id + '.json');
       try {
         const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (cached?.tracks && ['original', 'translation', 'romaji'].every(k => Array.isArray(cached.tracks[k]))) {
+        if (
+          cached?.tracks &&
+          ['original', 'translation', 'romaji'].every(k => Array.isArray(cached.tracks[k])) &&
+          (cached.yrcChecked || cached.tracks.original.some(line => line?.words?.length))
+        ) {
           return cached;
         }
       } catch {}
@@ -299,6 +303,7 @@ function createNetease(root, entryUrl) {
       const lrcOriginal = parse(r.body?.lrc?.lyric ?? '');
       const data = {
         offset: 0,
+        yrcChecked: true,
         tracks: {
           original: yrcOriginal.some(line => line.words?.length) ? yrcOriginal : lrcOriginal,
           translation: parse(r.body?.tlyric?.lyric ?? ''),

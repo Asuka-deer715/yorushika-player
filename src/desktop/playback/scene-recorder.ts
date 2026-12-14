@@ -144,9 +144,10 @@ export class SceneRecorder {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const res = await window.sceneRecorder.saveVideo(bytes, `${songName || 'yorushika'}-scene`);
       if (res.saved) {
+        const where = res.filePath ? `：${res.filePath}` : '';
         this.notify(
-          res.format === 'mp4' ? uiTextTW('已导出 MP4 视频，可直接分享！') : uiTextTW('已导出 WebM 视频！'),
-          2800,
+          (res.format === 'mp4' ? uiTextTW('已保存 MP4 视频') : uiTextTW('已保存 WebM 视频')) + where,
+          4500,
         );
       }
     } catch (error) {
@@ -210,7 +211,6 @@ export function createRecorderMenu(recorder: SceneRecorder): HTMLElement {
 
   const clipBtn = document.createElement('button');
   clipBtn.type = 'button';
-  clipBtn.className = 'quiet';
   clipBtn.textContent = uiTextTW('录制当前片段');
   clipBtn.onclick = () => {
     details.open = false;
@@ -219,7 +219,6 @@ export function createRecorderMenu(recorder: SceneRecorder): HTMLElement {
 
   const fullBtn = document.createElement('button');
   fullBtn.type = 'button';
-  fullBtn.className = 'quiet';
   fullBtn.textContent = uiTextTW('从头录制整首');
   fullBtn.onclick = () => {
     details.open = false;
