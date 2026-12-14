@@ -2,6 +2,7 @@ import { traditionalInterfaceText as uiTextTW } from './localization/i18n.js';
 import { OFFICIAL_MARK_DATA_URL } from './shell/official-mark.js';
 import { applyRemoteReleases } from './catalog/catalog-data.js';
 import { applyRemoteDescriptions } from './catalog/release-description.js';
+import { sortVideosByPriority } from './video/mv-priority.js';
 import type { CatalogUpdatesPayload } from '../shared/catalog-updates.js';
 import { videoBadges } from './playback/mv-labels.js';
 import {sessionRecord,restoreSessionRecord} from './playback/playback-session.js';
@@ -220,7 +221,7 @@ let importKind:MediaKind='audio';
 let query='';
 let browseState={route:'home',query:'',scroll:0};
 let noticeTimer:ReturnType<typeof setTimeout>;
-const videosView=new VideosView(window.library,(item,queue)=>{mvOrigin=null;void player.play(item,queue);open('now');},items=>{if(player.current?.kind==='mv'&&!items.some(item=>item.id===player.current?.id)){player.media.pause();player.current=null;player.queue=[];player.dispatchEvent(new Event('change'));}else player.queue=player.queue.filter(item=>items.some(record=>record.id===item.id));updateRecords(items);render();},notify,()=>void importFiles('mv'));
+const videosView=new VideosView(window.library,(item,queue)=>{mvOrigin=null;void player.play(item,queue);open('now');},items=>{if(player.current?.kind==='mv'&&!items.some(item=>item.id===player.current?.id)){player.media.pause();player.current=null;player.queue=[];player.dispatchEvent(new Event('change'));}else player.queue=player.queue.filter(item=>items.some(record=>record.id===item.id));updateRecords(items);render();},notify,()=>void importFiles('mv'),window.collection);
 const routes=[['home','home','首页'],['catalog','disc','专辑'],['videos','video','MV 与现场'],['playlists','folder','我的歌单'],['imports','import','导入与整理'],['online','music','在线链接'],['story','book','故事时间线'],['bookshelf','bookshelf','n-buna 的书架'],['gallery','gallery','画廊']];
 document.addEventListener('toggle',event=>{const menu=event.target;if(!(menu instanceof HTMLDetailsElement)||!menu.open||!menu.classList.contains('catalog-more'))return;document.querySelectorAll<HTMLDetailsElement>('details.catalog-more[open]').forEach(other=>{if(other!==menu&&!other.contains(menu)&&!menu.contains(other))other.open=false;});},true);
 document.addEventListener('pointerdown',event=>{const target=event.target as Node;document.querySelectorAll<HTMLDetailsElement>('details.catalog-more[open]').forEach(menu=>{if(!menu.contains(target))menu.open=false;});});
@@ -417,8 +418,9 @@ async function showMvChoices(){
  const linkedRecords=linked.map(id=>allVideos.find(v=>v.id===id)).filter((v):v is MediaRecord=>Boolean(v));
  const linkedSet=new Set(linked);
  const localCandidates:MediaRecord[]=[...linkedRecords];
- for(const item of resolvedLocals){
-  if(item.record&&!localCandidates.some(existing=>existing.id===item.record!.id))localCandidates.push(item.record);
+ const autoMatched=sortVideosByPriority(resolvedLocals.map(item=>item.record).filter((v):v is MediaRecord=>v!==undefined&&!linkedSet.has(v.id)));
+ for(const rec of autoMatched){
+  if(!localCandidates.some(existing=>existing.id===rec.id))localCandidates.push(rec);
  }
  const defaultVideoId=linked[0]??null;
  const suggested=new Set(matchingVideos(audio.name,videos).map(item=>item.id));

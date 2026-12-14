@@ -1930,3 +1930,9 @@ body.tsuki-shell-active .player{background:#062573!important;color:#fef3d5!impor
  .tsuki-home-poster{transition:none!important}
 }
 .home-film-img[hidden]{display:none}
+
+/* 单句歌词独立 ±0.5s 微调控件（悬停、激活或已调整时显现） */
+.lyric-line-nudge{display:inline-flex;align-items:center;gap:4px;margin-top:4px;opacity:0;transition:opacity .15s ease}
+.lyric-group:hover .lyric-line-nudge,.lyric-group.active .lyric-line-nudge,.lyric-line-nudge.is-adjusted{opacity:1}
+.lyric-line-nudge button{font-size:11px;line-height:1.2;padding:2px 6px;border:1px solid var(--line);border-radius:3px;color:var(--muted);background:transparent}
+.lyric-line-nudge button:hover{color:var(--accent);border-color:var(--accent)}

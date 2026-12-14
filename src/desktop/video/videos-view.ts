@@ -11,6 +11,8 @@ import { t } from '../localization/i18n.js';
 import { renameDialog } from '../components/rename-dialog.js';
 import { removeVideoDialog } from './remove-video-dialog.js';
 import { loadVideoThumbnail, peekVideoThumbnail, purgeVideoThumbnail } from './video-thumbnail-cache.js';
+import { getMvPriorityPreset, MV_PRIORITY_PRESETS, setMvPriorityPreset, type MvPriorityPreset } from './mv-priority.js';
+import type { CollectionApi } from '../../shared/collection.js';
 import type { LibraryApi, MediaRecord, VideoCategory } from '../../shared/library.js';
 import { enhanceSelect } from '../components/soft-select.js';
 
@@ -49,7 +51,8 @@ export class VideosView {
     private play: (item: MediaRecord, queue: MediaRecord[]) => void,
     private changed: (items: MediaRecord[]) => void,
     private report: (message: string) => void,
-    private importVideo: () => void
+    private importVideo: () => void,
+    private collection?: CollectionApi
   ) {}
 
   /** 首次打开时自动落到有视频的分类（优先官方 MV → LIVE → 待分类），已有选择则保持不变。 */
@@ -141,13 +144,29 @@ export class VideosView {
     search.value = this.query;
     searchWrap.append(search);
 
+    const prioritySelect = document.createElement('select');
+    prioritySelect.setAttribute('aria-label', t('默认播放优先级'));
+    prioritySelect.title = t('默认播放优先级');
+    for (const preset of MV_PRIORITY_PRESETS) {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = t(preset.label);
+      prioritySelect.append(opt);
+    }
+    prioritySelect.value = getMvPriorityPreset();
+    prioritySelect.onchange = () => {
+      setMvPriorityPreset(prioritySelect.value as MvPriorityPreset);
+      this.report(t('已更新默认播放优先级'));
+    };
+
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'cinema-import-btn';
     addBtn.textContent = t('导入视频');
     addBtn.onclick = this.importVideo;
 
-    rightTools.append(searchWrap, addBtn);
+    rightTools.append(prioritySelect, searchWrap, addBtn);
+    enhanceSelect(prioritySelect);
     header.append(title, tabs, rightTools);
     hall.append(header);
 
@@ -337,6 +356,64 @@ export class VideosView {
         sourceHint.textContent = t('仅本地标记，不修改或上传原文件。');
         sourceRow.append(sourceTop, sourceHint);
         ticketMain.append(sourceRow);
+
+        // 放映厅内直接为当前视频关联/更换/解除本地歌曲，无需绕去播放栏
+        if (this.collection && !selected.missing) {
+          const linkRow = document.createElement('label');
+          linkRow.className = 'cinema-ticket-classify';
+          const linkText = document.createElement('span');
+          linkText.textContent = t('关联歌曲');
+          const linkSelect = document.createElement('select');
+          linkSelect.setAttribute('aria-label', t('关联歌曲'));
+          const noneOpt = document.createElement('option');
+          noneOpt.value = '';
+          noneOpt.textContent = t('未关联歌曲');
+          linkSelect.append(noneOpt);
+          const audios = records.filter(r => r.kind === 'audio' && !r.missing);
+          for (const audio of audios) {
+            const opt = document.createElement('option');
+            opt.value = audio.id;
+            opt.textContent = audio.name;
+            linkSelect.append(opt);
+          }
+          let linkedAudioId = '';
+          linkRow.append(linkText, linkSelect);
+          ticketMain.append(linkRow);
+          enhanceSelect(linkSelect);
+
+          void this.collection
+            .audioForVideo(selected.id)
+            .then(found => {
+              if (!linkSelect.isConnected || !found) return;
+              linkedAudioId = found;
+              linkSelect.value = found;
+              linkSelect.dispatchEvent(new Event('change', { bubbles: false }));
+            })
+            .catch(() => {});
+
+          linkSelect.onchange = async event => {
+            if (!event.isTrusted) return;
+            const nextAudioId = linkSelect.value;
+            if (nextAudioId === linkedAudioId) return;
+            linkSelect.disabled = true;
+            try {
+              if (nextAudioId) {
+                await this.collection!.linkVideo(nextAudioId, selected.id);
+                linkedAudioId = nextAudioId;
+                this.report(t('已关联歌曲并设为默认 MV'));
+              } else if (linkedAudioId) {
+                await this.collection!.unlinkVideo(linkedAudioId, selected.id);
+                linkedAudioId = '';
+                this.report(t('已解除歌曲关联（原视频已保留）'));
+              }
+            } catch (error) {
+              linkSelect.value = linkedAudioId;
+              this.report((error as Error).message);
+            } finally {
+              linkSelect.disabled = false;
+            }
+          };
+        }
 
         const startBtn = document.createElement('button');
         startBtn.type = 'button';
