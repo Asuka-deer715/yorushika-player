@@ -317,12 +317,26 @@ export class InkflowWashLayer {
   private smoothEnergy = 0;
   private smoothLow = 0;
   private baselineEnergy = 0.18;
+  private silentSince = 0;
+  private onContextLostRef: ((e: Event) => void) | null = null;
+  private onContextRestoredRef: (() => void) | null = null;
 
   constructor(private host: HTMLElement) {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'inkflow-wash-canvas';
     this.canvas.setAttribute('aria-hidden', 'true');
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.onContextLostRef = e => {
+      e.preventDefault();
+      this.program = null;
+    };
+    this.onContextRestoredRef = () => {
+      this.initWebGL();
+      this.syncDimensions();
+      this.lastDrawAt = 0;
+    };
+    this.canvas.addEventListener('webglcontextlost', this.onContextLostRef);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestoredRef);
     this.initWebGL();
     if (!this.gl) {
       this.fallbackCtx = this.canvas.getContext('2d');
@@ -338,6 +352,7 @@ export class InkflowWashLayer {
     const gl = this.canvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
+      preserveDrawingBuffer: true,
       antialias: false,
       depth: false,
       stencil: false,
@@ -526,19 +541,31 @@ export class InkflowWashLayer {
     };
   }
 
+  /** 音频分析是否处于真实有效状态：若播放时能量持续归零（例如录制抢占 captureStream），自动降级不阻断水墨。 */
+  private isAudioEffective(nowMs: number): boolean {
+    if (!this.audioAvailable) return false;
+    if (this.smoothEnergy >= 0.015) {
+      this.silentSince = 0;
+      return true;
+    }
+    if (!this.silentSince) this.silentSince = nowMs;
+    return nowMs - this.silentSince < 1500;
+  }
+
   /** 按实时 BPM 小节拍 + 音乐能量 + 避让留白触发新一波平铺水墨（force=true 用于手动重新开启时即时反馈）。 */
   trigger(nowMs = performance.now(), avoidX?: number, force = false): void {
     if (!this.enabled || this.finaleMode) return;
-    if (!force && this.audioAvailable && this.smoothEnergy < 0.035) return;
+    const audioEffective = this.isAudioEffective(nowMs);
+    if (!force && audioEffective && this.smoothEnergy < 0.035) return;
 
     const barMs = (60_000 / this.bpm) * 4; // 1 小节（4 拍）时长
     const minCooldown = Math.max(1400, Math.min(2800, barMs * 0.85));
     if (!force && nowMs - this.lastSpawnAt < minCooldown && this.waves.length > 0) return;
     this.lastSpawnAt = nowMs;
 
-    const rel = this.audioAvailable
+    const rel = audioEffective
       ? Math.max(0, Math.min(1, (this.smoothEnergy - this.baselineEnergy * 0.55) / Math.max(0.08, this.baselineEnergy * 0.85)))
-      : 0.45;
+      : 0.48;
     const isChorus = rel > 0.65;
 
     let activeCount = 0;
@@ -596,7 +623,8 @@ export class InkflowWashLayer {
     }
 
     const barMs = (60_000 / this.bpm) * 4;
-    const hasSound = !this.audioAvailable || this.smoothEnergy >= 0.055;
+    const audioEffective = this.isAudioEffective(nowMs);
+    const hasSound = !audioEffective || this.smoothEnergy >= 0.055;
     const breathInterval = Math.max(2800, Math.min(6800, barMs * 2));
     if (isPlaying && !this.finaleMode && hasSound && (this.waves.length === 0 || nowMs - this.lastSpawnAt > breathInterval)) {
       this.trigger(nowMs, avoidX);
@@ -723,6 +751,14 @@ export class InkflowWashLayer {
   destroy(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    if (this.onContextLostRef) {
+      this.canvas.removeEventListener('webglcontextlost', this.onContextLostRef);
+      this.onContextLostRef = null;
+    }
+    if (this.onContextRestoredRef) {
+      this.canvas.removeEventListener('webglcontextrestored', this.onContextRestoredRef);
+      this.onContextRestoredRef = null;
+    }
     this.waves.length = 0;
     this.focal = null;
     if (this.gl) {
