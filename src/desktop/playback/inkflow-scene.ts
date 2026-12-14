@@ -1,6 +1,6 @@
 import {relativeInkTop,inkCamera,inkBandColumns,inkActiveIndex,shouldShowInkFinale} from './inkflow-layout.js';
 import type { Player } from './player.js';
-import type { Lyrics } from '../../shared/collection.js';
+import type { Lyrics, LyricLine, LyricWord } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
 
 /** 夜鹿高频意象字库：优先在这些字落笔时绽放水彩墨团 */
@@ -15,10 +15,13 @@ interface TimedVerse {
   index: number;
   time: number;
   actual: number;
+  end?: number;
   duration: number;
   jp: string;
   zh: string;
   romaji: string;
+  /** 若歌词自带逐字时间轴，按 jp 字符顺序展开的每个字起唱时间（秒，已叠加 offset） */
+  charTimes?: number[];
   focalIndex: number;
   drip: boolean;
 }
@@ -82,24 +85,56 @@ function cleanSongTitle(raw: string): string {
   return base.replace(/\.[^.]+$/, '').trim() || raw;
 }
 
-/** 计算单句落笔耗时（秒）：取「句间时长的 72%」与「按字数估算的合理唱完时长」较小值 */
-function computeWriteSpan(jp: string, duration: number): number {
-  const chars = [...jp];
-  if (!chars.length) return 0.65;
-  const totalWeight = chars.reduce((sum, ch) => sum + (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1), 0);
-  return Math.max(0.65, Math.min(duration * 0.72, totalWeight * 0.25));
+/** 将逐字时间轴 words 展开为与 [...jp] 一一对应的每字起唱时间（秒）。 */
+function expandWordCharTimes(words: LyricWord[] | undefined, jp: string, offsetSec: number): number[] | undefined {
+  if (!words?.length) return undefined;
+  const times: number[] = [];
+  for (const w of words) {
+    const chars = [...w.text];
+    if (!chars.length) continue;
+    const step = chars.length > 1 ? w.duration / chars.length : 0;
+    for (let i = 0; i < chars.length; i++) {
+      times.push(Math.max(0, w.start + step * i + offsetSec));
+    }
+  }
+  const expected = [...jp].length;
+  if (!times.length || !expected) return undefined;
+  // 若首尾 trim 导致长度略有差异，做安全对齐
+  if (times.length > expected) return times.slice(0, expected);
+  while (times.length < expected) times.push(times[times.length - 1]);
+  return times;
 }
 
-/** 按字数封顶单字落笔速度 + 标点自然换气权重，避免短句后接长间奏时落笔过慢拖尾。 */
-function computeRevealedCount(jp: string, elapsed: number, duration: number, reduced: boolean): number {
-  const chars = [...jp];
+/** 计算单句落笔耗时（秒）：优先使用歌词真实结束时间，缺失时退回按字数与句间时长估算。 */
+function computeWriteSpan(verse: Pick<TimedVerse, 'jp' | 'actual' | 'end' | 'duration'>): number {
+  if (verse.end !== undefined && verse.end > verse.actual) {
+    return Math.max(0.25, verse.end - verse.actual);
+  }
+  const chars = [...verse.jp];
+  if (!chars.length) return 0.65;
+  const totalWeight = chars.reduce((sum, ch) => sum + (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1), 0);
+  return Math.max(0.65, Math.min(verse.duration * 0.72, totalWeight * 0.25));
+}
+
+/** 计算当前播放时刻已落笔字数：优先严格按逐字时间轴对轴（唱到哪字写哪字、停声即收笔），无逐字轴时退回估算节奏。 */
+function computeRevealedCount(verse: TimedVerse, now: number, reduced: boolean): number {
+  const chars = [...verse.jp];
   const total = chars.length;
   if (!total || reduced) return total;
-  // 标点与空格给予轻微换气停顿权重，汉字/假名保持自然手书节奏
+  if (verse.charTimes?.length) {
+    if (verse.end !== undefined && now >= verse.end) return total;
+    let count = 0;
+    for (let i = 0; i < total; i++) {
+      if (now >= verse.charTimes[i]) count = i + 1;
+      else break;
+    }
+    return Math.max(1, count);
+  }
+  const elapsed = Math.max(0, now - verse.actual);
   const weights = chars.map(ch => (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.35 : 1));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
-  const writeSpan = computeWriteSpan(jp, duration);
-  const progress = Math.max(0, elapsed) / writeSpan;
+  const writeSpan = computeWriteSpan(verse);
+  const progress = elapsed / writeSpan;
   if (progress >= 1) return total;
   let acc = 0;
   for (let i = 0; i < total; i++) {
@@ -111,31 +146,36 @@ function computeRevealedCount(jp: string, elapsed: number, duration: number, red
 
 function buildTimedVerses(data: Lyrics): TimedVerse[] {
   const originals = data.tracks.original
-    .filter((line): line is { time: number; text: string } => line.time !== null && line.text.trim().length > 0)
+    .filter((line): line is LyricLine & { time: number } => line.time !== null && line.text.trim().length > 0)
     .sort((a, b) => a.time - b.time);
 
   const translations = data.tracks.translation.filter(
-    (line): line is { time: number; text: string } => line.time !== null && line.text.trim().length > 0,
+    (line): line is LyricLine & { time: number } => line.time !== null && line.text.trim().length > 0,
   );
   const romajis = data.tracks.romaji.filter(
-    (line): line is { time: number; text: string } => line.time !== null && line.text.trim().length > 0,
+    (line): line is LyricLine & { time: number } => line.time !== null && line.text.trim().length > 0,
   );
 
+  const offsetSec = data.offset / 1000;
   return originals.map((line, index) => {
     const next = originals[index + 1];
-    const actual = Math.max(0, line.time + data.offset / 1000);
-    const nextActual = next ? Math.max(actual + 1.2, next.time + data.offset / 1000) : actual + 5.0;
+    const actual = Math.max(0, line.time + offsetSec);
+    const end = line.end !== undefined ? Math.max(actual, line.end + offsetSec) : undefined;
+    const nextActual = next ? Math.max(actual + 1.2, next.time + offsetSec) : actual + 5.0;
     const zh = translations.find(item => Math.abs(item.time - line.time) < 0.35)?.text.trim() ?? '';
     const romaji = romajis.find(item => Math.abs(item.time - line.time) < 0.35)?.text.trim() ?? '';
     const jp = line.text.trim();
+    const charTimes = expandWordCharTimes(line.words, jp, offsetSec);
     return {
       index,
       time: line.time,
       actual,
-      duration: Math.max(1.3, Math.min(9.5, nextActual - actual)),
+      end,
+      duration: end !== undefined ? Math.max(0.3, end - actual) : Math.max(1.3, Math.min(9.5, nextActual - actual)),
       jp,
       zh,
       romaji,
+      charTimes,
       focalIndex: pickFocalIndex(jp),
       drip: index % 2 === 0,
     };
@@ -442,8 +482,7 @@ export function mountInkflowScene(
             // 关键改进：本句一开唱，中文译文与罗马音立刻与日文一块同步出现！
             item.unit.classList.add('is-current', 'is-note-in');
           }
-          const elapsed = Math.max(0, now - item.verse.actual);
-          const target = computeRevealedCount(item.verse.jp, elapsed, item.verse.duration, reduced);
+          const target = computeRevealedCount(item.verse, now, reduced);
           if (jumped||player.media.paused)item.cells.slice(0,target).forEach(c=>c.classList.add('is-instant'));
           if (target !== item.revealed) {
             item.revealed = target;
@@ -508,7 +547,7 @@ export function mountInkflowScene(
           lastFinished: Boolean(lastCol?.finished),
           now,
           lastActual: lastCol?.verse.actual ?? 0,
-          lastWriteSpan: lastCol ? computeWriteSpan(lastCol.verse.jp, lastCol.verse.duration) : 0,
+          lastWriteSpan: lastCol ? computeWriteSpan(lastCol.verse) : 0,
           duration: player.media.duration,
           ended: Boolean(player.media.ended),
         });

@@ -293,12 +293,14 @@ function createNetease(root, entryUrl) {
           return cached;
         }
       } catch {}
-      const r = await call(api.lyric, { id, cookie });
+      const r = await call(api.lyric_new || api.lyric, { id, cookie });
       const parse = require('../../../dist/shared/collection.js').parseLyrics;
+      const yrcOriginal = parse(r.body?.yrc?.lyric ?? '');
+      const lrcOriginal = parse(r.body?.lrc?.lyric ?? '');
       const data = {
         offset: 0,
         tracks: {
-          original: parse(r.body?.lrc?.lyric ?? ''),
+          original: yrcOriginal.some(line => line.words?.length) ? yrcOriginal : lrcOriginal,
           translation: parse(r.body?.tlyric?.lyric ?? ''),
           romaji: parse(r.body?.romalrc?.lyric ?? ''),
         },

@@ -52,3 +52,35 @@ test('大歌单批量导入 1000 首在线曲目在单次事务中快速落盘�
   assert.ok(elapsed<2000,`期望 1000 首单事务写入 <2000ms，实际 ${elapsed}ms`);
  }finally{store.close();library.close();rmSync(dir,{recursive:true});}
 });
+test('多平台逐字歌词解析：支持网易云 YRC、QQ QRC、酷狗 KRC 与 Enhanced LRC 精确起止时间',()=>{
+ // 1. 网易云 YRC（含顶部 JSON 元数据行）
+ const yrc=parseLyrics('{"t":0,"c":[{"tx":"作词:n-buna"}]}\n[15560,2000](15560,500,0)春(16060,500,0)泥(16560,1000,0)棒');
+ assert.equal(yrc.length,1);
+ assert.equal(yrc[0].text,'春泥棒');
+ assert.equal(yrc[0].time,15.56);
+ assert.equal(yrc[0].end,17.56);
+ assert.equal(yrc[0].words.length,3);
+ assert.deepEqual(yrc[0].words[1],{start:16.06,duration:0.5,text:'泥'});
+
+ // 2. QQ 音乐 QRC
+ const qrc=parseLyrics('[10000,1500]花(10000,500)に(10500,400)亡霊(10900,600)');
+ assert.equal(qrc.length,1);
+ assert.equal(qrc[0].text,'花に亡霊');
+ assert.equal(qrc[0].end,11.5);
+ assert.deepEqual(qrc[0].words[2],{start:10.9,duration:0.6,text:'亡霊'});
+
+ // 3. 酷狗 KRC 明文（字时间为相对行起始偏移）
+ const krc=parseLyrics('[20000,1200]<0,400,0>藍<400,400,0>二<800,400,0>乗');
+ assert.equal(krc.length,1);
+ assert.equal(krc[0].text,'藍二乗');
+ assert.equal(krc[0].end,21.2);
+ assert.deepEqual(krc[0].words[2],{start:20.8,duration:0.4,text:'乗'});
+
+ // 4. Enhanced LRC
+ const elrc=parseLyrics('[00:05.00]<00:05.00>た<00:05.30>だ<00:05.60>君に晴れ');
+ assert.equal(elrc.length,1);
+ assert.equal(elrc[0].text,'ただ君に晴れ');
+ assert.equal(elrc[0].words.length,3);
+ assert.equal(elrc[0].words[0].start,5);
+ assert.ok(Math.abs(elrc[0].words[0].duration-0.3)<1e-6);
+});
