@@ -1,11 +1,14 @@
 /**
- * 墨流宣纸水墨实时渲染层（WebGL Shader + 2D Canvas 兜底）：
- * 1. 音乐能量驱动：随音频响度动态调节浓度、扩散速度与覆盖范围（静音留白、主歌轻柔、副歌饱满）；
- * 2. 留白与避让：单波覆盖不超过 1/2，同时最多 2 团主墨，自动避开当前书写歌词列（计白当黑）；
- * 3. 水痕积累（Coffee-Ring）：墨体褪色后，前沿颜料沉积干痕在纸面多停留数倍时间，整首歌积淀出画稿历史；
- * 4. 专辑/曲目色板：自动匹配《盗作》《春泥棒》《藍二乗/夏晴》《月夜/幻燈》专属配色；
- * 5. 意象字微晕：高频意象字落笔时在字旁轻晕一小团水墨，字与纸墨统一语言；
- * 6. 尾声晾干：进入曲终大标题时，主墨褪淡，仅留极淡宣纸水痕作画稿收尾。
+ * 墨流宣纸水墨实时渲染层（低功耗 WebGL Shader + 2D Canvas 兜底）：
+ * 性能与内存优化策略：
+ * - 半分辨率离屏渲染（上限 768×432），GPU 显存与像素填充率直降 85%+，双线性拉伸更显宣纸温润；
+ * - 30fps 帧率限流 + 暂停/后台自动休眠（0% GPU）；
+ * - 预分配复用 TypedArray 缓冲 + ResizeObserver 缓存尺寸与明暗，渲染循环 0 GC 分配、0 DOM 回流；
+ * - destroy() 主动释放 WebGL Program/Buffer/Shader 并触发 loseContext，关闭即归还显存。
+ * 视觉与乐理特性：
+ * - 实时 BPM 驱动小节节奏（铺开 2 小节 / 褪淡 2.5 小节 / 干水痕 8 小节），慢歌舒缓、快歌灵动；
+ * - 复用歌词卡片 OKLCH 封面取色引擎，自动匹配任意歌曲封面色彩；
+ * - 音频能量呼吸 + 计白当黑避让当前书写列 + 宣纸干水痕（Coffee-Ring）+ 意象字微晕 + 尾声晾干。
  */
 
 import { analyzeCover, FALLBACK_SEED, hexToRgb, makeScheme } from '../lyrics/card-generator/color.js';
@@ -36,6 +39,11 @@ interface FocalRipple {
 /** 最多保留 4 层记录（最多 2 团活跃主墨 + 2 道往期干水痕历史） */
 const MAX_SLOTS = 4;
 const MAX_ACTIVE_BODY = 2;
+/** 内部渲染分辨率上限（水墨为柔和背景层，限制像素数可降低 85%+ GPU 与显存占用） */
+const MAX_RENDER_WIDTH = 768;
+const MAX_RENDER_HEIGHT = 432;
+/** 30fps 渲染节拍（水墨缓慢渗染无需 60fps 满载） */
+const FRAME_INTERVAL_MS = 33;
 
 const DEFAULT_PALETTE: ReadonlyArray<RGB> = [
   [0.10, 0.26, 0.66],
@@ -49,7 +57,7 @@ function hexToNormRgb(hex: string): RGB {
   return [r / 255, g / 255, b / 255];
 }
 
-/** 根据封面分析结果（复用歌词卡片的 OKLCH 取色引擎）派生 4 阶和谐宣纸水墨色板。 */
+/** 复用歌词卡片 OKLCH 取色引擎，从封面分析结果派生 4 阶和谐宣纸水墨色板。 */
 function buildInkPaletteFromAnalysis(analysis: ReturnType<typeof analyzeCover>): ReadonlyArray<RGB> | null {
   const swatches = analysis?.swatches;
   if (!swatches?.length) return null;
@@ -95,14 +103,9 @@ void main() {
 }
 `;
 
-/**
- * 宣纸水墨渗透 + 干水痕沉积（Coffee-Ring）+ 意象字微晕片元着色器：
- * - 每层独立携带主体透明度（bodyAlpha）与前沿干水痕透明度（ringAlpha），
- *   墨体褪去后干水痕仍淡淡留在纸上，积累整首歌的渲染历史；
- * - 70% 柔和云雾水彩边缘 + 30% 局部细腻宣纸毛细丝，单波不过半幅。
- */
+/** 精简 3 层 FBM 的低功耗宣纸水墨渗透 + 干水痕 + 意象字微晕片元着色器。 */
 const FRAGMENT_SHADER = `
-precision highp float;
+precision mediump float;
 varying vec2 v_uv;
 
 uniform vec2 u_res;
@@ -134,12 +137,12 @@ float noise(vec2 p) {
 
 float fbm(vec2 p) {
   float v = 0.0;
-  float a = 0.5;
+  float a = 0.52;
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     v += a * noise(p);
-    p = rot * p * 2.02 + vec2(13.7, 29.3);
-    a *= 0.5;
+    p = rot * p * 2.03 + vec2(13.7, 29.3);
+    a *= 0.48;
   }
   return v;
 }
@@ -150,7 +153,7 @@ void main() {
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
   float halfSpan = length(vec2(aspect * 0.5, 0.5));
 
-  float paper = fbm(p * 28.0) * 0.65 + noise(p * 95.0) * 0.35;
+  float paper = fbm(p * 26.0) * 0.68 + noise(p * 82.0) * 0.32;
 
   vec3 accumColor = vec3(0.0);
   float accumAlpha = 0.0;
@@ -170,38 +173,35 @@ void main() {
     float along = dot(p, dir);
     float across = dot(p, perp);
 
-    // 1. 大尺度柔和山水浪头
     vec2 q = vec2(across * 1.65 + seed * 3.1, along * 1.25 - u_time * 0.02 + seed * 1.9);
     vec2 warp = vec2(fbm(q), fbm(q + vec2(5.2, 1.3))) - 0.5;
-    float billow = (fbm(q + warp * 0.92) - 0.48) * 0.56;
+    float billow = (fbm(q + warp * 0.9) - 0.48) * 0.56;
     float driftWave = sin(across * 2.4 + seed * 6.28) * 0.13 + cos(across * 4.3 - seed * 3.7) * 0.06;
 
-    // 2. 空间门控：约 70% 柔和云雾边缘，仅约 30% 局部浪尖带细短宣纸毛细绒边
+    // 空间门控：约 70% 柔和云雾边缘，仅约 30% 局部浪尖带细短宣纸毛细绒边
     float bristleZone = smoothstep(0.55, 0.80, fbm(vec2(across * 2.8 + seed * 4.7, along * 1.8 + seed * 2.1)));
-    float fineStreak = fbm(vec2(across * 24.0 + seed * 11.3, along * 4.0 - front * 1.3)) - 0.5;
-    float microFiber = noise(vec2(across * 54.0 + seed * 17.0, along * 9.5)) - 0.5;
-    float capillary = bristleZone * (fineStreak * 0.11 + microFiber * 0.048);
+    float fineStreak = fbm(vec2(across * 22.0 + seed * 11.3, along * 3.8 - front * 1.2)) - 0.5;
+    float capillary = bristleZone * (fineStreak * 0.13);
 
-    float edgeOffset = (along - front) - billow - driftWave - capillary - (paper - 0.5) * 0.038;
+    float edgeOffset = (along - front) - billow - driftWave - capillary - (paper - 0.5) * 0.036;
 
-    float softness = mix(0.15, 0.04, bristleZone);
+    float softness = mix(0.15, 0.042, bristleZone);
     float body = 1.0 - smoothstep(-softness * 0.4, softness, edgeOffset);
 
-    // 宣纸干水痕（coffee-ring）：只集中在前沿窄带，墨体褪去后仍淡淡留在纸面
+    // 宣纸干水痕（coffee-ring）
     float ringBand = exp(-pow((edgeOffset + 0.025) / mix(0.055, 0.028, bristleZone), 2.0));
     float ringMask = ringBand * (0.55 + 0.45 * paper) * ringFade * 0.34;
 
     if (body <= 0.002 && ringMask <= 0.002) continue;
 
     float wetHalo = (1.0 - smoothstep(-0.02, softness * 1.8, edgeOffset)) * 0.22;
-    float washTone = 0.58 + 0.42 * fbm(vec2(across * 3.3, along * 2.5) + warp * 0.55 + seed * 2.7);
+    float washTone = 0.58 + 0.42 * fbm(vec2(across * 3.2, along * 2.4) + warp * 0.5 + seed * 2.7);
     float tailFade = smoothstep(-halfSpan * 1.55, -halfSpan * 0.35, along);
 
     float bodyMask = clamp((body * washTone + wetHalo) * (0.86 + 0.24 * paper) * (0.45 + 0.55 * tailFade), 0.0, 1.0) * wc.a;
     float layerAlpha = clamp(bodyMask + ringMask, 0.0, 0.9);
     if (layerAlpha <= 0.002) continue;
 
-    // 干水痕颜色比墨体略深沉，还原水彩颜料在边缘聚集沉淀的质感
     float rimWeight = clamp(ringMask / max(0.001, layerAlpha), 0.0, 1.0);
     vec3 layerCol = mix(wc.rgb * 1.08, wc.rgb * 0.62, rimWeight * 0.78);
 
@@ -213,11 +213,10 @@ void main() {
     accumAlpha = clamp(accumAlpha + blend, 0.0, 0.80);
   }
 
-  // 意象字落笔轻晕：在字附近轻轻荡开一小团极柔和的水墨微澜
   if (u_focal.w > 0.002) {
     vec2 fp = vec2((u_focal.x - 0.5) * aspect, u_focal.y - 0.5);
     float fd = length(p - fp);
-    float fNoise = (fbm(p * 9.0 + fp * 5.0) - 0.5) * 0.045;
+    float fNoise = (fbm(p * 8.5 + fp * 5.0) - 0.5) * 0.045;
     float fMask = (1.0 - smoothstep(u_focal.z * 0.15, u_focal.z, fd + fNoise)) * u_focal.w * (0.75 + 0.25 * paper);
     float fBlend = clamp(fMask, 0.0, 0.45) * (1.0 - accumAlpha * 0.35);
     accumColor = (accumColor * accumAlpha + u_focalColor * fBlend) / max(0.0001, accumAlpha + fBlend);
@@ -241,7 +240,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return shader;
 }
 
-function isDarkSurface(el: HTMLElement): boolean {
+function detectDarkSurface(el: HTMLElement): boolean {
   const bg = getComputedStyle(el).backgroundColor;
   const match = bg.match(/\d+(\.\d+)?/g);
   if (!match || match.length < 3) return false;
@@ -249,21 +248,13 @@ function isDarkSurface(el: HTMLElement): boolean {
   return r * 0.299 + g * 0.587 + b * 0.114 < 120;
 }
 
-/**
- * 避开当前书写歌词列选择平铺入场角度（计白当黑）：
- * - avoidX > 0.52（字在右半侧）→ 优先从左侧 / 左上 / 左下渗入（推进方向偏右）；
- * - avoidX < 0.48（字在左半侧）→ 优先从右侧 / 右上 / 右下渗入（推进方向偏左）；
- * - 且与上一波保持至少 65° 夹角，富有自然随机变化。
- */
 function pickSmartAngle(prevAngle: number | null, avoidX?: number): number {
   for (let tries = 0; tries < 8; tries++) {
     let angle: number;
     if (typeof avoidX === 'number' && Number.isFinite(avoidX)) {
       if (avoidX > 0.52) {
-        // 推进方向指向右侧 [-70°, +70°]，即从画布左侧/左上/左下渗入
         angle = ((Math.random() * 140 - 70) * Math.PI) / 180;
       } else if (avoidX < 0.48) {
-        // 推进方向指向左侧 [110°, 250°]，即从画布右侧/右上/右下渗入
         angle = ((110 + Math.random() * 140) * Math.PI) / 180;
       } else {
         angle = Math.random() * Math.PI * 2;
@@ -284,6 +275,11 @@ export class InkflowWashLayer {
   private gl: WebGLRenderingContext | null = null;
   private fallbackCtx: CanvasRenderingContext2D | null = null;
   private program: WebGLProgram | null = null;
+  private vs: WebGLShader | null = null;
+  private fs: WebGLShader | null = null;
+  private quadBuf: WebGLBuffer | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+
   private uRes: WebGLUniformLocation | null = null;
   private uTime: WebGLUniformLocation | null = null;
   private uDark: WebGLUniformLocation | null = null;
@@ -294,6 +290,11 @@ export class InkflowWashLayer {
   private uFocal: WebGLUniformLocation | null = null;
   private uFocalColor: WebGLUniformLocation | null = null;
 
+  // 预分配复用缓冲：确保每帧渲染 0 对象分配、无 GC 抖动
+  private readonly geoBuf = new Float32Array(MAX_SLOTS * 4);
+  private readonly colBuf = new Float32Array(MAX_SLOTS * 4);
+  private readonly ringBuf = new Float32Array(MAX_SLOTS);
+
   private waves: InkWave[] = [];
   private focal: FocalRipple | null = null;
   private palette: ReadonlyArray<RGB> = DEFAULT_PALETTE;
@@ -302,14 +303,16 @@ export class InkflowWashLayer {
   private coverSeq = 0;
   private lastAngle: number | null = null;
   private lastSpawnAt = 0;
+  private lastDrawAt = 0;
   private paletteIndex = 0;
   private width = 0;
   private height = 0;
+  private darkSurface = false;
   private enabled = true;
   private finaleMode = false;
   private reducedMotion = false;
+  private bpm = 88;
 
-  // 实时音频能量平滑状态（自动适配歌曲整体响度）
   private audioAvailable = false;
   private smoothEnergy = 0;
   private smoothLow = 0;
@@ -324,11 +327,22 @@ export class InkflowWashLayer {
     if (!this.gl) {
       this.fallbackCtx = this.canvas.getContext('2d');
     }
-    this.resize();
+    this.syncDimensions();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.syncDimensions());
+      this.resizeObserver.observe(this.host);
+    }
   }
 
   private initWebGL(): void {
-    const gl = this.canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true });
+    const gl = this.canvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
+    });
     if (!gl) return;
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
@@ -341,6 +355,8 @@ export class InkflowWashLayer {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       gl.deleteProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
       return;
     }
 
@@ -353,6 +369,9 @@ export class InkflowWashLayer {
 
     gl.useProgram(program);
     this.gl = gl;
+    this.vs = vs;
+    this.fs = fs;
+    this.quadBuf = buf;
     this.program = program;
     this.uRes = gl.getUniformLocation(program, 'u_res');
     this.uTime = gl.getUniformLocation(program, 'u_time');
@@ -365,30 +384,54 @@ export class InkflowWashLayer {
     this.uFocalColor = gl.getUniformLocation(program, 'u_focalColor');
   }
 
+  /** 仅在初始化或容器尺寸变动时更新内部低分画布尺寸与明暗缓存，避免每帧触发布局回流。 */
+  private syncDimensions(): void {
+    const rect = this.host.getBoundingClientRect();
+    const cssW = Math.max(1, Math.round(rect.width));
+    const cssH = Math.max(1, Math.round(rect.height));
+    this.darkSurface = detectDarkSurface(this.host);
+
+    // 将内部渲染尺寸控制在 <= 768×432（保持真实宽高比），大幅降低 GPU 显存与片元算力
+    const scale = Math.min(0.5, MAX_RENDER_WIDTH / cssW, MAX_RENDER_HEIGHT / cssH);
+    const rw = Math.max(160, Math.round(cssW * scale));
+    const rh = Math.max(90, Math.round(cssH * scale));
+    if (rw === this.width && rh === this.height) return;
+    this.width = rw;
+    this.height = rh;
+    this.canvas.width = rw;
+    this.canvas.height = rh;
+    if (this.gl) {
+      this.gl.viewport(0, 0, rw, rh);
+    }
+  }
+
+  /** 更新当前曲目实时 BPM，用于按乐理小节拍同步水墨渲染速度。 */
+  setBpm(bpm: number): void {
+    if (Number.isFinite(bpm) && bpm >= 60 && bpm <= 200) {
+      this.bpm = bpm;
+    }
+  }
+
   /** 切歌时铺展新纸，色板默认先对齐主题强调色，待封面就绪后自动切为封面动态色板。 */
   setTrack(trackId: string): void {
     if (trackId === this.trackId) return;
     this.trackId = trackId;
     this.coverSrc = '';
     this.coverSeq++;
+    this.darkSurface = detectDarkSurface(this.host);
     this.palette = buildFallbackAccentPalette(this.host);
     this.paletteIndex = 0;
-    this.waves = [];
+    this.waves.length = 0;
     this.focal = null;
     this.finaleMode = false;
     this.baselineEnergy = 0.18;
     this.clear();
   }
 
-  /**
-   * 复用歌词卡片的封面取色引擎（analyzeCover + OKLCH makeScheme）动态提取当前歌曲封面色调：
-   * - 任意专辑、单曲、在线曲目均自动贴合封面色彩，无需手工硬编码专辑配色；
-   * - 若外链封面未带 CORS 头，自动用匿名跨域 Image 尝试一次，失败则安全回退主题强调色。
-   */
+  /** 复用歌词卡片 OKLCH 封面取色引擎动态提取当前歌曲封面色调。 */
   setCoverImage(imgEl: HTMLImageElement | null): void {
     const src = imgEl?.currentSrc || imgEl?.src || '';
     if (!src || src === this.coverSrc) return;
-    // 跳过内置默认占位图标（SVG 标志）
     if (src.startsWith('data:image/svg+xml')) {
       this.coverSrc = src;
       this.palette = buildFallbackAccentPalette(this.host);
@@ -409,7 +452,6 @@ export class InkflowWashLayer {
     const run = () => {
       if (seq !== this.coverSeq || !imgEl) return;
       if (applyFromSource(imgEl)) return;
-      // 跨域外链图片未带 crossOrigin 时，用匿名 Image 尝试提取像素
       if (/^https?:\/\//i.test(src)) {
         const probe = new Image();
         probe.crossOrigin = 'anonymous';
@@ -432,7 +474,6 @@ export class InkflowWashLayer {
     }
   }
 
-  /** 接收来自 SharedAudioAnalysis 的实时音频能量 */
   setAudio(energy: number, low: number, available: boolean): void {
     this.audioAvailable = available;
     if (!available) return;
@@ -443,7 +484,6 @@ export class InkflowWashLayer {
     }
   }
 
-  /** 尾声大标题结算：停止出新墨，加速主墨褪色，仅留极淡干水痕像晾干画稿 */
   setFinale(active: boolean, nowMs = performance.now()): void {
     if (this.finaleMode === active) return;
     this.finaleMode = active;
@@ -459,68 +499,45 @@ export class InkflowWashLayer {
     this.enabled = on;
     this.canvas.hidden = !on;
     if (!on) {
-      this.waves = [];
+      this.waves.length = 0;
       this.focal = null;
       this.clear();
     }
   }
 
-  /** 意象字落笔时在字旁轻晕一小团柔和微墨 */
   pulseFocal(normX: number, normY: number, nowMs = performance.now()): void {
     if (!this.enabled || this.finaleMode) return;
+    const beatMs = 60_000 / this.bpm;
     const rgb = this.palette[this.paletteIndex % this.palette.length];
     this.focal = {
       x: Math.max(0.05, Math.min(0.95, normX)),
       y: Math.max(0.05, Math.min(0.95, normY)),
       bornAt: nowMs,
-      durationMs: this.reducedMotion ? 800 : 2100,
+      durationMs: this.reducedMotion ? 800 : Math.max(1200, Math.min(2800, beatMs * 3)),
       rgb,
     };
   }
 
-  resize(): void {
-    const rect = this.host.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const w = Math.max(1, Math.round(rect.width));
-    const h = Math.max(1, Math.round(rect.height));
-    if (w === this.width && h === this.height) return;
-    this.width = w;
-    this.height = h;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
-    if (this.gl) {
-      this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    } else if (this.fallbackCtx) {
-      this.fallbackCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-  }
-
-  /**
-   * 触发一波新的平铺水墨（受音乐能量与留白避让约束）：
-   * - 静音或尾声不触发；
-   * - 同一时刻最多保留 2 团主墨，更早的只保留干水痕历史；
-   * - 副歌能量高时墨更浓、推进更接近 1/2 线且节奏更灵动，主歌轻柔留白。
-   */
+  /** 按实时 BPM 小节拍 + 音乐能量 + 避让留白触发新一波平铺水墨。 */
   trigger(nowMs = performance.now(), avoidX?: number): void {
     if (!this.enabled || this.finaleMode) return;
-    // 静音或极低响度间奏时留白，不再机械出墨
     if (this.audioAvailable && this.smoothEnergy < 0.035) return;
-    if (nowMs - this.lastSpawnAt < 2200 && this.waves.length > 0) return;
+
+    const barMs = (60_000 / this.bpm) * 4; // 1 小节（4 拍）时长
+    const minCooldown = Math.max(1400, Math.min(2800, barMs * 0.85));
+    if (nowMs - this.lastSpawnAt < minCooldown && this.waves.length > 0) return;
     this.lastSpawnAt = nowMs;
 
-    // 计算相对响度（0 = 安静主歌，1 = 饱满副歌）
     const rel = this.audioAvailable
       ? Math.max(0, Math.min(1, (this.smoothEnergy - this.baselineEnergy * 0.55) / Math.max(0.08, this.baselineEnergy * 0.85)))
       : 0.45;
     const isChorus = rel > 0.65;
 
-    // 限制活跃主墨最多 2 团：已有活跃主墨全部进入褪淡（墨体淡去，干水痕留下）
     let activeCount = 0;
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const prev = this.waves[i];
       if (prev.fadeStartAt === null) {
         activeCount++;
-        // 副歌允许短暂两团呼应，否则新墨进来即让旧墨开始缓缓褪淡
         if (!isChorus || activeCount >= MAX_ACTIVE_BODY) {
           prev.fadeStartAt = nowMs;
         }
@@ -532,23 +549,25 @@ export class InkflowWashLayer {
     const rgb = this.palette[this.paletteIndex % this.palette.length];
     this.paletteIndex++;
 
-    // 主歌停在距中线 26%~42%（更留白），副歌可推进至距中线 10%~24%（仍严格不超过 1/2）
+    // 单波覆盖严格不过画面 1/2；铺开时长按 2 小节（8 拍）随 BPM 同步呼吸
     const maxReach = isChorus ? 0.10 + Math.random() * 0.14 : 0.24 + Math.random() * 0.18;
-    const spreadMs = this.reducedMotion ? 1100 : (isChorus ? 3400 : 4800) + Math.random() * 900;
-    const intensity = 0.68 + rel * 0.36;
+    const spreadMs = this.reducedMotion
+      ? 1000
+      : Math.max(2200, Math.min(6800, barMs * (isChorus ? 1.6 : 2.1)));
+    const bodyFadeMs = Math.max(2800, Math.min(7200, barMs * 2.5));
+    const ringFadeMs = Math.max(12000, Math.min(24000, barMs * 8));
 
     this.waves.push({
       angle,
       maxReach,
       rgb,
-      intensity,
+      intensity: 0.68 + rel * 0.36,
       seed: Math.random() * 100,
       bornAt: nowMs,
       spreadMs,
       fadeStartAt: null,
-      bodyFadeMs: 5200 + Math.random() * 1400,
-      // 干水痕残留时间是主墨的 3.5 倍，让整首歌在纸上沉淀出淡雅历史
-      ringFadeMs: 18500 + Math.random() * 3500,
+      bodyFadeMs,
+      ringFadeMs,
     });
 
     if (this.waves.length > MAX_SLOTS) {
@@ -556,28 +575,32 @@ export class InkflowWashLayer {
     }
   }
 
-  /** 每帧推进并渲染所有水墨主体、干水痕历史与意象字微晕。 */
+  /** 30fps 限流 + 零分配渲染循环；后台或暂停静默时自动休眠（0% GPU）。 */
   render(nowMs: number, isPlaying: boolean, avoidX?: number): void {
-    if (!this.enabled) return;
-    this.resize();
-    if (!this.width || !this.height) return;
+    if (!this.enabled || document.hidden) return;
+    if (nowMs - this.lastDrawAt < FRAME_INTERVAL_MS) return;
+    if (!isPlaying && this.waves.length === 0 && !this.focal) return;
+    this.lastDrawAt = nowMs;
 
-    // 播放且有声音时，若较长时间未换句（如前奏/高潮器乐段），随音乐能量自然生出一波
+    if (!this.width || !this.height) {
+      this.syncDimensions();
+      if (!this.width || !this.height) return;
+    }
+
+    const barMs = (60_000 / this.bpm) * 4;
     const hasSound = !this.audioAvailable || this.smoothEnergy >= 0.055;
-    const interval = this.audioAvailable && this.smoothLow > this.baselineEnergy * 1.15 ? 4200 : 6200;
-    if (isPlaying && !this.finaleMode && hasSound && (this.waves.length === 0 || nowMs - this.lastSpawnAt > interval)) {
+    const breathInterval = Math.max(2800, Math.min(6800, barMs * 2));
+    if (isPlaying && !this.finaleMode && hasSound && (this.waves.length === 0 || nowMs - this.lastSpawnAt > breathInterval)) {
       this.trigger(nowMs, avoidX);
     }
 
     const aspect = this.width / Math.max(1, this.height);
     const halfSpan = Math.hypot(aspect * 0.5, 0.5);
 
-    const geoData = new Float32Array(MAX_SLOTS * 4);
-    const colData = new Float32Array(MAX_SLOTS * 4);
-    const ringData = new Float32Array(MAX_SLOTS);
-    const alive: InkWave[] = [];
-
-    for (const w of this.waves) {
+    // 原地压缩活跃波数组，避免每帧分配新数组
+    let writeIdx = 0;
+    for (let i = 0; i < this.waves.length; i++) {
+      const w = this.waves[i];
       const age = Math.max(0, nowMs - w.bornAt);
       const rawSpread = Math.min(1, age / w.spreadMs);
       const spread = 1 - Math.pow(1 - rawSpread, 2.4);
@@ -600,24 +623,22 @@ export class InkflowWashLayer {
       const endPos = -halfSpan * w.maxReach;
       const frontPos = startPos + (endPos - startPos) * spread + extraDrift * halfSpan;
 
-      const idx = alive.length;
-      if (idx < MAX_SLOTS) {
-        geoData[idx * 4] = Math.cos(w.angle);
-        geoData[idx * 4 + 1] = Math.sin(w.angle);
-        geoData[idx * 4 + 2] = frontPos;
-        geoData[idx * 4 + 3] = w.seed;
+      if (writeIdx < MAX_SLOTS) {
+        this.geoBuf[writeIdx * 4] = Math.cos(w.angle);
+        this.geoBuf[writeIdx * 4 + 1] = Math.sin(w.angle);
+        this.geoBuf[writeIdx * 4 + 2] = frontPos;
+        this.geoBuf[writeIdx * 4 + 3] = w.seed;
 
-        colData[idx * 4] = w.rgb[0];
-        colData[idx * 4 + 1] = w.rgb[1];
-        colData[idx * 4 + 2] = w.rgb[2];
-        colData[idx * 4 + 3] = (0.28 + 0.72 * spread) * bodyFade * w.intensity;
-        ringData[idx] = ringFade * w.intensity;
+        this.colBuf[writeIdx * 4] = w.rgb[0];
+        this.colBuf[writeIdx * 4 + 1] = w.rgb[1];
+        this.colBuf[writeIdx * 4 + 2] = w.rgb[2];
+        this.colBuf[writeIdx * 4 + 3] = (0.28 + 0.72 * spread) * bodyFade * w.intensity;
+        this.ringBuf[writeIdx] = ringFade * w.intensity;
       }
-      alive.push(w);
+      this.waves[writeIdx++] = w;
     }
-    this.waves = alive;
+    this.waves.length = writeIdx;
 
-    // 意象字微晕状态计算
     let fx = 0.5;
     let fy = 0.5;
     let fr = 0;
@@ -641,34 +662,34 @@ export class InkflowWashLayer {
       const gl = this.gl;
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!alive.length && fa <= 0.002) return;
+      if (writeIdx === 0 && fa <= 0.002) return;
       gl.useProgram(this.program);
-      gl.uniform2f(this.uRes, this.canvas.width, this.canvas.height);
+      gl.uniform2f(this.uRes, this.width, this.height);
       gl.uniform1f(this.uTime, nowMs * 0.001);
-      gl.uniform1f(this.uDark, isDarkSurface(this.host) ? 1 : 0);
-      gl.uniform1i(this.uCount, Math.min(alive.length, MAX_SLOTS));
-      gl.uniform4fv(this.uWaveGeo, geoData);
-      gl.uniform4fv(this.uWaveColor, colData);
-      gl.uniform1fv(this.uWaveRing, ringData);
+      gl.uniform1f(this.uDark, this.darkSurface ? 1 : 0);
+      gl.uniform1i(this.uCount, Math.min(writeIdx, MAX_SLOTS));
+      gl.uniform4fv(this.uWaveGeo, this.geoBuf);
+      gl.uniform4fv(this.uWaveColor, this.colBuf);
+      gl.uniform1fv(this.uWaveRing, this.ringBuf);
       gl.uniform4f(this.uFocal, fx, fy, fr, fa);
       gl.uniform3f(this.uFocalColor, fCol[0], fCol[1], fCol[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     } else if (this.fallbackCtx) {
-      this.renderFallback(geoData, colData, alive.length);
+      this.renderFallback(writeIdx);
     }
   }
 
-  private renderFallback(geoData: Float32Array, colData: Float32Array, count: number): void {
+  private renderFallback(count: number): void {
     const ctx = this.fallbackCtx;
     if (!ctx) return;
     ctx.clearRect(0, 0, this.width, this.height);
     for (let i = 0; i < count; i++) {
-      const dx = geoData[i * 4];
-      const dy = geoData[i * 4 + 1];
-      const red = Math.round(colData[i * 4] * 255);
-      const green = Math.round(colData[i * 4 + 1] * 255);
-      const blue = Math.round(colData[i * 4 + 2] * 255);
-      const alpha = colData[i * 4 + 3] * 0.2;
+      const dx = this.geoBuf[i * 4];
+      const dy = this.geoBuf[i * 4 + 1];
+      const red = Math.round(this.colBuf[i * 4] * 255);
+      const green = Math.round(this.colBuf[i * 4 + 1] * 255);
+      const blue = Math.round(this.colBuf[i * 4 + 2] * 255);
+      const alpha = this.colBuf[i * 4 + 3] * 0.2;
       const x0 = this.width * (0.5 - dx * 0.6);
       const y0 = this.height * (0.5 - dy * 0.6);
       const x1 = this.width * (0.5 + dx * 0.2);
@@ -690,10 +711,28 @@ export class InkflowWashLayer {
     }
   }
 
+  /** 彻底释放 WebGL 显存资源与观察者，退出墨流后 0 显存残留。 */
   destroy(): void {
-    this.waves = [];
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.waves.length = 0;
     this.focal = null;
-    this.clear();
+    if (this.gl) {
+      this.clear();
+      if (this.quadBuf) this.gl.deleteBuffer(this.quadBuf);
+      if (this.vs) this.gl.deleteShader(this.vs);
+      if (this.fs) this.gl.deleteShader(this.fs);
+      if (this.program) this.gl.deleteProgram(this.program);
+      this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      this.gl = null;
+    }
+    this.program = null;
+    this.vs = null;
+    this.fs = null;
+    this.quadBuf = null;
+    this.fallbackCtx = null;
+    this.canvas.width = 0;
+    this.canvas.height = 0;
     this.canvas.remove();
   }
 }

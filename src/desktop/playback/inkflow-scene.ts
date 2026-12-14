@@ -1,5 +1,6 @@
 import {relativeInkTop,inkCamera,inkBandColumns,inkActiveIndex,shouldShowInkFinale} from './inkflow-layout.js';
 import { InkflowWashLayer } from './inkflow-wash.js';
+import { BpmEstimator } from './bpm-estimator.js';
 import type { SharedAudioAnalysis } from './shared-audio-analysis.js';
 import type { Player } from './player.js';
 import type { Lyrics, LyricLine, LyricWord } from '../../shared/collection.js';
@@ -213,7 +214,9 @@ export function mountInkflowScene(
   let finaleEl: HTMLElement | null = null;
   let finaleActive = false;
   let washLayer: InkflowWashLayer | null = null;
+  const bpmEstimator = new BpmEstimator();
   let unsubscribeAudio: (() => void) | null = null;
+  let cachedAvoidX: number | undefined;
   let resumeBtn: HTMLButtonElement | null = null;
   let activeIndex = -1;
   let currentTranslateY = 0;
@@ -282,7 +285,10 @@ export function mountInkflowScene(
     verses = buildTimedVerses(data);
     lastTime=NaN;lastTrackId=player.current?.id??'';
     const cleanTitle = cleanSongTitle(player.current?.name ?? '');
-    washLayer?.setTrack(player.current?.id ?? cleanTitle);
+    const trackKey = player.current?.id ?? cleanTitle;
+    washLayer?.setTrack(trackKey);
+    washLayer?.setBpm(bpmEstimator.setTrack(trackKey));
+    cachedAvoidX = undefined;
     const coverImg = document.querySelector<HTMLImageElement>('#visual img, .mini-art img');
     washLayer?.setCoverImage(coverImg);
     const title=scene.querySelector('.inkflow-title-pillar span');if(title)title.textContent=cleanTitle;
@@ -487,8 +493,8 @@ export function mountInkflowScene(
             // 计算当前书写列水平位置，让水墨从另一侧平铺渗入，避开正在写的字（计白当黑）
             const sRect = scene.getBoundingClientRect();
             const cRect = item.col.getBoundingClientRect();
-            const avoidX = sRect.width > 0 ? (cRect.left + cRect.width * 0.5 - sRect.left) / sRect.width : undefined;
-            washLayer?.trigger(performance.now(), avoidX);
+            cachedAvoidX = sRect.width > 0 ? (cRect.left + cRect.width * 0.5 - sRect.left) / sRect.width : undefined;
+            washLayer?.trigger(performance.now(), cachedAvoidX);
             // 若前一句较长已把画面向下推展，则同排新一句直接承接当前视野范围落笔，不再把镜头猛拉回顶部！
             const curBand = bandEls[item.bandIndex];
             if (curBand && i > 0 && renderedCols[i - 1].bandIndex === item.bandIndex) {
@@ -593,15 +599,9 @@ export function mountInkflowScene(
       washLayer?.setFinale(false);
     }
 
-    let activeAvoidX: number | undefined;
-    if (activeIndex >= 0 && renderedCols[activeIndex]) {
-      const sRect = scene.getBoundingClientRect();
-      const cRect = renderedCols[activeIndex].col.getBoundingClientRect();
-      if (sRect.width > 0) activeAvoidX = (cRect.left + cRect.width * 0.5 - sRect.left) / sRect.width;
-    }
     const coverImg = document.querySelector<HTMLImageElement>('#visual img, .mini-art img');
     washLayer?.setCoverImage(coverImg);
-    washLayer?.render(performance.now(), !player.media.paused, activeAvoidX);
+    washLayer?.render(performance.now(), !player.media.paused, cachedAvoidX);
     rafId = requestAnimationFrame(syncFrame);
   };
 
@@ -806,11 +806,15 @@ export function mountInkflowScene(
 
     washLayer = new InkflowWashLayer(scene);
     washLayer.setTrack(item.id);
+    washLayer.setBpm(bpmEstimator.setTrack(item.id));
+    cachedAvoidX = undefined;
     washLayer.setCoverImage(document.querySelector<HTMLImageElement>('#visual img, .mini-art img'));
     washLayer.setEnabled(showWash);
     if (audioAnalysis) {
       unsubscribeAudio = audioAnalysis.subscribe(frame => {
         washLayer?.setAudio(frame.energy, frame.low, frame.available);
+        const bpm = bpmEstimator.update(frame.low, frame.available);
+        washLayer?.setBpm(bpm);
       });
     }
     controls.append(zhBtn, roBtn, gridBtn, washBtn, recClipBtn, recFullBtn, resumeBtn);
