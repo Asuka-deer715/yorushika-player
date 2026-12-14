@@ -2,6 +2,7 @@
 const { ipcMain, dialog, safeStorage, shell } = require('electron');
 const { randomBytes, createHash } = require('node:crypto');
 const { createServer } = require('node:http');
+const { previewYouTubePlaylist } = require('./youtube-playlist-preview.cjs');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -36,7 +37,7 @@ function musicUrl(kind, id) {
 }
 
 async function google(url, options = {}) {
-    const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(20000) });
+    const response = await fetch(url, { ...options, redirect: 'error', signal: options.signal ?? AbortSignal.timeout(20000) });
     const body = await response.json();
     if (!response.ok) {
         const code = typeof body.error === 'string' ? body.error : body.error?.errors?.[0]?.reason;
@@ -151,6 +152,25 @@ function registerYouTubeMusic(dataDir, entryUrl) {
     });
     handle('info', async () => Boolean(await read()));
     handle('validate', input => playlistId(input));
+    handle('preview', async input => {
+        const id = playlistId(input);
+        const key = process.env.YORUSHIKA_YOUTUBE_API_KEY?.trim();
+        const tryPreview = credentials => previewYouTubePlaylist(id, {...credentials, request: google})
+            .catch(error => {
+                if (['playlistNotFound','playlistItemsNotAccessible','forbidden'].includes(error.code)) return null;
+                throw error;
+            });
+        if (key) {
+            const publicPreview = await tryPreview({key});
+            if (publicPreview) return publicPreview;
+        }
+        if (await read().catch(() => null)) {
+            const accountPreview = await tryPreview({token: await getAccess()});
+            if (accountPreview) return accountPreview;
+            return {id, unavailable: 'not-readable'};
+        }
+        return {id, unavailable: key ? 'not-readable' : 'unconfigured'};
+    });
     handle('open-playlist', id => shell.openExternal(musicUrl('playlist',id)));
     handle('open-song', id => shell.openExternal(musicUrl('watch',id)));
     handle('link', async () => {

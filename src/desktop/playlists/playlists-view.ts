@@ -1,9 +1,10 @@
-import { openYouTubeMusicImport } from './youtube-music-view.js';
+import { openMultiPlatformPlaylistImport } from './multi-playlist-import.js';
+import { OFFICIAL_MARK_DATA_URL, isOfficialMarkSrc } from '../shell/official-mark.js';
 import {mountLikedTracks} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
 import { editPlaylistDescription } from './playlist-description-dialog.js';
-import { formatText, t } from '../localization/i18n.js';
+import { formatText, interfaceLanguage, t } from '../localization/i18n.js';
 import { choosePlaylistSongs } from './playlist-add-dialog.js';
 import { playlistSongMenu } from './playlist-song-menu.js';
 import { enhanceSelect } from '../components/soft-select.js';
@@ -18,9 +19,12 @@ const VIEW_MODE_KEY = 'playlists-view-mode';
 const SHELF_ORDER_KEY = 'playlists-shelf-order';
 const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
-/** 将曲目数量格式化为更具书册气质的中文表述。 */
+/** 将曲目数量格式化为更具书册气质的表述；英语与日语模式下使用阿拉伯数字。 */
 function formatBookCount(count: number): string {
   if (count <= 0) return t('尚未收录');
+  if (interfaceLanguage().startsWith('en') || interfaceLanguage().startsWith('ja')) {
+    return formatText('{1} 首', count);
+  }
   if (count <= 10) return `${CN_DIGITS[count]}${t('首')}`;
   return formatText('{1} 首', count);
 }
@@ -84,6 +88,8 @@ export class PlaylistsView {
   private dragSourceId = '';
   /** 缓存首曲异步拉取到的封面图，避免重复请求并支持书腰动态切换。 */
   private inferredCovers = new Map<string, string>();
+  /** 监听外部（如播放栏/曲目菜单）加入歌单后的实时刷新句柄，避免重复绑定或泄漏。 */
+  private cleanupPlaylistSync?: () => void;
 
   constructor(
     private api: CollectionApi,
@@ -99,6 +105,25 @@ export class PlaylistsView {
   }
 
   async mount(container: HTMLElement, records: MediaRecord[]) {
+    this.cleanupPlaylistSync?.();
+    const onChanged = () => {
+      if (!container.isConnected) {
+        this.cleanupPlaylistSync?.();
+        return;
+      }
+      void this.api
+        .playlists()
+        .then(lists => {
+          this.playlists = lists;
+          if (container.isConnected) this.render(container, records);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('playlists-changed', onChanged);
+    this.cleanupPlaylistSync = () => {
+      window.removeEventListener('playlists-changed', onChanged);
+      this.cleanupPlaylistSync = undefined;
+    };
     try {
       this.playlists = await this.api.playlists();
       if (container.isConnected) this.render(container, records);
@@ -178,8 +203,9 @@ export class PlaylistsView {
     heading.textContent = t('我的歌单');
     const totalCount = document.createElement('span');
     totalCount.className = 'pl-total-count';
+    const useCnDigits = !interfaceLanguage().startsWith('en') && !interfaceLanguage().startsWith('ja');
     totalCount.textContent = this.playlists.length
-      ? `${t('共')} ${this.playlists.length <= 10 ? CN_DIGITS[this.playlists.length] : this.playlists.length} ${t('册')}`
+      ? `${t('共')} ${useCnDigits && this.playlists.length <= 10 ? CN_DIGITS[this.playlists.length] : this.playlists.length} ${t('册')}`
       : t('尚未编册');
     titleRow.append(heading, totalCount);
     left.append(kicker, titleRow);
@@ -216,7 +242,16 @@ export class PlaylistsView {
     importLink.type = 'button';
     importLink.className = 'quiet';
     importLink.textContent = t('导入歌单链接');
-    importLink.onclick = openYouTubeMusicImport;
+    importLink.onclick = () =>
+      openMultiPlatformPlaylistImport({
+        api: this.api,
+        records,
+        notify: this.report,
+        onImported: async () => {
+          this.playlists = await this.api.playlists();
+          this.render(container, records);
+        },
+      });
     tools.append(searchWrap, segmented, importLink);
     masthead.append(left, tools);
     root.append(masthead);
@@ -790,7 +825,7 @@ export class PlaylistsView {
           this.selectedSpineId = '';
         }
         dialog.close();
-        this.report(`已删除歌单「${playlist.name}」`);
+        this.report(formatText('已删除歌单「{1}」', playlist.name));
         this.render(container, records);
       } catch (error) {
         confirm.disabled = false;
@@ -831,9 +866,17 @@ export class PlaylistsView {
     coverButton.className = 'playlist-cover-button';
     coverButton.setAttribute('aria-label', t('查看歌单封面'));
     const cover = document.createElement('img');
-    cover.className = 'playlist-detail-cover';
-    cover.src = playlist.cover || '../renderer/yorushika-official-mark.svg';
-    cover.alt = playlist.name + ' 封面';
+    const customCover = playlist.cover || '';
+    cover.className = 'playlist-detail-cover' + (customCover ? '' : ' is-official-mark');
+    cover.src = customCover || OFFICIAL_MARK_DATA_URL;
+    cover.alt = formatText('{1} 封面', playlist.name);
+    // 自定义封面异常时也安全回退到乐队 LOGO，避免出现破图图标
+    cover.onerror = () => {
+      if (isOfficialMarkSrc(cover.src)) return;
+      cover.onerror = null;
+      cover.src = OFFICIAL_MARK_DATA_URL;
+      cover.classList.add('is-official-mark');
+    };
     coverButton.append(cover);
     coverButton.onclick = () =>
       previewPlaylistCover(cover.src, playlist.name, () =>
@@ -981,8 +1024,18 @@ export class PlaylistsView {
       toolbar.append(remove);
     }
 
-    for (const [index, id] of playlist.mediaIds.entries()) {
-      const item = records.find(record => record.id === id) ?? playlist.onlineTracks?.find(record => record.id === id);
+    // 提前建立 O(1) 曲目查找表，并按批渐进挂载 DOM，避免千首歌单打开时主线程卡顿
+    const recordMap = new Map<string, MediaRecord>();
+    for (const rec of records) recordMap.set(rec.id, rec);
+    for (const rec of playlist.onlineTracks ?? []) {
+      if (!recordMap.has(rec.id)) recordMap.set(rec.id, rec);
+    }
+
+    const BATCH_SIZE = 100;
+    let renderedCount = 0;
+
+    const createTrackRow = (index: number, id: string): HTMLDivElement => {
+      const item = recordMap.get(id);
       const row = document.createElement('div');
       row.className = 'catalog-track playlist-track';
       if (this.editing) {
@@ -1035,7 +1088,49 @@ export class PlaylistsView {
       rowActions.append(button);
       if (item?.kind === 'audio' && !/^(netease|qq|kugou):/.test(item.id)) rowActions.append(playlistSongMenu(this.api, item.id, this.report));
       row.append(rowActions);
-      container.append(row);
+      return row;
+    };
+
+    const listHost = document.createElement('div');
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'quiet';
+    moreBtn.style.marginTop = '12px';
+
+    let observer: IntersectionObserver | null = null;
+    const appendNextBatch = () => {
+      const end = Math.min(renderedCount + BATCH_SIZE, playlist.mediaIds.length);
+      if (end <= renderedCount) return;
+      const frag = document.createDocumentFragment();
+      for (let i = renderedCount; i < end; i++) {
+        frag.append(createTrackRow(i, playlist.mediaIds[i]));
+      }
+      listHost.append(frag);
+      renderedCount = end;
+      const remaining = playlist.mediaIds.length - renderedCount;
+      if (remaining > 0) {
+        moreBtn.textContent = formatText('加载更多曲目（剩余 {1} 首）', remaining);
+        moreBtn.hidden = false;
+      } else {
+        moreBtn.remove();
+        observer?.disconnect();
+      }
+    };
+
+    moreBtn.onclick = appendNextBatch;
+    container.append(listHost);
+    appendNextBatch();
+    if (renderedCount < playlist.mediaIds.length) {
+      container.append(moreBtn);
+      if (typeof IntersectionObserver !== 'undefined') {
+        observer = new IntersectionObserver(
+          entries => {
+            if (entries.some(e => e.isIntersecting)) appendNextBatch();
+          },
+          { rootMargin: '240px' },
+        );
+        observer.observe(moreBtn);
+      }
     }
   }
 }

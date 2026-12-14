@@ -1,0 +1,47 @@
+name: Check New Yorushika Releases
+
+on:
+  schedule:
+    # 每周五 UTC 03:00（北京时间 11:00）自动巡检一次
+    - cron: '0 3 * * 5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run release checker
+        run: node scripts/check-new-releases.mjs
+
+      - name: Create Pull Request if catalog updated
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet catalog-updates.json; then
+            echo "No catalog changes."
+            exit 0
+          fi
+          BRANCH="auto/catalog-updates-$(date -u +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add catalog-updates.json
+          git commit -m "chore(catalog): add newly discovered Yorushika releases"
+          git push -u origin "$BRANCH" --force
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(catalog): 自动发现夜鹿新发行作品" \
+            --body "由 GitHub Actions 定时巡检发现的新作品已写入 \`catalog-updates.json\`。核对无误后合并到 \`main\`，已安装客户端将在下次启动时自动同步更新，无需重新打包发版。"

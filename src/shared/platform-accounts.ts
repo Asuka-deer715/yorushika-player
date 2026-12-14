@@ -20,6 +20,8 @@ export interface PlatformPlaylist {
   id: string;
   name: string;
   count: number;
+  /** 歌单归属分类：账户默认我喜欢 / 自建歌单 / 收藏歌单。 */
+  category?: 'liked' | 'created' | 'collected';
 }
 
 export interface PlatformTrack {

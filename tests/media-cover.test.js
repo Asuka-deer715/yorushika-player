@@ -31,7 +31,7 @@ test('同曲新应用完成后，旧URL读取和旧应用迟到均不能覆盖�
 test('真实app刷新函数：同一首歌的旧异步结果不覆盖手动应用后的封面',async()=>{
  const source=readFileSync('src/desktop/app.ts','utf8'),ts=require('typescript');const start=source.indexOf('let coverRevision=0;'),end=source.indexOf("window.addEventListener('cover-changed'",start);assert.ok(start>=0&&end>start);
  const mini={src:'',classList:{toggle(){},remove(){}}},large={...mini};let resolveOld,calls=0;
- const context={player:{current:{id:'qq:ABC',name:'ヨルシカ - 451',kind:'audio'}},bilibiliState:null,mvOrigin:null,document:{querySelector:s=>s.includes('mini-art')?mini:large},window:{collection:{cover:()=>++calls===1?new Promise(r=>resolveOld=r):Promise.resolve('data:image/png;base64,new')}},onlineCover:()=>assert.fail('手动封面不应被平台缓存替代')};
+ const context={OFFICIAL_MARK_DATA_URL:'data:image/svg+xml;charset=utf-8,official-mark',player:{current:{id:'qq:ABC',name:'ヨルシカ - 451',kind:'audio'}},bilibiliState:null,mvOrigin:null,document:{querySelector:s=>s.includes('mini-art')?mini:large},window:{collection:{cover:()=>++calls===1?new Promise(r=>resolveOld=r):Promise.resolve('data:image/png;base64,new')}},onlineCover:()=>assert.fail('手动封面不应被平台缓存替代')};
  vm.createContext(context);vm.runInContext(ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
  const first=context.updateCover();await context.updateCover();assert.equal(mini.src,'data:image/png;base64,new');resolveOld('https://old-image');await first;assert.equal(mini.src,'data:image/png;base64,new');assert.equal(large.src,mini.src);
 });

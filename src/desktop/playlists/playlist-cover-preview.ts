@@ -1,4 +1,5 @@
 import {t} from '../localization/i18n.js';
+import { isOfficialMarkSrc } from '../shell/official-mark.js';
 
 export function previewPlaylistCover(src: string, name: string, change: () => void) {
  const dialog = document.createElement('dialog');
@@ -7,7 +8,7 @@ export function previewPlaylistCover(src: string, name: string, change: () => vo
  const image = document.createElement('img');
  image.src = src;
  image.alt = t('歌单封面');
- if (src.includes('yorushika-official-mark.svg')) image.className = 'preview-placeholder';
+ if (isOfficialMarkSrc(src)) image.className = 'preview-placeholder';
  const edit = document.createElement('button');
  edit.type = 'button';
  edit.className = 'playlist-cover-preview-edit';

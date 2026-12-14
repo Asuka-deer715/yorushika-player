@@ -6,7 +6,18 @@ import { resolve, join } from 'node:path';
 const require=createRequire(import.meta.url);
 const {LibraryStore}=require('../dist/main/library/library-store.js');
 const {CollectionStore}=require('../dist/main/collection/collection-store.js');
-const {parseLyrics}=require('../dist/shared/collection.js');
+const {parseLyrics,formatLyricsLrc}=require('../dist/shared/collection.js');
+test('导入歌单原子写入并保留本地与在线歌曲顺序',()=>{
+ const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-import-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);const store=new CollectionStore(file);
+ try{
+  library.add('G:/fixture/import.mp3','本地','audio');const local=library.list()[0];
+  const track={id:'netease:123',name:'在线',kind:'audio',missing:false,url:'',routing:{title:'在线',artist:'歌手'}};
+  assert.throws(()=>store.importPlaylist('失败','',[{track},{localId:'missing'}]));
+  assert.equal(store.playlists().length,0);
+  const [playlist]=store.importPlaylist('成功','介绍',[{track},{localId:local.id}]);
+  assert.deepEqual(playlist.mediaIds,[track.id,local.id]);assert.equal(playlist.description,'介绍');
+ }finally{store.close();library.close();rmSync(dir,{recursive:true});}
+});
 test('playlist descriptions persist independently and can be cleared',()=>{
  const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-description-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);let store=new CollectionStore(file);
  try{const a=store.create('a')[0],b=store.create('b')[1];assert.equal(a.description,'');store.setPlaylistDescription(a.id,'第一行\n第二行');store.close();store=new CollectionStore(file);assert.equal(store.playlists()[0].description,'第一行\n第二行');assert.equal(store.playlists()[1].description,'');store.setPlaylistDescription(a.id,'');assert.equal(store.playlists()[0].description,'');assert.throws(()=>store.setPlaylistDescription('missing','x'));}finally{store.close();library.close();rmSync(dir,{recursive:true});}
@@ -37,3 +48,56 @@ test('playlist relations and per-version lyrics survive restart',()=>{
  }finally{store.close();library.close();rmSync(dir,{recursive:true});}
 });
 test('lyrics preserve plain text and expand repeated timestamps',()=>{assert.deepEqual(parseLyrics('[ti:title]\n[offset:-500]\n[00:02.00][00:01.00]line\nplain'),[{time:.5,text:'line'},{time:1.5,text:'line'},{time:null,text:'plain'}]);});
+test('大歌单批量导入 1000 首在线曲目在单次事务中快速落盘并保持顺序',()=>{
+ const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-batch-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);const store=new CollectionStore(file);
+ try{
+  const playlist=store.create('千首歌单')[0];
+  const batch=Array.from({length:1000},(_,i)=>({id:`spotify:track_${i}`,name:`ヨルシカ - Song ${i}`,kind:'audio',missing:false,url:'',routing:{title:`Song ${i}`,artist:'ヨルシカ'}}));
+  const t0=Date.now();
+  const playlists=store.addOnlineBatch(playlist.id,batch);
+  const elapsed=Date.now()-t0;
+  assert.equal(playlists[0].mediaIds.length,1000);
+  assert.equal(playlists[0].mediaIds[0],'spotify:track_0');
+  assert.equal(playlists[0].mediaIds[999],'spotify:track_999');
+  assert.equal(playlists[0].onlineTracks.length,1000);
+  assert.ok(elapsed<2000,`期望 1000 首单事务写入 <2000ms，实际 ${elapsed}ms`);
+ }finally{store.close();library.close();rmSync(dir,{recursive:true});}
+});
+test('多平台逐字歌词解析：支持网易云 YRC、QQ QRC、酷狗 KRC 与 Enhanced LRC 精确起止时间',()=>{
+ // 1. 网易云 YRC（含顶部 JSON 元数据行）
+ const yrc=parseLyrics('{"t":0,"c":[{"tx":"作词:n-buna"}]}\n[15560,2000](15560,500,0)春(16060,500,0)泥(16560,1000,0)棒');
+ assert.equal(yrc.length,1);
+ assert.equal(yrc[0].text,'春泥棒');
+ assert.equal(yrc[0].time,15.56);
+ assert.equal(yrc[0].end,17.56);
+ assert.equal(yrc[0].words.length,3);
+ assert.deepEqual(yrc[0].words[1],{start:16.06,duration:0.5,text:'泥'});
+
+ // 2. QQ 音乐 QRC
+ const qrc=parseLyrics('[10000,1500]花(10000,500)に(10500,400)亡霊(10900,600)');
+ assert.equal(qrc.length,1);
+ assert.equal(qrc[0].text,'花に亡霊');
+ assert.equal(qrc[0].end,11.5);
+ assert.deepEqual(qrc[0].words[2],{start:10.9,duration:0.6,text:'亡霊'});
+
+ // 3. 酷狗 KRC 明文（字时间为相对行起始偏移）
+ const krc=parseLyrics('[20000,1200]<0,400,0>藍<400,400,0>二<800,400,0>乗');
+ assert.equal(krc.length,1);
+ assert.equal(krc[0].text,'藍二乗');
+ assert.equal(krc[0].end,21.2);
+ assert.deepEqual(krc[0].words[2],{start:20.8,duration:0.4,text:'乗'});
+
+ // 4. Enhanced LRC
+ const elrc=parseLyrics('[00:05.00]<00:05.00>た<00:05.30>だ<00:05.60>君に晴れ');
+ assert.equal(elrc.length,1);
+ assert.equal(elrc[0].text,'ただ君に晴れ');
+ assert.equal(elrc[0].words.length,3);
+ assert.equal(elrc[0].words[0].start,5);
+ assert.ok(Math.abs(elrc[0].words[0].duration-0.3)<1e-6);
+});
+test('formatLyricsLrc 将全局与单句微调后的歌词导出为标准 LRC 并可无损回读',()=>{
+ const exported=formatLyricsLrc({offset:500,tracks:{original:[{time:10,text:'春泥棒'},{time:15.5,text:'花に亡霊'}],translation:[],romaji:[]}},'春泥棒');
+ assert.match(exported,/^\[ti:春泥棒\]\n\[00:10\.50\]春泥棒\n\[00:16\.00\]花に亡霊\n$/);
+ const reparsed=parseLyrics(exported);
+ assert.deepEqual(reparsed,[{time:10.5,text:'春泥棒'},{time:16,text:'花に亡霊'}]);
+});

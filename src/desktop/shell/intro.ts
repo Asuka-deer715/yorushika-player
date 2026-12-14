@@ -75,11 +75,29 @@ export async function playIntro(force=false){
  const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')void close();};document.addEventListener('keydown',escape);skip.onclick=()=>void close();overlay.focus({preventScroll:true});
  try{
   await window.appearance.setIntro(true);if(closed)return true;
-  const response=await fetch('../renderer/yorushika-official-mark.svg');if(!response.ok)throw new Error('启动标志加载失败');
-  const svg=new DOMParser().parseFromString(await response.text(),'image/svg+xml').documentElement;
+  const namespace='http://www.w3.org/2000/svg';
+  let svg:Element|null=null;
+  try{
+   const response=await fetch('../renderer/yorushika-official-mark.svg');
+   if(response.ok){
+    const parsed=new DOMParser().parseFromString(await response.text(),'image/svg+xml').documentElement;
+    if(parsed.querySelector('[id="パス_18"]'))svg=parsed;
+   }
+  }catch{/* 干净仓库/打包环境未包含外部 SVG 时，回退复用 index.html 内置的同源官方眼睛时钟路径 */}
+  if(!svg){
+   const inlineMark=document.querySelector('svg.official-mark');
+   if(!inlineMark)throw new Error('启动标志加载失败');
+   const rebuilt=document.createElementNS(namespace,'svg');
+   rebuilt.setAttribute('viewBox',inlineMark.getAttribute('viewBox')||'0 0 206.27 138.26');
+   for(const pathId of ['パス_15','パス_16','パス_17','パス_18']){
+    const node=inlineMark.querySelector(`[id="${pathId}"]`);
+    if(node)rebuilt.append(node.cloneNode(true));
+   }
+   svg=rebuilt;
+  }
   // 让官方眼睛时钟标志继承当前主题文字色（--text），适配浅色与深色主题
   svg.setAttribute('fill','currentColor');
-  if(closed)return true;const namespace='http://www.w3.org/2000/svg';const hand=svg.querySelector('[id="パス_18"]')!;
+  if(closed)return true;const hand=svg.querySelector('[id="パス_18"]')!;
   const defs=document.createElementNS(namespace,'defs');svg.prepend(defs);
   const ring=document.createElementNS(namespace,'g');ring.classList.add('intro-ring');ring.append(svg.querySelector('[id="パス_15"]')!);svg.append(ring);
   const eyes=document.createElementNS(namespace,'g');eyes.classList.add('intro-eyes');eyes.append(svg.querySelector('[id="パス_16"]')!,svg.querySelector('[id="パス_17"]')!);svg.append(eyes);
