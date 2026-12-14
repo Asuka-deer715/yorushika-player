@@ -4,7 +4,7 @@ import type { MediaRecord } from '../../shared/library.js';
 import {mountTsukiHomeEntrance} from './tsuki-home-entrance.js';
 import {bookmarkOnTrack, mountTsukiProgress} from './tsuki-home-progress.js';
 import { bookmarks } from '../lyrics/bookmarks.js';
-import { likedSourceLabel } from '../playlists/liked-tracks.js';
+import { likedSourceLabel, savedTrackLabel } from '../playlists/liked-tracks.js';
 import { releases, normalize } from '../catalog/catalog-data.js';
 import { t } from '../localization/i18n.js';
 import type { HomeViewDeps } from './home-view.js';
@@ -298,6 +298,7 @@ export function mountTsukiHomeView(host: HTMLElement, deps: HomeViewDeps): void 
         return;
       }
       const queue = likedRows.map(item => deps.records.find(r => r.id === item.id) ?? item);
+      const label = savedTrackLabel(queue);
       queue.slice(0, 6).forEach((item, idx) => {
         const rowWrap = document.createElement('div');
         rowWrap.className = 'tsuki-home-liked-wrap';
@@ -305,7 +306,8 @@ export function mountTsukiHomeView(host: HTMLElement, deps: HomeViewDeps): void 
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'tsuki-home-row';
-        const display = item.kind === 'audio' ? deps.displayName(item.name) : item.name;
+        const display = label(item, item.kind === 'audio' ? deps.displayName(item.name) : item.name);
+        row.title = display;
         const leftSpan = document.createElement('span');
         leftSpan.className = 'tsuki-row-main';
         leftSpan.textContent = `${String(idx + 1).padStart(2, '0')} · ${display}`;

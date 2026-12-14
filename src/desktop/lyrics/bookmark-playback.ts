@@ -5,7 +5,9 @@ import type {MediaRecord} from '../../shared/library.js';
 import type {Bookmark} from './bookmarks.js';
 import type {SourceId} from '../online/source-routing.js';
 import type {NeteaseTrack} from '../../shared/netease.js';
-import {matchOnlineTrack} from '../online/playback-fallback.js';
+import {onlineAudioId} from '../../shared/track-credit.js';
+import {onlineAudioRecord} from '../online/source-recovery.js';
+import {restoreSessionRecord} from '../playback/playback-session.js';
 
 /** 只兼容可明确还原平台的旧写法，不把裸数字或 MV 编号猜成歌曲编号。 */
 export function bookmarkOnlineMedia(raw:string,name:string):MediaRecord|null {
@@ -26,6 +28,8 @@ export function bookmarkOnlineMedia(raw:string,name:string):MediaRecord|null {
 export function bookmarkMedia(item:Bookmark,records:MediaRecord[]):MediaRecord|null {
  const local=records.find(row=>row.id===item.id&&!row.missing);
  if(local)return local;
+ const saved=restoreSessionRecord(item.online,[]);
+ if(saved&&!saved.missing&&saved.id===(item.audioId??item.id))return saved;
  if(item.audioId){
   const audio=records.find(row=>row.id===item.audioId&&row.kind==='audio'&&!row.missing)??bookmarkOnlineMedia(item.audioId,item.title);
   if(audio?.kind==='audio')return audio;
@@ -49,20 +53,26 @@ export async function resolveBookmarkMedia(item:Bookmark,records:MediaRecord[],d
  const platform=direct?.id.match(/^(netease|qq|kugou):/)?.[1];
  // 用户偏好只用于可按身份重找的历史在线音频；本地文件/明确MV不擅自替换。
  const preferred=deps.preferOrder&&platform?deps.order.slice(0,deps.order.indexOf(platform as SourceId)):[];
- if(direct&&(!preferred.length||!trackIdentity(item.title)))return direct;
+ if(direct&&!preferred.length)return direct;
  if(!direct)try{
   const linked=await deps.linkedAudio(item.id);
   if(linked){const media=bookmarkMedia({...item,audioId:linked},records);if(media)return media;}
  }catch{/* 已删除的本地条目可能没有关联，继续尝试严格元数据匹配。 */}
- const identity=[item.title,records.find(row=>row.id===item.id)?.name??''].map(trackIdentity).find(Boolean);
- if(!identity)return direct;
- const {title,artist}=identity;const name=`${artist} - ${title}`;
+ // MV 的标题可能只是用户命名。已有平台署名时不从显示名猜测另一首歌。
+ let identity=direct?.actualTrack??trackIdentity(item.title);
+ if(!identity&&!direct)identity=trackIdentity(records.find(row=>row.id===item.id)?.name??'');
+ if(!identity||!identity.title.trim()||!identity.artist.trim())return direct;
+ const {title,artist}=identity;
  const reasons:string[]=[];
  for(const platform of [...new Set(direct?preferred:deps.order)]){
   try{
    if(!await deps.connected(platform))continue;
-   for(const candidate of await searchRecoveryCandidates(deps.search,platform,title,artist)){
-    const media=bookmarkOnlineMedia(`${platform}:${candidate.id}`,name);if(media){if(reasons.length)deps.onFallback?.(`${reasons.join('；')}，正在尝试${sourceNames[platform]}。`);return media;}
+   for(const candidate of await searchRecoveryCandidates(deps.search,platform,title,artist,direct?.actualTrack?.album)){
+    if(!onlineAudioId(`${platform}:${candidate.id}`))continue;
+    if(reasons.length)deps.onFallback?.(`${reasons.join('；')}，正在尝试${sourceNames[platform]}。`);
+    const media=onlineAudioRecord(platform,candidate);
+    if(direct?.routing)media.routing=direct.routing;
+    return media;
    }
    reasons.push(`${sourceNames[platform]}未找到匹配曲目`);
   }catch(error){reasons.push(`${sourceNames[platform]}${routingReason(error)}`);}

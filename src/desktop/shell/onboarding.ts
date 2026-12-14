@@ -33,6 +33,12 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     placement: 'right',
   },
   {
+    selector: '#navigation .open-atlas',
+    title: '作品图录',
+    body: '随歌翻看插画，左右滑动故事时间线。你也可以在这里书写自己的故事。',
+    placement: 'right',
+  },
+  {
     selector: '#navigation button[data-route="videos"]',
     title: 'MV 与现场放映厅',
     body: '以胶片放映厅形式管理与播放本地 MV、Live 现场及官方视频。',
@@ -48,12 +54,6 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     selector: '#navigation button[data-route="online"]',
     title: '在线音源与多平台账号',
     body: '登录网易云、QQ 音乐、酷狗或 B 站账号并调整优先级；本地文件可在上方的「导入与整理」中统一管理。',
-    placement: 'right',
-  },
-  {
-    selector: '#navigation button[data-route="story"]',
-    title: '故事时间线',
-    body: '沿着夜鹿专辑背后的书信、物语与随听特典慢慢阅读，并可书写自己的个人故事。',
     placement: 'right',
   },
   {

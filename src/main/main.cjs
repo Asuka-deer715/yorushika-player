@@ -123,7 +123,35 @@ app.whenReady().then(() => {
   });
   require('./catalog/catalog-cover-cache.cjs').registerCatalogCoverCache(dataRoot,entryUrl);
   require('./home/home-gallery.cjs').registerHomeGallery(dataRoot,entryUrl);
-  ipcMain.handle('story:source',(event,url)=>{if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||!['https://www.lawson.co.jp/lab/tsuushin/art/1464247_4659.html','https://yorushika.com/news/detail/11644','https://yorushika.com/feature/exhibition_sun','https://yorushika.com/news/detail/11312','https://yorushika.com/news/detail/11499','https://yorushika.com/news/detail/11519','https://tablet.wacom.co.jp/article/drawing-with-wacom124','https://www.universal-music.co.jp/yorushika/products/upzz-1852/','https://store-annex.universal-music.co.jp/product/dued1266/','https://www.universal-music.co.jp/yorushika/news/2019-08-27/','https://yorushika.com/news/detail/11127','https://sp.universal-music.co.jp/yorushika/sousaku/','https://music.fanplus.co.jp/news/20190413321e430f7','https://sp.universal-music.co.jp/yorushika/elma/'].includes(url))throw new Error('无效的资料来源');return shell.openExternal(url);});
+  ipcMain.handle('story:source', async (event, url) => {
+    if (event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== entryUrl) throw new Error('不允许的调用来源');
+    const references = ['https://www.lawson.co.jp/lab/tsuushin/art/1464247_4659.html','https://yorushika.com/news/detail/11644','https://yorushika.com/feature/exhibition_sun','https://yorushika.com/news/detail/11312','https://yorushika.com/news/detail/11499','https://yorushika.com/news/detail/11519','https://tablet.wacom.co.jp/article/drawing-with-wacom124','https://www.universal-music.co.jp/yorushika/products/upzz-1852/','https://store-annex.universal-music.co.jp/product/dued1266/','https://www.universal-music.co.jp/yorushika/news/2019-08-27/','https://yorushika.com/news/detail/11127','https://sp.universal-music.co.jp/yorushika/sousaku/','https://music.fanplus.co.jp/news/20190413321e430f7','https://sp.universal-music.co.jp/yorushika/elma/',
+    'https://yorushika.com/discography/detail/11/',
+    'https://yorushika.com/discography/detail/10/',
+    'https://barks.jp/?p=752650',
+    'https://spice.eplus.jp/articles/65707',
+    'https://rockinon.com/news/detail/142203',
+    'https://yorushika.com/discography/detail/9/',
+    'https://skream.jp/interview/2017/06/yorushika.php?page=3',
+    'https://yorushika.com/discography/detail/8/',
+    'https://ototoy.jp/feature/2026030402/2',
+    'https://yorushika.com/discography/detail/7/',
+    'https://music.fanplus.co.jp/special/20190413321e430f7',
+    'https://www.cinra.net/article/interview-201908-yorushika_nktkk',
+    'https://yorushika.com/discography/detail/2/',
+    'https://sp.universal-music.co.jp/yorushika/tousaku/',
+    'https://yorushika.com/discography/detail/15/',
+    'https://www.tfm.co.jp/lock/speciallocks/39011',
+    'https://news.j-wave.co.jp/2023/04/content-1623.html',
+    'https://sp.universal-music.co.jp/yorushika/gentou/',
+    'https://yorushika.com/discography/detail/69/',
+    'https://yorushika.com/discography/detail/70/'];
+    if (!references.includes(url)) {
+      const { isTrackReference } = await import('../../dist/browser/desktop/story/atlas-evidence.js');
+      if (!isTrackReference(url)) throw new Error('无效的资料来源');
+    }
+    return shell.openExternal(url);
+  });
   require('./story/story-details.cjs').registerStoryDetails(dataRoot,entryUrl,app.isPackaged);
   ipcMain.handle('catalog:official-videos',event=>{if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');return shell.openExternal('https://yorushika.com/news/9/');});
   ipcMain.handle('catalog:open-search',(event,title,artist)=>{if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||typeof title!=='string'||title.length>200||typeof artist!=='string'||artist.length>200)throw new Error('无效的搜索');return shell.openExternal('https://music.163.com/#/search/m/?s='+encodeURIComponent([title,artist].filter(Boolean).join(' '))+'&type=1');});

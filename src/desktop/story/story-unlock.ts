@@ -1,21 +1,11 @@
-import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
-import { displayMediaName, removeTrackNumber } from '../../shared/media-name.js';
-import { sameSongTitle } from '../../shared/song-aliases.js';
-import { releases } from '../catalog/catalog-data.js';
+import { formatText, t } from '../localization/i18n.js';
+import { listeningEdition, recordingName, type AtlasPage } from './atlas-editions.js';
+import { displayCatalogTitle } from '../../shared/song-aliases.js';
+import type { MediaRecord } from '../../shared/library.js';
 import type { Player } from '../playback/player.js';
-import type { StoryGroup } from './story-material-groups.js';
-
-export type StoryChapterKey =
-  | 'prologue'
-  | 'meeting'
-  | 'amy-departure'
-  | 'amy-journey'
-  | 'elma-journey'
-  | 'echo'
-  | 'plagiarism'
-  | 'plagiarism-boy'
-  | 'creation'
-  | 'creation-moon';
+import { storyGroups, type StoryGroup } from './story-material-groups.js';
+import { sections, storyText, type StorySourceKey, type StoryChapterKey } from './story-volumes.js';
+export type { StoryChapterKey } from './story-volumes.js';
 
 export interface StoryUnlockRecord {
   unlockedAt: string;
@@ -24,10 +14,17 @@ export interface StoryUnlockRecord {
 
 export interface StoryUnlockState {
   chapters: Partial<Record<StoryChapterKey, StoryUnlockRecord>>;
+  legacyReadable?: StorySourceKey[];
   keepsakes: Partial<Record<StoryGroup, StoryUnlockRecord>>;
 }
 
+export interface StoryLocation {
+  chapter: StoryChapterKey;
+  songTitle: string;
+}
+
 export interface StoryDiscoveryEvent {
+  chapter?: StoryChapterKey;
   newChapters: StoryChapterKey[];
   newKeepsakes: StoryGroup[];
   songTitle: string;
@@ -36,7 +33,8 @@ export interface StoryDiscoveryEvent {
 export const STORY_UNLOCK_STORAGE_KEY = 'story-timeline-unlocks';
 export const THEME_451_UNLOCK_KEY = 'theme-451-unlocked';
 
-export const ALL_STORY_CHAPTER_KEYS: StoryChapterKey[] = [
+// Expanding the collection must never move the goalposts for the original theme.
+const THEME_CHAPTERS: StorySourceKey[] = [
   'prologue',
   'meeting',
   'amy-departure',
@@ -49,7 +47,19 @@ export const ALL_STORY_CHAPTER_KEYS: StoryChapterKey[] = [
   'creation-moon',
 ];
 
-/** 统计当前已拾得的故事篇章数（满分 10 篇）。 */
+export const ALL_STORY_CHAPTER_KEYS = sections.map(s => s.key);
+
+export function canReadChapter(state: StoryUnlockState, key: StoryChapterKey) {
+  if (state.chapters[key]) return true;
+  const source = sections.find(part => part.key === key)?.source;
+  return !!source && !!state.legacyReadable?.includes(source);
+}
+
+function collectedTheme(state: StoryUnlockState) {
+  const found = new Set(sections.filter(s => state.chapters[s.key]).map(s => s.source));
+  return THEME_CHAPTERS.every(key => found.has(key));
+}
+
 export function countUnlockedStoryChapters(): number {
   const state = loadStoryUnlockState();
   return ALL_STORY_CHAPTER_KEYS.filter(k => Boolean(state.chapters[k])).length;
@@ -62,93 +72,37 @@ export function is451ThemeUnlocked(): boolean {
   } catch {
     // 忽略存储读取失败
   }
-  return countUnlockedStoryChapters() >= ALL_STORY_CHAPTER_KEYS.length;
+  return collectedTheme(loadStoryUnlockState());
 }
 
-export const CHAPTER_TITLES: Record<StoryChapterKey, string> = {
-  prologue: '序章 · 寄往艾尔玛的木箱',
-  meeting: '第一章 · 东京街角、咖啡与夏夜',
-  'amy-departure': '第二章 · 雨后的街与告别之意',
-  'amy-journey': '第三章 · 瑞典尽头的最后一封信',
-  'elma-journey': '第四章 · 沿着足迹启程的艾尔玛',
-  echo: '第五章 · 湖畔、鹦鹉螺与回声',
-  plagiarism: '第六章 · 音乐窃贼的自白',
-  'plagiarism-boy': '第七章 · 少年、夏夜与逃亡',
-  creation: '第八章 · 强盗、花束与春泥棒',
-  'creation-moon': '第九章 · 创作与谎言之月',
-};
-
-export const KEEPSAKE_TITLES: Record<StoryGroup, { date: string; title: string; hint: string }> = {
-  march14: { date: '3 / 14', title: '致 Elma 的书信与教堂照片', hint: '聆听《だから僕は音楽を辞めた》《エルマ》《エイミー》或《森の教会》拾得' },
-  ainijou: { date: '3 / 21', title: '《藍二乗》夕阳照片与歌词手稿', hint: '聆听《藍二乗》拾得' },
-  august31: { date: '8 / 31', title: '斯德哥尔摩老城照片与 8 月 31 日手记', hint: '聆听《8/31》或《エルマ》专辑曲目拾得' },
-};
-
-// 严格按 10 个叙事站点划分曲目：每首歌只点亮所属的 1 篇，拉长探索节奏
-const PROLOGUE_TRACKS = ['8/31', '藍二乗', '蓝二乘', '藍二乘', '蓝二乗'];
-const MEETING_TRACKS = ['八月、某、月明かり', '詩書きとコーヒー', '7/13', '踊ろうぜ'];
-const AMY_DEPARTURE_TRACKS = ['六月は雨上がりの街を書く', '五月は花緑青の窓辺から', '夜紛い', 'パレード'];
-const AMY_JOURNEY_TRACKS = ['5/6', '4/10', 'だから僕は音楽を辞めた', 'エルマ'];
-const ELMA_JOURNEY_TRACKS = ['車窓', '憂一乗', '夕凪、某、花惑い', '雨とカプチーノ', '心に穴が空いた', '森の教会'];
-const ECHO_TRACKS = ['湖の街', '神様のダンス', '雨晴るる', '歩く', '声', 'エイミー', '海底、月明かり', 'ノーチラス'];
-const PLAGIARISM_TRACKS = ['音楽泥棒の自白', '昼鳶', '春ひさぎ', '青年期、空き巣', '盗作'];
-const PLAGIARISM_BOY_TRACKS = ['爆弾魔', 'レプリカント', '花人局', '朱夏期、音楽泥棒', '思想犯', '逃亡', '幼年期、思い出の中', '夜行', '花に亡霊'];
-const CREATION_TRACKS = ['強盗と花束', '春泥棒', '風を食む'];
-const CREATION_MOON_TRACKS = ['創作', '嘘月'];
-
-/** 从文件名或在线标题中清洗出纯歌曲名，用于与夜鹿作品曲目比对。 */
-export function cleanSongTitleForStory(rawName: string): string {
-  const base = removeTrackNumber(displayMediaName(rawName)).replace(/\.[a-z0-9]{2,5}$/i, '').trim();
-  const stripped = base.replace(/^.+?\s*[-–—:：]\s*/u, '').trim();
-  return removeTrackNumber(stripped || base).replace(/\s*[（(][^()（）]+[)）]\s*$/u, '').trim();
-}
-
-const matchesAny = (title: string, candidates: string[]) => candidates.some(item => sameSongTitle(title, item));
-
-/** 根据歌曲名称解析其关联的故事篇章与小特典（支持中日文别名匹配）。 */
-export function resolveStoryDiscovery(rawName: string): {
-  chapters: StoryChapterKey[];
-  keepsakes: StoryGroup[];
-  cleanTitle: string;
-} {
-  const cleanTitle = cleanSongTitleForStory(rawName);
-  if (!cleanTitle) return { chapters: [], keepsakes: [], cleanTitle: '' };
-
-  const chapters = new Set<StoryChapterKey>();
-  const keepsakes = new Set<StoryGroup>();
-
-  if (matchesAny(cleanTitle, PROLOGUE_TRACKS)) {
-    chapters.add('prologue');
-    if (sameSongTitle(cleanTitle, '8/31')) keepsakes.add('august31');
-    if (matchesAny(cleanTitle, ['藍二乗', '蓝二乘', '藍二乘', '蓝二乗'])) keepsakes.add('ainijou');
-  } else if (matchesAny(cleanTitle, MEETING_TRACKS)) {
-    chapters.add('meeting');
-  } else if (matchesAny(cleanTitle, AMY_DEPARTURE_TRACKS)) {
-    chapters.add('amy-departure');
-  } else if (matchesAny(cleanTitle, AMY_JOURNEY_TRACKS)) {
-    chapters.add('amy-journey');
-    if (sameSongTitle(cleanTitle, 'だから僕は音楽を辞めた') || sameSongTitle(cleanTitle, 'エルマ')) {
-      keepsakes.add('march14');
-    }
-  } else if (matchesAny(cleanTitle, ELMA_JOURNEY_TRACKS)) {
-    chapters.add('elma-journey');
-    if (sameSongTitle(cleanTitle, '森の教会')) keepsakes.add('march14');
-    else keepsakes.add('august31');
-  } else if (matchesAny(cleanTitle, ECHO_TRACKS)) {
-    chapters.add('echo');
-    if (sameSongTitle(cleanTitle, 'エイミー')) keepsakes.add('march14');
-    else keepsakes.add('august31');
-  } else if (matchesAny(cleanTitle, PLAGIARISM_TRACKS)) {
-    chapters.add('plagiarism');
-  } else if (matchesAny(cleanTitle, PLAGIARISM_BOY_TRACKS)) {
-    chapters.add('plagiarism-boy');
-  } else if (matchesAny(cleanTitle, CREATION_TRACKS)) {
-    chapters.add('creation');
-  } else if (matchesAny(cleanTitle, CREATION_MOON_TRACKS)) {
-    chapters.add('creation-moon');
+function persist451ThemeUnlock(): void {
+  try {
+    globalThis.localStorage?.setItem(THEME_451_UNLOCK_KEY, 'true');
+  } catch {
+    // 存储不可用时静默跳过
   }
+}
 
-  return { chapters: [...chapters], keepsakes: [...keepsakes], cleanTitle };
+export const CHAPTER_TITLES = Object.fromEntries(
+  sections.map(s => [s.key, s.title[0]]),
+) as Record<StoryChapterKey, string>;
+
+export function cleanSongTitleForStory(rawName: string): string {
+  return recordingName(rawName).title;
+}
+
+export function resolveStoryDiscovery(rawName: string, releaseId?: string) {
+  const credit = recordingName(rawName);
+  const page = listeningEdition(credit, releaseId);
+  const chapters: StoryChapterKey[] = page?.chapterKey ? [page.chapterKey] : [];
+  const keepsakes: StoryGroup[] = [];
+  if (page?.chapterKey === 'prologue') keepsakes.push(page.track === '8/31' ? 'august31' : 'ainijou');
+  if (page?.chapterKey === 'amy-journey' && ['だから僕は音楽を辞めた', 'エルマ'].includes(page.track))
+    keepsakes.push('march14');
+  if (page?.album.id === '2') keepsakes.push(['森の教会', 'エイミー'].includes(page.track) ? 'march14' : 'august31');
+  // Empty legacy groups do not represent anything the listener can open.
+  const available = keepsakes.filter(group => storyGroups[group].materials.length > 0);
+  return { chapters, keepsakes: available, cleanTitle: page?.track ?? credit.title };
 }
 
 /** 读取本机保存的故事解锁进度。 */
@@ -157,10 +111,29 @@ export function loadStoryUnlockState(): StoryUnlockState {
     const raw = globalThis.localStorage?.getItem(STORY_UNLOCK_STORAGE_KEY);
     if (!raw) return { chapters: {}, keepsakes: {} };
     const parsed = JSON.parse(raw);
-    return {
+    const state: StoryUnlockState = {
       chapters: parsed?.chapters && typeof parsed.chapters === 'object' ? parsed.chapters : {},
       keepsakes: parsed?.keepsakes && typeof parsed.keepsakes === 'object' ? parsed.keepsakes : {},
     };
+    if (Array.isArray(parsed?.legacyReadable)) state.legacyReadable = parsed.legacyReadable;
+    if (!parsed?.version) {
+      // Keep old chapters readable, but move each stamp only to the part
+      // containing the recording that earned it. Never write while browsing.
+      for (const { key, source, id } of sections) {
+        if (key !== source) continue;
+        const record = state.chapters[key];
+        if (!record) continue;
+        (state.legacyReadable ??= []).push(source);
+        if (typeof record.songTitle !== 'string') continue;
+        // The old player already removed the artist. A dash inside the
+        // saved title (e.g. 海底 - 月明かり) belongs to the title itself.
+        const target = listeningEdition({ title: record.songTitle }, id)?.chapterKey;
+        if (!target || state.chapters[target] || !sections.some(s => s.key === target && s.source === source)) continue;
+        state.chapters[target] = record;
+        delete state.chapters[key];
+      }
+    }
+    return state;
   } catch {
     return { chapters: {}, keepsakes: {} };
   }
@@ -169,7 +142,7 @@ export function loadStoryUnlockState(): StoryUnlockState {
 /** 持久化故事解锁进度。 */
 export function saveStoryUnlockState(state: StoryUnlockState): void {
   try {
-    globalThis.localStorage?.setItem(STORY_UNLOCK_STORAGE_KEY, JSON.stringify(state));
+    globalThis.localStorage?.setItem(STORY_UNLOCK_STORAGE_KEY, JSON.stringify({ ...state, version: 2 }));
   } catch {
     // 存储不可用时静默跳过
   }
@@ -177,8 +150,16 @@ export function saveStoryUnlockState(state: StoryUnlockState): void {
 
 /** 重置全部听歌探索进度，让故事时间线回到初始留白状态。 */
 export function resetStoryUnlockState(): void {
+  // 旧存档可能只有十章记录，清空前先保留已经获得的主题。
+  if (is451ThemeUnlocked()) persist451ThemeUnlock();
+  pendingToasts.length = 0;
+  cancelToast?.();
+  cancelToast = undefined;
   saveStoryUnlockState({ chapters: {}, keepsakes: {} });
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('story-unlock-updated'));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('story-reset'));
+    window.dispatchEvent(new Event('story-unlock-updated'));
+  }
 }
 
 function formatDateStamp(now = new Date()): string {
@@ -189,8 +170,8 @@ function formatDateStamp(now = new Date()): string {
 }
 
 /** 将一首歌的解锁结果合并到当前进度；仅在有新增篇章或特典时返回事件对象。 */
-export function applyStoryDiscovery(rawName: string, now = new Date()): StoryDiscoveryEvent | null {
-  const found = resolveStoryDiscovery(rawName);
+export function applyStoryDiscovery(rawName: string, now = new Date(), releaseId?: string): StoryDiscoveryEvent | null {
+  const found = resolveStoryDiscovery(rawName, releaseId);
   if (!found.chapters.length && !found.keepsakes.length) return null;
 
   const state = loadStoryUnlockState();
@@ -214,52 +195,87 @@ export function applyStoryDiscovery(rawName: string, now = new Date()): StoryDis
   if (!newChapters.length && !newKeepsakes.length) return null;
   const was451 = is451ThemeUnlocked();
   saveStoryUnlockState(state);
-  const now451 = ALL_STORY_CHAPTER_KEYS.every(k => Boolean(state.chapters[k]));
+  const now451 = collectedTheme(state);
   if (now451 && !was451) {
-    try {
-      globalThis.localStorage?.setItem(THEME_451_UNLOCK_KEY, 'true');
-    } catch {
-      // 忽略存储写入失败
-    }
+    persist451ThemeUnlock();
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('theme-451-unlocked'));
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('story-unlock-updated', { detail: { newChapters, newKeepsakes } }));
   }
-  return { newChapters, newKeepsakes, songTitle: found.cleanTitle };
+  return { chapter: found.chapters[0], newChapters, newKeepsakes, songTitle: found.cleanTitle };
 }
 
-/** 弹出不打断听歌的浪漫水墨信笺轻提示卡，点击可直达故事时间线。 */
-export function showStoryKeepsakeToast(event: StoryDiscoveryEvent, onOpenStory: () => void) {
-  document.querySelector('.story-unlock-toast')?.remove();
+const pendingToasts: { location: StoryLocation; open: (location: StoryLocation) => void }[] = [];
+let cancelToast: (() => void) | undefined;
+
+/** Only announce a readable chapter. Old saves may contain empty bonus groups. */
+export function showStoryKeepsakeToast(event: StoryDiscoveryEvent, onOpenStory: (location: StoryLocation) => void) {
+  for (const chapter of event.newChapters) {
+    if (pendingToasts.some(next => next.location.chapter === chapter)) continue;
+    pendingToasts.push({ location: { chapter, songTitle: event.songTitle }, open: onOpenStory });
+  }
+  showNextToast();
+}
+
+function showNextToast() {
+  if (cancelToast || !pendingToasts.length) return;
+  const { chapters } = loadStoryUnlockState();
+  while (pendingToasts.length) {
+    const { chapter, songTitle } = pendingToasts[0].location;
+    if (chapters[chapter]?.songTitle === songTitle) break;
+    pendingToasts.shift();
+  }
+  if (!pendingToasts.length) return;
+  // Body controls are inert under a modal. Wait for the reader, including nested artwork.
+  const modal = document.querySelector<HTMLDialogElement>('dialog:modal');
+  if (modal) {
+    const resume = () => {
+      cancelToast = undefined;
+      showNextToast();
+    };
+    modal.addEventListener('close', resume, { once: true });
+    cancelToast = () => modal.removeEventListener('close', resume);
+    return;
+  }
+  const { location, open } = pendingToasts[0];
+  const { chapter, songTitle } = location;
   const toast = document.createElement('button');
   toast.type = 'button';
   toast.className = 'story-unlock-toast';
   const eyebrow = document.createElement('span');
   eyebrow.className = 'story-unlock-eyebrow';
-  eyebrow.textContent = event.newKeepsakes.length ? uiTextTW('拾得新特典 · 故事已显影') : uiTextTW('故事时间线已更新');
+  eyebrow.textContent = t('故事时间线已更新');
 
   const detail = document.createElement('strong');
-  const firstKeepsake = event.newKeepsakes[0] ? KEEPSAKE_TITLES[event.newKeepsakes[0]].title : '';
-  const firstChapter = event.newChapters[0] ? CHAPTER_TITLES[event.newChapters[0]] : '';
-  detail.textContent = firstKeepsake || firstChapter;
+  detail.textContent = storyText(sections.find(s => s.key === chapter)!.title);
 
   const meta = document.createElement('small');
-  meta.textContent = `${uiTextTW("听《")}${event.songTitle}${uiTextTW("》时拾得 · 点击前往翻阅")}`;
+  meta.textContent = formatText('听《{1}》时拾得 · 点击前往翻阅', displayCatalogTitle(songTitle));
 
   toast.append(eyebrow, detail, meta);
   document.body.append(toast);
 
-  const dismiss = () => {
-    if (!toast.isConnected) return;
-    toast.classList.add('leaving');
-    setTimeout(() => toast.remove(), 260);
+  const dismiss = (delivered = true) => {
+    cancelToast?.();
+    cancelToast = undefined;
+    if (delivered) pendingToasts.shift();
+    showNextToast();
   };
-  const timer = setTimeout(dismiss, 7000);
-  toast.onclick = () => {
+  let timer = setTimeout(() => {
+    // The reader may have opened independently while the notice was visible.
+    if (document.querySelector('dialog:modal')) return dismiss(false);
+    toast.classList.add('leaving');
+    timer = setTimeout(dismiss, 260);
+  }, 7000);
+  cancelToast = () => {
     clearTimeout(timer);
+    toast.onclick = null;
+    if (toast.isConnected) toast.remove();
+  };
+  toast.onclick = () => {
+    if (loadStoryUnlockState().chapters[chapter]?.songTitle === songTitle) open(location);
     dismiss();
-    onOpenStory();
   };
 }
 
@@ -267,13 +283,18 @@ export function showStoryKeepsakeToast(event: StoryDiscoveryEvent, onOpenStory: 
  * 监听播放器真实聆听进度：
  * 需连续/累计有效聆听满阈值（常规曲目 30 秒，短过场曲取时长的 35% 且至少 8 秒）才触发解锁，防止切歌误触。
  */
-export function installStoryUnlockTracker(player: Player, onOpenStory: () => void) {
+export function installStoryUnlockTracker(
+  player: Player, onOpenStory: (location: StoryLocation) => void,
+  identify: (item: MediaRecord) => Promise<AtlasPage | undefined>,
+) {
   let trackId = '';
   let listened = 0;
   let lastWall = 0;
   let evaluated = false;
+  let generation = 0;
 
   const resetForTrack = () => {
+    generation++;
     trackId = player.current?.id ?? '';
     listened = 0;
     lastWall = 0;
@@ -282,8 +303,9 @@ export function installStoryUnlockTracker(player: Player, onOpenStory: () => voi
 
   const tick = () => {
     const current = player.current;
-    if (!current || evaluated) return;
+    if (!current || current.kind !== 'audio') return;
     if (current.id !== trackId) resetForTrack();
+    if (evaluated) return;
     const media = player.media;
     if (media.paused) {
       lastWall = 0;
@@ -300,11 +322,18 @@ export function installStoryUnlockTracker(player: Player, onOpenStory: () => voi
     const threshold = Math.max(8, Math.min(30, duration * 0.35));
     if (listened >= threshold) {
       evaluated = true;
-      const unlocked = applyStoryDiscovery(current.name);
-      if (unlocked) showStoryKeepsakeToast(unlocked, onOpenStory);
+      const epoch = generation;
+      void identify(current).then(page => {
+        if (epoch !== generation || !page?.chapterKey || player.current?.id !== current.id) return;
+        const unlocked = applyStoryDiscovery(page.track, new Date(), page.album.id);
+        if (unlocked) showStoryKeepsakeToast(unlocked, onOpenStory);
+      }).catch(() => { if (epoch === generation) evaluated = false; });
     }
   };
 
+  window.addEventListener('story-reset', resetForTrack);
+  // Replaying the same file can follow a corrected assignment. Resume does not start a session.
+  player.addEventListener('play-session', resetForTrack);
   player.addEventListener('change', () => {
     if ((player.current?.id ?? '') !== trackId) resetForTrack();
   });

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {mkdirSync,rmSync,readFileSync} from 'node:fs';import path from 'node:path';
+import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {mkdtempSync,rmSync,readFileSync} from 'node:fs';import {tmpdir} from 'node:os';import path from 'node:path';
 const require=createRequire(import.meta.url);const Module=require('node:module');const original=Module._load;const handlers=new Map();let trial=false;let called;
 const api={login_qr_key:async()=>({body:{data:{unikey:'test-key'}}}),login_qr_create:async()=>({body:{data:{qrimg:'data:image/png;base64,AA=='}}}),login_qr_check:async()=>({body:{code:803,cookie:'MUSIC_U=test-token;'}}),login_status:async()=>({body:{data:{profile:{userId:2,nickname:'listener'}}}}),user_playlist:async()=>({body:{code:200,playlist:[{id:9,name:'歌单',trackCount:1}]}}),playlist_track_all:async()=>({body:{code:200,songs:[{id:8,name:'歌',ar:[{name:'歌手'}]}]}}),song_url_v1:async args=>{called=args;return {body:{data:[{url:'https://m1.music.126.net/song',freeTrialInfo:trial?{}:null}]}}}};
 api.login_qr_create=async args=>{assert.equal(args.platform,'web');return {body:{data:{qrimg:'data:image/png;base64,AA=='}}};};
@@ -41,7 +41,10 @@ test('短信登录区分接口失败和缺失会话，不向界面泄露上游�
 const electron={ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},safeStorage:{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from('encrypted:'+s),decryptString:b=>b.toString().replace('encrypted:','')},net:{fetch:async(_url,options)=>new Response('audio',{status:options.headers.Range?206:200,headers:{'Content-Type':'audio/mpeg'}})}};
 Module._load=function(request,parent,isMain){if(request==='electron')return electron;if(request==='@neteasecloudmusicapienhanced/api')return api;return original.apply(this,arguments);};
 const {createNetease}=require('../src/main/online/netease-account.cjs');Module._load=original;
-const root=path.resolve('.runtime/netease-unit-test');mkdirSync(root,{recursive:true});const frame={url:'file:///app'};const event={senderFrame:frame,sender:{mainFrame:frame}};const handler=name=>handlers.get(name);
+// A reused diagnostics log can rotate halfway through the SMS assertions.
+const root=mkdtempSync(path.join(tmpdir(),'yorushika-netease-test-'));
+test.after(()=>rmSync(root,{recursive:true,force:true}));
+const frame={url:'file:///app'};const event={senderFrame:frame,sender:{mainFrame:frame}};const handler=name=>handlers.get(name);
 test('起播会话查询不访问个人资料接口，未登录返回false并拒绝非主frame',()=>{
  createNetease(root,'file:///app');
  assert.equal(handler('netease:has-session')(event),false);
@@ -51,6 +54,32 @@ test('起播会话查询不访问个人资料接口，未登录返回false并拒
 test('登录不向渲染进程返回凭证，歌单与音源遵守账号边界',async()=>{Module._load=function(request,parent,isMain){if(request==='@neteasecloudmusicapienhanced/api')return api;if(request==='@neteasecloudmusicapienhanced/api/util/xeapiKey')return {getXeapiPublicKey:async()=>{throw Error('unavailable')}};return original.apply(this,arguments);};try{const service=createNetease(root,'file:///app');const result=await handler('netease:login-captcha')(event,'13800000000','123456');assert.equal(result.loggedIn,true);assert.equal(JSON.stringify(result).includes('test-token'),false);assert.equal((await handler('netease:playlists')(event))[0].name,'歌单');assert.equal((await handler('netease:tracks')(event,'9'))[0].title,'歌');const response=await service.stream('8',new Request('https://example.com',{headers:{range:'bytes=0-10'}}));assert.equal(response.status,206);assert.equal(response.headers.get('access-control-allow-origin'),'*');assert.equal(called.unblock,'false');assert.equal(called.crypto,'weapi');trial=true;assert.equal((await service.stream('9',new Request('https://example.com'))).status,403);await handler('netease:logout')(event);assert.equal((await service.stream('8',new Request('https://example.com'))).status,401);}finally{Module._load=original;rmSync(path.join(root,'netease-session.enc'),{force:true});}});
 test('短信登录验证输入并且不返回登录凭证',async()=>{Module._load=function(request,parent,isMain){if(request==='@neteasecloudmusicapienhanced/api')return api;return original.apply(this,arguments);};try{createNetease(root,'file:///app');await assert.rejects(handler('netease:send-captcha')(event,'123'));await handler('netease:send-captcha')(event,'13800000000');await assert.rejects(handler('netease:send-captcha')(event,'13800000000'));await assert.rejects(handler('netease:login-captcha')(event,'13800000000','bad'));const account=await handler('netease:login-captcha')(event,'13800000000','123456');assert.equal(account.loggedIn,true);assert.equal(JSON.stringify(account).includes('test-token'),false);await handler('netease:logout')(event);}finally{Module._load=original;rmSync(path.join(root,'netease-session.enc'),{force:true});}});
 test('官网登录确认账号后保存凭证，取消后的验证不保存',async()=>{let open=true;Module._load=function(request,parent,isMain){if(request==='@neteasecloudmusicapienhanced/api')return api;if(request==='./netease-web-login.cjs')return {openNeteaseLogin:validate=>validate('MUSIC_U=test-token;',()=>open)};return original.apply(this,arguments);};try{createNetease(root,'file:///app');const account=await handler('netease:login-web')(event);assert.equal(account.loggedIn,true);assert.equal(JSON.stringify(account).includes('test-token'),false);await handler('netease:logout')(event);open=false;assert.equal(await handler('netease:login-web')(event),null);assert.equal((await handler('netease:status')(event)).loggedIn,false);}finally{Module._load=original;rmSync(path.join(root,'netease-session.enc'),{force:true});}});
+
+test('网易云歌单逐曲保留实际专辑，缺失时不借用同名曲或歌单信息',async()=>{
+ const previous=api.playlist_track_all;
+ let calls=0;
+ Module._load=function(request,parent,isMain){if(request==='@neteasecloudmusicapienhanced/api')return api;return original.apply(this,arguments);};
+ try {
+  createNetease(root,'file:///app');
+  await handler('netease:login-captcha')(event,'13800000000','123456');
+  api.playlist_track_all=async()=>{
+   calls++;
+   return {body:{code:200,songs:[
+    {id:1,name:'ヒッチコック',ar:[{name:'ヨルシカ'}],al:{name:'二人称',picUrl:'private'}},
+    {id:2,name:'ヒッチコック',artists:[{name:'ヨルシカ'}],album:{name:'負け犬にアンコールはいらない'}},
+    {id:3,name:'ヒッチコック',ar:[{name:'ヨルシカ'}]},
+    {id:4,name:'ヒッチコック',ar:[],al:{name:'  '}},
+   ]}};
+  };
+  assert.deepEqual(await handler('netease:tracks')(event,'9'),[
+   {id:'1',title:'ヒッチコック',artist:'ヨルシカ',album:'二人称'},
+   {id:'2',title:'ヒッチコック',artist:'ヨルシカ',album:'負け犬にアンコールはいらない'},
+   {id:'3',title:'ヒッチコック',artist:'ヨルシカ'},
+   {id:'4',title:'ヒッチコック',artist:''},
+  ]);
+  assert.equal(calls,1);
+ }finally{api.playlist_track_all=previous;Module._load=original;rmSync(path.join(root,'netease-session.enc'),{force:true});}
+});
 
 test('网易云并发刷新合并为一次请求，登出后的旧歌单响应被丢弃',async()=>{
  const originalPlaylists=api.user_playlist;let release,calls=0;

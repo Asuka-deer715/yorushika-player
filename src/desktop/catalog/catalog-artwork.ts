@@ -10,6 +10,8 @@ const waiting: Array<() => void> = [];
 const baseTitle = (value: string) => value.replace(/\s*[（(\[]?(?:feat\.?|ft\.?)\s+[^)）\]]+[)）\]]?$/i, '').trim();
 const artistKey = canonicalArtist;
 export function releaseCover(api: CollectionApi, release: Release): Promise<string> {
+  // 水奏楽 is a campaign score. No standalone sleeve has been verified.
+  if (release.id === 'collab-n-suisogaku') return Promise.resolve('');
   const existing = cache.get(release.id);
   if (existing) return existing;
   const task = (async () => {
@@ -28,7 +30,7 @@ export function releaseCover(api: CollectionApi, release: Release): Promise<stri
       const expectedAlbum = normalize(baseTitle(release.album ?? release.name));
       const exact = eligible.find(item => normalize(baseTitle(item.album ?? '')) === expectedAlbum);
       const albums = new Set(eligible.map(item => normalize(item.album ?? '')));
-      let match = exact ?? (artist && albums.size === 1 ? eligible[0] : undefined);
+      let match = exact ?? (!verified && release.tracks.length === 1 && artist && albums.size === 1 ? eligible[0] : undefined);
       // 网易云缺目录/版本时再查已登录QQ，严格身份核对后使用对应专辑图。
       if(!match&&artist){
         for(const platform of ['qq','kugou'] as const){

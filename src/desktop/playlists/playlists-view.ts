@@ -1,5 +1,5 @@
 import { openYouTubeMusicImport } from './youtube-music-view.js';
-import {mountLikedTracks} from './liked-tracks.js';
+import {mountLikedTracks, savedTrackLabel} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
 import { editPlaylistDescription } from './playlist-description-dialog.js';
@@ -981,14 +981,16 @@ export class PlaylistsView {
       toolbar.append(remove);
     }
 
+    const label = savedTrackLabel(queue);
     for (const [index, id] of playlist.mediaIds.entries()) {
       const item = records.find(record => record.id === id) ?? playlist.onlineTracks?.find(record => record.id === id);
+      const title = item ? label(item) : t('歌曲记录不可用');
       const row = document.createElement('div');
       row.className = 'catalog-track playlist-track';
       if (this.editing) {
         const check = document.createElement('input');
         check.type = 'checkbox';
-        check.setAttribute('aria-label', t('选择歌曲') + ' ' + (item?.name ?? ''));
+        check.setAttribute('aria-label', t('选择歌曲') + ' ' + title);
         check.onchange = () => {
           if (check.checked) selected.add(id);
           else selected.delete(id);
@@ -998,7 +1000,8 @@ export class PlaylistsView {
       }
       const name = document.createElement('span');
       name.className = 'playlist-track-name';
-      name.textContent = item?.name ?? t('歌曲记录不可用');
+      name.textContent = title;
+      name.title = title;
       row.append(name);
 
       const rowActions = document.createElement('div');

@@ -18,7 +18,7 @@ import { bookmarks, type Bookmark } from '../lyrics/bookmarks.js';
 import { greetingAt, mountHomeGreeting } from './home-greeting.js';
 import { mountHomeGallery } from './home-gallery.js';
 import { mountTsukiHomeView } from './tsuki-home-view.js';
-import { likedSourceLabel } from '../playlists/liked-tracks.js';
+import { likedSourceLabel, savedTrackLabel } from '../playlists/liked-tracks.js';
 import { t } from '../localization/i18n.js';
 
 export interface HomeViewDeps {
@@ -938,6 +938,7 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
     const listEl = document.createElement('div');
     listEl.className = 'home-anthology-list home-liked-list';
     const queue = likedRows.map(item => deps.records.find(r => r.id === item.id) ?? item);
+    const label = savedTrackLabel(queue);
     queue.forEach((item, idx) => {
       const wrap = document.createElement('div');
       wrap.className = 'home-liked-row';
@@ -945,8 +946,9 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'home-anthology-row';
-      const display = item.kind === 'audio' ? deps.displayName(item.name) : item.name;
+      const display = label(item, item.kind === 'audio' ? deps.displayName(item.name) : item.name);
       row.setAttribute('aria-label', `${t('播放')} ${display}`);
+      row.title = display;
 
       const num = document.createElement('span');
       num.className = 'home-row-no';

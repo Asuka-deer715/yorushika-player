@@ -2,7 +2,7 @@ import {translations} from './translations.js';
 import {supplementalTranslations} from './supplement-translations.js';
 import { Converter } from './opencc/cn2t.js';
 
-const toTraditional = Converter({ from: 'cn', to: 'twp' });
+export const toTraditional = Converter({ from: 'cn', to: 'twp' });
 
 const taiwanTerms = new Map([
     ['首页', '首頁'],

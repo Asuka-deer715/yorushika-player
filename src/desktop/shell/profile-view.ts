@@ -14,7 +14,7 @@ import type { NeteaseTrack } from '../../shared/netease.js';
 import type { PlatformPlaylist } from '../../shared/platform-accounts.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import type { MediaRecord } from '../../shared/library.js';
-import { likedSourceLabel } from '../playlists/liked-tracks.js';
+import { likedSourceLabel, savedTrackLabel } from '../playlists/liked-tracks.js';
 
 export interface ProfileLikedDeps {
   api: CollectionApi;
@@ -300,6 +300,7 @@ export function mountProfileView(
         const saved = await likedDeps.api.likedTracks();
         if (!host.isConnected || request !== generation) return;
         const queue = saved.map(item => likedDeps.records.find(r => r.id === item.id) ?? item);
+        const label = savedTrackLabel(queue);
         content.replaceChildren();
         if (!queue.length) {
           content.textContent = uiTextTW('还没有喜欢的歌曲。点击左下角播放栏歌名旁的爱心即可加入。');
@@ -309,7 +310,8 @@ export function mountProfileView(
           const row = document.createElement('div');
           row.className = 'source-row profile-liked-row';
           const labelEl = document.createElement('span');
-          const display = item.kind === 'audio' ? likedDeps.displayName(item.name) : item.name;
+          const display = label(item, item.kind === 'audio' ? likedDeps.displayName(item.name) : item.name);
+          labelEl.title = display;
           labelEl.textContent = `${display} · ${likedSourceLabel(item.id)}`;
           const actions = document.createElement('div');
           actions.className = 'profile-liked-actions';

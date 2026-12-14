@@ -341,11 +341,16 @@ function createNetease(root, entryUrl) {
     if (!cookie) throw Error('请先登录网易云音乐');
     const r = await call(api.playlist_track_all, { id, cookie, limit: 1000 });
     if (r.body?.code !== 200 || !Array.isArray(r.body.songs)) throw Error('无法读取歌单歌曲');
-    return r.body.songs.map(s => ({
-      id: String(s.id),
-      title: String(s.name),
-      artist: (s.ar ?? []).map(a => a.name).join(' / '),
-    }));
+    return r.body.songs.map(s => {
+      const artists = [s.ar, s.artists].find(list => Array.isArray(list) && list.length) ?? [];
+      const album = [s.al?.name, s.album?.name].find(name => typeof name === 'string' && name.trim());
+      return {
+        id: String(s.id),
+        title: String(s.name),
+        artist: artists.map(a => a?.name).filter(Boolean).join(' / '),
+        ...(album ? { album: album.trim() } : {}),
+      };
+    });
   });
 
   ipcMain.handle('netease:song-mv', async (e, id) => {
