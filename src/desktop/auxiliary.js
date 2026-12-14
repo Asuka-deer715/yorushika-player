@@ -1,3 +1,4 @@
+import {observeLyricsLayout} from './lyrics/desktop-lyrics-layout.js';
 import { traditionalInterfaceText as uiTextTW } from '../../dist/browser/desktop/localization/i18n.js';
 // 精简播放器与桌面歌词辅助窗口脚本：同步主窗口播放/主题状态，并修复封面更新误覆盖自定义背景图的问题
 import { mountMiniBackground } from './mini-background.js';
@@ -161,7 +162,7 @@ if (mode === 'mini') {
 }
 
 translateStaticUI(root);
-if (mode !== 'mini') mountLyricsLock(root, window.auxiliary, t);
+if (mode !== 'mini') { mountLyricsLock(root, window.auxiliary, t); observeLyricsLayout(root, window.auxiliary); }
 root.querySelectorAll('[data-action]').forEach(button => {
   button.addEventListener('click', () => window.auxiliary.action(button.dataset.action));
 });

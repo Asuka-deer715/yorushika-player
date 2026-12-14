@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {measureLyricsHeight} from '../src/desktop/lyrics/desktop-lyrics-layout.js';
+test('长句换行和译文按实际行高扩展，隐藏译文后缩回',()=>{const a={scrollHeight:132,hidden:false},b={scrollHeight:52,hidden:false},stage={children:[a,b]},style={gap:'4px',paddingTop:'34px',paddingBottom:'10px'};assert.equal(measureLyricsHeight(stage,style),240);b.hidden=true;assert.equal(measureLyricsHeight(stage,style),184)});
