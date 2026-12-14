@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('interfacePreferences', {
 contextBridge.exposeInMainWorld('youtubeMusic', {
   info: () => ipcRenderer.invoke('youtube-music:info'),
   validate: (input: string) => ipcRenderer.invoke('youtube-music:validate', input),
+  preview: (input: string) => ipcRenderer.invoke('youtube-music:preview', input),
   openPlaylist: (id: string) => ipcRenderer.invoke('youtube-music:open-playlist', id),
   openSong: (id: string) => ipcRenderer.invoke('youtube-music:open-song', id),
   link: () => ipcRenderer.invoke('youtube-music:link'),
