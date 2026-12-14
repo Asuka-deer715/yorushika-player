@@ -58,19 +58,48 @@ function isAllowedExternalUrl(raw) {
   }
 }
 
-/** 跟随受信任短链的重定向（最多 3 跳，每跳都做域名白名单校验）。 */
+/** 跟随受信任短链的重定向（兼容 Electron net.fetch 在 redirect:manual 下抛 Redirect was cancelled 的特性，并校验目标域名白名单）。 */
 async function resolveShortUrl(parsedUrl, fetchFn = globalThis.fetch) {
   let current = parsedUrl;
   for (let hop = 0; hop < 3 && SHORT_HOSTS.has(current.hostname.toLowerCase()); hop++) {
-    const res = await fetchFn(current.href, {
-      method: 'GET',
-      redirect: 'manual',
-      headers: { 'User-Agent': DESKTOP_UA },
-      signal: AbortSignal.timeout(12000),
-    });
+    let res;
+    try {
+      res = await fetchFn(current.href, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: { 'User-Agent': DESKTOP_UA },
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch (error) {
+      if (!/redirect/i.test(String(error?.message || ''))) throw error;
+      // Electron net.fetch 在 redirect:manual 遇到 3xx 会直接抛 Redirect was cancelled，回退 follow 并复核最终域名白名单
+      res = await fetchFn(current.href, {
+        method: 'GET',
+        redirect: 'follow',
+        headers: { 'User-Agent': DESKTOP_UA },
+        signal: AbortSignal.timeout(12000),
+      });
+      void res.body?.cancel?.().catch(() => {});
+      if (!res?.url) break;
+      const followed = new URL(res.url, current.href);
+      if (!['http:', 'https:'].includes(followed.protocol) || !ALLOWED_HOSTS.has(followed.hostname.toLowerCase())) {
+        throw new Error('短链跳转目标不在受信任音乐平台范围内');
+      }
+      current = followed;
+      break;
+    }
     const location = res.headers?.get?.('location');
     void res.body?.cancel?.().catch(() => {});
-    if (!location) break;
+    if (!location) {
+      if (res?.url && res.url !== current.href) {
+        const followed = new URL(res.url, current.href);
+        if (!['http:', 'https:'].includes(followed.protocol) || !ALLOWED_HOSTS.has(followed.hostname.toLowerCase())) {
+          throw new Error('短链跳转目标不在受信任音乐平台范围内');
+        }
+        current = followed;
+      }
+      break;
+    }
     const next = new URL(location, current.href);
     if (!['http:', 'https:'].includes(next.protocol) || !ALLOWED_HOSTS.has(next.hostname.toLowerCase())) {
       throw new Error('短链跳转目标不在受信任音乐平台范围内');
@@ -304,9 +333,20 @@ function parseAppleMusicHtml(html, playlistId, sourceUrl) {
     try {
       const parsed = JSON.parse(ssdMatch[1].trim());
       const entries = Array.isArray(parsed?.data) ? parsed.data : [parsed];
+      // 仅解析歌单详情页 intent，避免跨区重定向落到首页时误把首页推荐曲目当成歌单
+      const playlistEntries = entries.filter(entry => {
+        const intentKind = String(entry?.intent?.$kind || '');
+        const adamId = String(entry?.intent?.contentDescriptor?.identifiers?.storeAdamID || '');
+        if (/PlaylistDetail/i.test(intentKind)) return true;
+        if (adamId && adamId === playlistId) return true;
+        const sections = Array.isArray(entry?.data?.sections) ? entry.data.sections : [];
+        return sections.some(
+          s => s?.itemKind === 'containerDetailHeaderLockup' || /playlist-detail-header/i.test(String(s?.id || '')),
+        );
+      });
       let headerTitle = '';
       const tracks = [];
-      for (const entry of entries) {
+      for (const entry of playlistEntries) {
         const sections = Array.isArray(entry?.data?.sections) ? entry.data.sections : [];
         for (const section of sections) {
           const items = Array.isArray(section?.items) ? section.items : [];
@@ -602,23 +642,21 @@ function createPlaylistImporterRegistry(deps = {}) {
         'User-Agent': DESKTOP_UA,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       };
-      const res = await fetchFn(cleanUrl, { headers: reqHeaders, redirect: 'manual' });
-      // Apple Music 会按当前网络归属地把跨区链接（如 /kr/playlist/...）302 到地区首页（如 /cn）并丢弃歌单路径，
-      // 此处检测到跨区重定向后，保留原歌单路径并切换为目标 storefront 重试
-      if (res && res.status >= 300 && res.status < 400) {
-        const loc = res.headers?.get?.('location') || '';
-        const regionMatch = loc.match(/^(?:https?:\/\/music\.apple\.com)?\/([a-z]{2})(?:\/|$)/i);
-        if (regionMatch && !/\/playlist\//i.test(loc)) {
-          const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${regionMatch[1].toLowerCase()}`);
-          const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
-          const html = await fetchHtml(rewrittenUrl, fetchFn);
-          return parseAppleMusicHtml(html, id, rewrittenUrl);
-        }
-      }
-      // 若底层 fetch 自动跟随重定向并落到非歌单页（如 /cn 首页），同样提取地区并重试
-      if (res?.url && !/\/playlist\//i.test(res.url)) {
-        const regionMatch = String(res.url).match(/^https?:\/\/music\.apple\.com\/([a-z]{2})(?:\/|$)/i);
-        if (regionMatch) {
+      // 注意：Electron 的 net.fetch 不支持 redirect:'manual'（收到 302 会直接抛 Redirect was cancelled），
+      // 因此必须使用 redirect:'follow'，并在落地后检查最终 res.url 是否被跨区重定向到了地区首页（如 /cn）
+      const res = await fetchFn(cleanUrl, {
+        headers: reqHeaders,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(20000),
+      });
+      // 兼容跨区 302 丢路径重定向：无论返回 3xx+location 还是 follow 后的 res.url 落到 /cn 首页，都提取目标地区重写歌单路径重试
+      const redirectTarget =
+        (res && res.status >= 300 && res.status < 400 ? res.headers?.get?.('location') || '' : '') ||
+        (res?.url && !/\/playlist\//i.test(String(res.url)) ? String(res.url) : '');
+      if (redirectTarget) {
+        const regionMatch = redirectTarget.match(/^(?:https?:\/\/music\.apple\.com)?\/([a-z]{2})(?:\/|$)/i);
+        if (regionMatch && !/\/playlist\//i.test(redirectTarget)) {
+          void res.body?.cancel?.().catch(() => {});
           const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${regionMatch[1].toLowerCase()}`);
           const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
           const html = await fetchHtml(rewrittenUrl, fetchFn);
@@ -627,7 +665,21 @@ function createPlaylistImporterRegistry(deps = {}) {
       }
       if (!res?.ok) throw new Error(`页面请求失败（HTTP ${res?.status ?? 'network'}）`);
       const html = await res.text();
-      return parseAppleMusicHtml(html, id, cleanUrl);
+      try {
+        return parseAppleMusicHtml(html, id, cleanUrl);
+      } catch (firstErr) {
+        // Electron net.fetch 有时在 302 跟随到首页后不更新 res.url，但页面 HTML 里的 storefront 会暴露实际地区（如 "storefront":"cn"）
+        const storefrontMatch = html.match(/"storefront"\s*:\s*"([a-z]{2})"/i);
+        const origRegion = url.pathname.match(/^\/([a-z]{2})(?=\/playlist\/)/i)?.[1]?.toLowerCase();
+        const targetRegion = storefrontMatch?.[1]?.toLowerCase();
+        if (targetRegion && targetRegion !== origRegion) {
+          const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${targetRegion}`);
+          const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
+          const retryHtml = await fetchHtml(rewrittenUrl, fetchFn);
+          return parseAppleMusicHtml(retryHtml, id, rewrittenUrl);
+        }
+        throw firstErr;
+      }
     },
   });
 
