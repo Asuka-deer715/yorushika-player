@@ -1947,14 +1947,7 @@ html[lang^="en"] .tsuki-home-vtitle{flex-direction:column;gap:10px;padding:0 36p
 .lyric-line-nudge.is-adjusted button.lyric-line-nudge-val{color:var(--accent)}
 .lyric-line-nudge button:hover{color:var(--accent);border-color:var(--accent)}
 
-/* 沉浸主题视频录制入口、清晰度弹窗、录制中纯净状态与舞台控件隐藏 */
-.scene-recorder-trigger{margin-left:auto;font-size:12.5px}
-body:has(.inkflow-scene) .scene-recorder-trigger,
-body:has(.train-scene) .scene-recorder-trigger,
-body:has(.film-scene) .scene-recorder-trigger,
-body:has(.tsuki-scene) .scene-recorder-trigger,
-body:has(.fire451-scene) .scene-recorder-trigger,
-body[data-recording="true"] .scene-recorder-trigger{display:none}
+/* 沉浸主题视频录制清晰度弹窗、录制中纯净状态与舞台控件隐藏 */
 .scene-recorder-status{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:9999;-webkit-app-region:no-drag;display:inline-flex;align-items:center;gap:7px;padding:4px 8px;border:0;border-radius:0;background:transparent;color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:.02em;cursor:pointer}
 .scene-recorder-status:hover{color:var(--accent)}
 .scene-recorder-dot{width:8px;height:8px;border-radius:50%;background:#d64545;animation:recPulse 1.2s ease-in-out infinite}

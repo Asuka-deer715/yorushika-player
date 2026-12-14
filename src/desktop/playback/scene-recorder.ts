@@ -480,14 +480,3 @@ export class SceneRecorder {
     this.statusEl = null;
   }
 }
-
-/** 构造播放页顶部轻巧的「录制视频」入口（进入自带录制入口的墨流场景时自动隐藏，避免重复）。 */
-export function createRecorderMenu(recorder: SceneRecorder): HTMLElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'quiet scene-recorder-trigger';
-  button.textContent = uiTextTW('录制视频');
-  button.title = uiTextTW('设置清晰度并将当前主题画面导出为视频');
-  button.onclick = () => recorder.openSetup(false);
-  return button;
-}
