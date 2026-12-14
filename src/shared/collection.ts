@@ -24,6 +24,7 @@ export interface CollectionApi {
  audioForVideo(videoId:string):Promise<string|null>;
  videos(audioId:string):Promise<string[]>;
  linkVideo(audioId:string,videoId:string):Promise<void>;
+ replaceVideoLink(audioId:string,oldVideoId:string,newVideoId:string):Promise<string[]>;
  unlinkVideo(audioId:string,videoId:string):Promise<void>;
  cover(mediaId:string):Promise<string>;
  setCover(mediaId:string,url:string):Promise<void>;

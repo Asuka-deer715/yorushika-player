@@ -198,8 +198,8 @@ export class VideosView {
       const screenBtn = document.createElement('button');
       screenBtn.type = 'button';
       screenBtn.className = 'cinema-screen';
-      screenBtn.disabled = !selected;
-      screenBtn.setAttribute('aria-label', selected ? t('播放 ') + selected.name : t('导入视频'));
+      screenBtn.disabled = !selected || selected.missing;
+      screenBtn.setAttribute('aria-label', selected ? (selected.missing ? t('文件不可用') : t('播放 ') + selected.name) : t('导入视频'));
 
       const letterboxTop = document.createElement('span');
       letterboxTop.className = 'cinema-letterbox is-top';
@@ -218,13 +218,15 @@ export class VideosView {
         this.bindThumbnail(img, fallback, selected);
         canvasWrap.append(fallback, img);
 
-        const playOrb = document.createElement('span');
-        playOrb.className = 'cinema-play-orb';
-        playOrb.setAttribute('aria-hidden', 'true');
-        playOrb.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.5v11l9-5.5-9-5.5Z"/></svg>';
-        canvasWrap.append(playOrb);
+        if (!selected.missing) {
+          const playOrb = document.createElement('span');
+          playOrb.className = 'cinema-play-orb';
+          playOrb.setAttribute('aria-hidden', 'true');
+          playOrb.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.5v11l9-5.5-9-5.5Z"/></svg>';
+          canvasWrap.append(playOrb);
 
-        screenBtn.onclick = () => this.play(selected, playableQueue);
+          screenBtn.onclick = () => this.play(selected, playableQueue);
+        }
       } else {
         const emptyScreen = document.createElement('div');
         emptyScreen.className = 'cinema-screen-empty';
@@ -261,6 +263,12 @@ export class VideosView {
       const eyebrow = document.createElement('div');
       eyebrow.className = 'cinema-ticket-eyebrow';
       eyebrow.innerHTML = `<em>${noText}</em><span>·</span><span>${selected ? t('正在放映') : t('等待放映')}</span>`;
+      if (selected?.selfMade) {
+        const selfBadge = document.createElement('span');
+        selfBadge.className = 'cinema-self-badge';
+        selfBadge.textContent = t('自制');
+        eyebrow.append(selfBadge);
+      }
 
       const parsed = selected ? splitVideoTitle(selected.name) : { artist: 'ヨルシカ', title: t('尚未选择影片') };
       const ticketTitle = document.createElement('h2');
@@ -301,12 +309,41 @@ export class VideosView {
         ticketMain.append(classifyRow);
         enhanceSelect(select);
 
+        const sourceRow = document.createElement('div');
+        sourceRow.className = 'cinema-ticket-source';
+        const sourceTop = document.createElement('div');
+        sourceTop.className = 'cinema-ticket-source-row';
+        const sourceLabel = document.createElement('span');
+        sourceLabel.textContent = t('来源标识');
+        const selfToggle = document.createElement('button');
+        selfToggle.type = 'button';
+        selfToggle.className = 'cinema-self-toggle';
+        const isSelfMade = selected.selfMade === true;
+        selfToggle.setAttribute('aria-pressed', String(isSelfMade));
+        selfToggle.textContent = isSelfMade ? t('已标记自制') : t('标记为自制');
+        selfToggle.onclick = async () => {
+          selfToggle.disabled = true;
+          try {
+            const updated = await this.api.setVideoSelfMade(selected.id, !isSelfMade);
+            this.changed(updated);
+          } catch (error) {
+            this.report((error as Error).message);
+            selfToggle.disabled = false;
+          }
+        };
+        sourceTop.append(sourceLabel, selfToggle);
+        const sourceHint = document.createElement('small');
+        sourceHint.className = 'cinema-ticket-source-hint';
+        sourceHint.textContent = t('仅本地标记，不修改或上传原文件。');
+        sourceRow.append(sourceTop, sourceHint);
+        ticketMain.append(sourceRow);
+
         const startBtn = document.createElement('button');
         startBtn.type = 'button';
         startBtn.className = 'cinema-ticket-play';
-        startBtn.disabled = false;
-        startBtn.innerHTML = `<span class="cinema-ticket-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.5v11l9-5.5-9-5.5Z"/></svg></span><span>${t('开始放映…')}</span>`;
-        startBtn.onclick = () => this.play(selected, playableQueue);
+        startBtn.disabled = selected.missing;
+        startBtn.innerHTML = `<span class="cinema-ticket-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.5v11l9-5.5-9-5.5Z"/></svg></span><span>${selected.missing ? t('文件不可用') : t('开始放映…')}</span>`;
+        if (!selected.missing) startBtn.onclick = () => this.play(selected, playableQueue);
         ticketMain.append(startBtn);
 
         const manageRow = document.createElement('div');
@@ -330,7 +367,24 @@ export class VideosView {
             this.changed(updated);
           });
         };
-        manageRow.append(renameBtn, removeBtn);
+        manageRow.append(renameBtn);
+        if (selected.missing) {
+          const relinkBtn = document.createElement('button');
+          relinkBtn.type = 'button';
+          relinkBtn.textContent = t('重新定位');
+          relinkBtn.onclick = async () => {
+            relinkBtn.disabled = true;
+            try {
+              const updated = await this.api.relink(selected.id);
+              this.changed(updated);
+            } catch (error) {
+              this.report((error as Error).message);
+              relinkBtn.disabled = false;
+            }
+          };
+          manageRow.append(relinkBtn);
+        }
+        manageRow.append(removeBtn);
         ticketMain.append(manageRow);
       } else {
         const importTicketBtn = document.createElement('button');
@@ -385,6 +439,12 @@ export class VideosView {
         const { title: shortTitle } = splitVideoTitle(item.name);
         caption.innerHTML = `<em>No.${String(idx + 1).padStart(2, '0')}</em><span></span>`;
         caption.querySelector('span')!.textContent = shortTitle;
+        if (item.selfMade) {
+          const tag = document.createElement('b');
+          tag.className = 'cinema-film-self';
+          tag.textContent = t('自制');
+          caption.append(tag);
+        }
 
         cell.append(thumbBox, caption);
         cell.onclick = () => {

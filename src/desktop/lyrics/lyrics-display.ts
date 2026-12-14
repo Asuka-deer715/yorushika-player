@@ -1,15 +1,18 @@
 import {loadPlaybackLyrics} from './playback-lyrics.js';
+import {isLinkedLyricsOptInCategory,writeVideoLinkedLyricsPreference} from './video-lyrics-preference.js';
 import {displayLyricTracks} from '../../shared/instrumental-lyrics.js';
 import {LyricScroll} from './lyric-scroll.js';
 import {bookmarks,toggleBookmark} from './bookmarks.js';
 import {t} from '../localization/i18n.js';
 import type { CollectionApi, Lyrics, LyricLanguage } from '../../shared/collection.js';
+import type { VideoCategory } from '../../shared/library.js';
 export class LyricsDisplay {
  private generation=0;
  private scrolling=new LyricScroll(()=>this.followCurrent());
- private mediaId=""; private mediaTitle="";
+ private mediaId=""; private mediaTitle=""; private fallbackAudioId:string|undefined; private isVideo=false; private videoCategory:VideoCategory|undefined;
  // 保留 MV 当前身份用于收藏状态，另存音频来源供重启后独立恢复。
  private bookmarkAudioId:string|undefined;
+ private linkedLyricsEnabled=true; private usingVideoOwnLyrics=false;
  private data:Lyrics={offset:0,tracks:{original:[],translation:[],romaji:[]}};
  private host:HTMLElement|null=null;
  private active:number|null=null;
@@ -18,17 +21,17 @@ export class LyricsDisplay {
  /** 供全幅「原稿墨流」等沉浸场景读取当前已加载的同步歌词数据。 */
  get currentLyrics():Lyrics{return this.data;}
  constructor(private api:CollectionApi,private seek:(time:number)=>void,private onOpenCard?:(data:Lyrics,currentTime:number)=>void){}
- async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title=""){
+ async mount(host:HTMLElement,id:string,fallbackId?:string,findLinkedAudio=false,title="",videoCategory?:VideoCategory){
   const changedTrack=this.mediaId!==id;
   if(changedTrack){this.data={offset:0,tracks:{original:[],translation:[],romaji:[]}};}
-  this.scrolling.reset();this.mediaId=id;this.mediaTitle=title;this.bookmarkAudioId=undefined;
+  this.scrolling.reset();this.mediaId=id;this.mediaTitle=title;this.fallbackAudioId=fallbackId;this.isVideo=findLinkedAudio||id.startsWith('netease-mv:');this.videoCategory=videoCategory;this.bookmarkAudioId=undefined;this.linkedLyricsEnabled=true;this.usingVideoOwnLyrics=false;
   this.host=host;this.active=null;const generation=++this.generation;host.textContent=t('正在读取歌词…');
   // 切歌先广播空数据，已自动重开的长卷不能沿用上一首歌词等待网络。
   if(changedTrack)window.dispatchEvent(new CustomEvent('playback-lyrics-ready',{detail:{id,lyrics:this.data}}));
   try{
-   const result=await loadPlaybackLyrics(this.api,id,title,fallbackId,findLinkedAudio||id.startsWith('netease-mv:'));
+   const result=await loadPlaybackLyrics(this.api,id,title,fallbackId,this.isVideo,undefined,this.isVideo?{videoCategory}:undefined);
    if(generation!==this.generation)return;
-   this.bookmarkAudioId=result.audioId;this.data={...result.lyrics,tracks:displayLyricTracks(result.lyrics.tracks)};this.render();
+   this.bookmarkAudioId=result.audioId;this.linkedLyricsEnabled=result.linkedLyricsEnabled;this.usingVideoOwnLyrics=result.usingVideoOwnLyrics;this.data={...result.lyrics,tracks:displayLyricTracks(result.lyrics.tracks)};this.render();
    window.dispatchEvent(new CustomEvent('playback-lyrics-ready',{detail:{id,lyrics:this.data}}));
   }catch{if(generation===this.generation)host.textContent=t('歌词读取失败，请在设置中重试。');}
  }
@@ -41,12 +44,38 @@ export class LyricsDisplay {
   const anchorTime=anchor?.dataset.time;
   const anchorTop=anchor&&previous?anchor.getBoundingClientRect().top-previous.getBoundingClientRect().top:0;
   host.replaceChildren();
+  const optInVideo=this.isVideo&&isLinkedLyricsOptInCategory(this.videoCategory);
+  if(optInVideo){
+   const bar=document.createElement('div');bar.className='linked-lyrics-bar';
+   const linkedToggle=document.createElement('button');linkedToggle.type='button';linkedToggle.className='linked-lyrics-toggle';
+   linkedToggle.textContent=t('关联歌曲歌词');
+   linkedToggle.setAttribute('aria-pressed',String(this.linkedLyricsEnabled));
+   linkedToggle.disabled=!this.bookmarkAudioId;
+   linkedToggle.onclick=()=>{
+    const next=!this.linkedLyricsEnabled;
+    writeVideoLinkedLyricsPreference(this.mediaId,next);
+    void this.mount(host,this.mediaId,this.fallbackAudioId,this.isVideo,this.mediaTitle,this.videoCategory);
+   };
+   bar.append(linkedToggle);
+   const note=document.createElement('small');note.className='linked-lyrics-note';
+   note.textContent=this.usingVideoOwnLyrics
+    ?t('优先显示视频自带歌词')
+    :!this.bookmarkAudioId
+      ?t('尚未关联歌曲')
+      :this.linkedLyricsEnabled
+        ?t('可用底部 ±0.5s 调偏移')
+        :t('LIVE / 待分类默认关闭');
+   bar.append(note);
+   host.append(bar);
+  }
   const viewport=document.createElement('div');viewport.className='lyrics reading-lyrics';viewport.hidden=!this.visible;viewport.setAttribute('aria-label',t('同步歌词'));this.scrolling.bind(viewport);
   const languages:LyricLanguage[]=['original'];for(const language of ['translation','romaji'] as const)if(localStorage.getItem('lyrics-'+language)==='true')languages.push(language);
   const times=[...new Set(languages.flatMap(language=>this.data.tracks[language].flatMap(line=>line.time===null?[]:[line.time])))].sort((a,b)=>a-b);
   for(const time of times){const group=document.createElement('div');group.className='lyric-group';group.dataset.time=String(time);group.tabIndex=0;group.setAttribute('role','button');group.setAttribute('aria-label',t('跳转到 ')+Math.floor(time/60)+':'+String(Math.floor(time%60)).padStart(2,'0'));const actual=Math.max(0,time+this.data.offset/1000);const stamp=document.createElement('span');stamp.className='lyric-timestamp';stamp.textContent=Math.floor(actual/60)+':'+String(Math.floor(actual%60)).padStart(2,'0');stamp.setAttribute('aria-hidden','true');group.append(stamp);group.title=t('跳转到 ')+stamp.textContent;const seek=()=>this.seek(actual);group.onclick=seek;group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();seek();}};for(const language of languages)for(const line of this.data.tracks[language].filter(line=>line.time===time)){const text=document.createElement('p');text.className='lyric-'+language;text.textContent=line.text;group.append(text);}const original=this.data.tracks.original.find(line=>line.time===time);if(original){const favorite=document.createElement('button');favorite.className='lyric-bookmark';favorite.textContent='♡';favorite.title=t('收藏这句歌词');const item={id:this.mediaId,time,text:original.text,title:this.mediaTitle,...(this.bookmarkAudioId?{audioId:this.bookmarkAudioId}:{})};const sync=()=>{const saved=bookmarks().some(b=>b.id===item.id&&b.time===item.time&&b.text===item.text);favorite.textContent=saved?'♥':'♡';favorite.setAttribute('aria-pressed',String(saved));};sync();favorite.onclick=event=>{event.stopPropagation();if(!bookmarks().some(b=>b.id===item.id&&b.time===item.time&&b.text===item.text))toggleBookmark(item);sync();};favorite.onkeydown=event=>event.stopPropagation();group.append(favorite);}viewport.append(group);}
   for(const language of languages){const plain=this.data.tracks[language].filter(line=>line.time===null);if(plain.length){const section=document.createElement('section');for(const line of plain){const text=document.createElement('p');text.className='lyric-'+language;text.textContent=line.text;section.append(text);if(language==='original'){text.tabIndex=0;text.setAttribute('role','button');text.title=t('选择这句歌词');const select=()=>{section.querySelector('.lyric-bookmark-plain')?.remove();const favorite=document.createElement('button');favorite.className='lyric-bookmark-plain';favorite.textContent='♡';favorite.title=t('收藏这句歌词');const item={id:this.mediaId,time:null,text:line.text,title:this.mediaTitle,...(this.bookmarkAudioId?{audioId:this.bookmarkAudioId}:{})};const sync=()=>{const saved=bookmarks().some(b=>b.id===item.id&&b.time===null&&b.text===item.text);favorite.textContent=saved?'♥':'♡';favorite.setAttribute('aria-pressed',String(saved));};favorite.onclick=()=>{if(!bookmarks().some(b=>b.id===item.id&&b.time===null&&b.text===item.text))toggleBookmark(item);sync();};sync();text.after(favorite);};text.onclick=select;text.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select();}};}}viewport.append(section);}}
-  if(!viewport.childElementCount)viewport.textContent=t('暂无歌词，可在设置中在线查找或导入。');
+  if(!viewport.childElementCount)viewport.textContent=optInVideo&&!this.linkedLyricsEnabled
+   ?t('默认不叠加关联歌曲歌词；如需参考，可开启上方“关联歌曲歌词”。')
+   :t('暂无歌词，可在设置中在线查找或导入。');
   host.append(viewport);const tools=document.createElement('div');tools.className='lyric-shortcuts';
   for(const [language,label,title] of [['translation','译','显示中文翻译'],['romaji','音','显示罗马音']] as const){const button=document.createElement('button');button.textContent=label;button.title=title;button.setAttribute('aria-label',title);button.setAttribute('aria-pressed',String(localStorage.getItem('lyrics-'+language)==='true'));button.disabled=!this.data.tracks[language].length;if(button.disabled)button.title=t('当前版本没有')+(language==='translation'?t('翻译'):t('罗马音'));button.onclick=()=>{localStorage.setItem('lyrics-'+language,String(localStorage.getItem('lyrics-'+language)!=='true'));this.render(true);};tools.append(button);}
   const toggle=document.createElement('button');toggle.textContent=t('词');toggle.title=t('显示或隐藏歌词');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(this.visible));toggle.onclick=()=>{this.visible=!this.visible;viewport.hidden=!this.visible;toggle.setAttribute('aria-pressed',String(this.visible));if(this.visible){this.active=null;this.update(this.time);}};tools.append(toggle);
