@@ -89,8 +89,30 @@ export class LyricsDisplay {
   host.append(viewport);const tools=document.createElement('div');tools.className='lyric-shortcuts';
   for(const [language,label,title] of [['translation','译','显示中文翻译'],['romaji','音','显示罗马音']] as const){const button=document.createElement('button');button.textContent=label;button.title=title;button.setAttribute('aria-label',title);button.setAttribute('aria-pressed',String(localStorage.getItem('lyrics-'+language)==='true'));button.disabled=!this.data.tracks[language].length;if(button.disabled)button.title=t('当前版本没有')+(language==='translation'?t('翻译'):t('罗马音'));button.onclick=()=>{localStorage.setItem('lyrics-'+language,String(localStorage.getItem('lyrics-'+language)!=='true'));this.render(true);};tools.append(button);}
   const toggle=document.createElement('button');toggle.textContent=t('词');toggle.title=t('显示或隐藏歌词');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(this.visible));toggle.onclick=()=>{this.visible=!this.visible;viewport.hidden=!this.visible;toggle.setAttribute('aria-pressed',String(this.visible));if(this.visible){this.active=null;this.update(this.time);}};tools.append(toggle);
-  if(this.onOpenCard){const shareCard=document.createElement('button');shareCard.textContent='卡';shareCard.title=t('生成歌词分享卡片');shareCard.setAttribute('aria-label',shareCard.title);shareCard.onclick=()=>this.onOpenCard!(this.data,this.time);tools.append(shareCard);}
-  if(this.api.exportLyrics){const adjust=document.createElement('button');adjust.textContent=t('轴');adjust.title=t('开启或关闭单句歌词调轴');adjust.setAttribute('aria-label',adjust.title);adjust.setAttribute('aria-pressed',String(this.adjustMode));adjust.disabled=!this.data.tracks.original.length;adjust.onclick=()=>{this.adjustMode=!this.adjustMode;this.render(true);};tools.append(adjust);const exp=document.createElement('button');exp.textContent=t('导');exp.title=t('导出微调后的 LRC 歌词');exp.setAttribute('aria-label',exp.title);exp.disabled=!this.data.tracks.original.length;exp.onclick=()=>{const lrc=formatLyricsLrc(this.data,this.mediaTitle);if(!lrc.trim())return;void this.api.exportLyrics!(lrc,this.mediaTitle||'lyrics').catch(()=>{});};tools.append(exp);}
+  // 次级歌词工具（歌词卡片 / 单句调轴 / 导出 LRC）统一收拢至「⋯」弹出菜单，保持工具栏仅常驻 译 / 音 / 词
+  if(this.onOpenCard||this.api.exportLyrics){
+   const more=document.createElement('details');more.className='lyric-more-menu';
+   const trigger=document.createElement('summary');trigger.textContent='⋯';trigger.title=t('更多歌词工具');trigger.setAttribute('aria-label',trigger.title);
+   if(this.adjustMode)trigger.classList.add('is-active');
+   const menu=document.createElement('div');menu.className='lyric-more-panel';
+   if(this.onOpenCard){
+    const shareCard=document.createElement('button');shareCard.type='button';shareCard.textContent=t('生成歌词卡片');
+    shareCard.onclick=()=>{more.open=false;this.onOpenCard!(this.data,this.time);};
+    menu.append(shareCard);
+   }
+   if(this.api.exportLyrics){
+    const adjust=document.createElement('button');adjust.type='button';
+    adjust.textContent=this.adjustMode?t('关闭单句调轴'):t('开启单句调轴');
+    adjust.disabled=!this.data.tracks.original.length;
+    adjust.onclick=()=>{more.open=false;this.adjustMode=!this.adjustMode;this.render(true);};
+    const exp=document.createElement('button');exp.type='button';exp.textContent=t('导出微调 LRC');
+    exp.disabled=!this.data.tracks.original.length;
+    exp.onclick=()=>{more.open=false;const lrc=formatLyricsLrc(this.data,this.mediaTitle);if(!lrc.trim())return;void this.api.exportLyrics!(lrc,this.mediaTitle||'lyrics').catch(()=>{});};
+    menu.append(adjust,exp);
+   }
+   more.append(trigger,menu);
+   tools.append(more);
+  }
   host.append(tools);
   if(preservePosition){
    viewport.style.scrollBehavior='auto';

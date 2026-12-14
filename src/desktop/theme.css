@@ -1950,3 +1950,13 @@ body.tsuki-shell-active .player{background:#062573!important;color:#fef3d5!impor
 .scene-recorder-dot{width:8px;height:8px;border-radius:50%;background:#d64545;animation:recPulse 1.2s ease-in-out infinite}
 @keyframes recPulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.scene-recorder-dot{animation:none}}
+
+/* 歌词工具栏「⋯」收拢弹出菜单（向上展开，保持一级入口仅常驻 译 / 音 / 词） */
+.lyric-more-menu{position:relative;display:inline-flex;align-items:center}
+.lyric-more-menu>summary{list-style:none;cursor:pointer;min-width:30px;height:30px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px;color:var(--muted);font-size:15px;line-height:1}
+.lyric-more-menu>summary::-webkit-details-marker{display:none}
+.lyric-more-menu>summary:hover,.lyric-more-menu[open]>summary,.lyric-more-menu>summary.is-active{color:var(--accent);border-color:var(--accent)}
+.lyric-more-panel{position:absolute;right:0;bottom:calc(100% + 8px);z-index:30;min-width:132px;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);box-shadow:0 12px 28px rgba(0,0,0,.2);display:flex;flex-direction:column;gap:4px}
+.lyric-more-panel button{width:100%;height:auto;min-width:0;padding:6px 10px;border:0;border-radius:4px;text-align:left;font-size:12.5px;color:var(--text);background:transparent}
+.lyric-more-panel button:hover:not(:disabled){color:var(--accent);background:var(--soft)}
+.lyric-more-panel button:disabled{opacity:.45;cursor:not-allowed}
