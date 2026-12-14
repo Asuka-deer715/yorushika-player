@@ -87,9 +87,12 @@ function buildInkPaletteFromAnalysis(
   ];
 }
 
-/** 无可用封面时，从当前界面主题强调色 --accent 派生柔和兜底水墨色板。 */
+/** 无可用封面时，从当前界面主题强调色 --accent（兼容尚未挂载的节点）派生柔和兜底水墨色板。 */
 function buildFallbackAccentPalette(host: HTMLElement): ReadonlyArray<RGB> {
-  const raw = getComputedStyle(host).getPropertyValue('--accent').trim();
+  const raw =
+    getComputedStyle(host).getPropertyValue('--accent').trim() ||
+    getComputedStyle(document.body).getPropertyValue('--accent').trim() ||
+    getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   if (/^#[0-9a-f]{6}$/i.test(raw)) {
     const scheme = makeScheme(raw, 'content');
     return [
@@ -469,6 +472,13 @@ export class InkflowWashLayer {
       if (!derived) return false;
       this.palette = derived;
       this.paletteIndex = 0;
+      // 若首波水墨刚刚起步还未完全铺开，立即同步为融合后的真实主题/封面色，避免首帧闪现旧兜底色
+      const now = performance.now();
+      for (let i = 0; i < this.waves.length; i++) {
+        if (now - this.waves[i].bornAt < 1800) {
+          this.waves[i].rgb = derived[i % derived.length];
+        }
+      }
       return true;
     };
 

@@ -805,6 +805,10 @@ export function mountInkflowScene(
     };
 
     washLayer = new InkflowWashLayer(scene);
+    controls.append(zhBtn, roBtn, gridBtn, washBtn, recClipBtn, recFullBtn, resumeBtn);
+    scene.append(washLayer.canvas, viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
+    host.append(scene);
+    // 确保 scene 挂载进 DOM 后再读取主题色与封面色，避免未挂载节点读不到 --accent 回退默认蓝色
     washLayer.setTrack(item.id);
     washLayer.setBpm(bpmEstimator.setTrack(item.id));
     cachedAvoidX = undefined;
@@ -817,9 +821,6 @@ export function mountInkflowScene(
         washLayer?.setBpm(bpm);
       });
     }
-    controls.append(zhBtn, roBtn, gridBtn, washBtn, recClipBtn, recFullBtn, resumeBtn);
-    scene.append(washLayer.canvas, viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
-    host.append(scene);
 
     button.setAttribute('aria-pressed', 'true');
     button.textContent = t('关闭墨流');
