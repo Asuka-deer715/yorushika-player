@@ -58,55 +58,23 @@ function isAllowedExternalUrl(raw) {
   }
 }
 
-/** 跟随受信任短链的重定向（兼容 Electron net.fetch 在 redirect:manual 下抛 Redirect was cancelled 的特性，并校验目标域名白名单）。 */
+/** 解析受信任短链的最终目标链接（统一使用 follow 并校验最终域名白名单）。 */
 async function resolveShortUrl(parsedUrl, fetchFn = globalThis.fetch) {
-  let current = parsedUrl;
-  for (let hop = 0; hop < 3 && SHORT_HOSTS.has(current.hostname.toLowerCase()); hop++) {
-    let res;
-    try {
-      res = await fetchFn(current.href, {
-        method: 'GET',
-        redirect: 'manual',
-        headers: { 'User-Agent': DESKTOP_UA },
-        signal: AbortSignal.timeout(12000),
-      });
-    } catch (error) {
-      if (!/redirect/i.test(String(error?.message || ''))) throw error;
-      // Electron net.fetch 在 redirect:manual 遇到 3xx 会直接抛 Redirect was cancelled，回退 follow 并复核最终域名白名单
-      res = await fetchFn(current.href, {
-        method: 'GET',
-        redirect: 'follow',
-        headers: { 'User-Agent': DESKTOP_UA },
-        signal: AbortSignal.timeout(12000),
-      });
-      void res.body?.cancel?.().catch(() => {});
-      if (!res?.url) break;
-      const followed = new URL(res.url, current.href);
-      if (!['http:', 'https:'].includes(followed.protocol) || !ALLOWED_HOSTS.has(followed.hostname.toLowerCase())) {
-        throw new Error('短链跳转目标不在受信任音乐平台范围内');
-      }
-      current = followed;
-      break;
-    }
-    const location = res.headers?.get?.('location');
-    void res.body?.cancel?.().catch(() => {});
-    if (!location) {
-      if (res?.url && res.url !== current.href) {
-        const followed = new URL(res.url, current.href);
-        if (!['http:', 'https:'].includes(followed.protocol) || !ALLOWED_HOSTS.has(followed.hostname.toLowerCase())) {
-          throw new Error('短链跳转目标不在受信任音乐平台范围内');
-        }
-        current = followed;
-      }
-      break;
-    }
-    const next = new URL(location, current.href);
-    if (!['http:', 'https:'].includes(next.protocol) || !ALLOWED_HOSTS.has(next.hostname.toLowerCase())) {
-      throw new Error('短链跳转目标不在受信任音乐平台范围内');
-    }
-    current = next;
+  if (!SHORT_HOSTS.has(parsedUrl.hostname.toLowerCase())) return parsedUrl;
+  const res = await fetchFn(parsedUrl.href, {
+    method: 'GET',
+    redirect: 'follow',
+    headers: { 'User-Agent': DESKTOP_UA },
+    signal: AbortSignal.timeout(12000),
+  });
+  const target = res?.headers?.get?.('location') || res?.url || '';
+  void res?.body?.cancel?.().catch(() => {});
+  if (!target || target === parsedUrl.href) return parsedUrl;
+  const resolved = new URL(target, parsedUrl.href);
+  if (!['http:', 'https:'].includes(resolved.protocol) || !ALLOWED_HOSTS.has(resolved.hostname.toLowerCase())) {
+    throw new Error('短链跳转目标不在受信任音乐平台范围内');
   }
-  return current;
+  return resolved;
 }
 
 /** 限流拉取公开页面文本（上限 4 MiB）。 */
@@ -325,109 +293,106 @@ function parseSpotifyEmbedHtml(html, playlistId) {
   };
 }
 
-/** 解析 Apple Music 公开歌单页面：优先解析新版 serialized-server-data，兼容旧版 JSON-LD（MusicPlaylist）。 */
-function parseAppleMusicHtml(html, playlistId, sourceUrl) {
-  // 1. 新版 Apple Music（含个人歌单 pl.u-*）把完整歌单头与曲目列表放在 serialized-server-data 中
-  const ssdMatch = html.match(/<script[^>]*id=["']serialized-server-data["'][^>]*>([\s\S]*?)<\/script>/i);
-  if (ssdMatch) {
-    try {
-      const parsed = JSON.parse(ssdMatch[1].trim());
-      const entries = Array.isArray(parsed?.data) ? parsed.data : [parsed];
-      // 仅解析歌单详情页 intent，避免跨区重定向落到首页时误把首页推荐曲目当成歌单
-      const playlistEntries = entries.filter(entry => {
-        const intentKind = String(entry?.intent?.$kind || '');
-        const adamId = String(entry?.intent?.contentDescriptor?.identifiers?.storeAdamID || '');
-        if (/PlaylistDetail/i.test(intentKind)) return true;
-        if (adamId && adamId === playlistId) return true;
-        const sections = Array.isArray(entry?.data?.sections) ? entry.data.sections : [];
-        return sections.some(
-          s => s?.itemKind === 'containerDetailHeaderLockup' || /playlist-detail-header/i.test(String(s?.id || '')),
-        );
-      });
-      let headerTitle = '';
-      const tracks = [];
-      for (const entry of playlistEntries) {
-        const sections = Array.isArray(entry?.data?.sections) ? entry.data.sections : [];
-        for (const section of sections) {
-          const items = Array.isArray(section?.items) ? section.items : [];
-          if (!headerTitle && (section?.itemKind === 'containerDetailHeaderLockup' || /playlist-detail-header/i.test(String(section?.id || '')))) {
-            const first = items[0];
-            if (first?.title) headerTitle = String(first.title).trim();
-          }
-          if (section?.itemKind === 'trackLockup') {
-            for (const item of items) {
-              const name = String(item?.title || '').trim();
-              if (!name) continue;
-              const artist = String(
-                item?.artistName ||
-                  (Array.isArray(item?.subtitleLinks) ? item.subtitleLinks.map(l => l?.title).filter(Boolean).join(' / ') : '') ||
-                  item?.subtitle ||
-                  '',
-              ).trim();
-              const rawUrl = item?.contentDescriptor?.url || item?.url || '';
-              const url = typeof rawUrl === 'string' && isAllowedExternalUrl(rawUrl) ? rawUrl : sourceUrl;
-              tracks.push({ title: name.slice(0, 300), artist: artist.slice(0, 200), externalUrl: url });
-            }
-          }
-        }
-      }
-      if (tracks.length) {
-        const title = pickPlaylistTitle(
-          [headerTitle, extractHtmlPageTitle(html, /\s*(?:-|—|–|\|)\s*Apple Music$/i)],
-          `Apple Music 歌单 ${playlistId}`,
-        );
-        return {
-          platform: 'apple',
-          platformName: 'Apple Music',
-          playlistId,
-          title: title.slice(0, 200),
-          sourceUrl,
-          tracks,
-        };
-      }
-    } catch { /* 回退尝试 ld+json */ }
+/** 从新版 Apple Music 页面的 serialized-server-data 中提取歌单详情。 */
+function parseAppleServerData(html, playlistId, sourceUrl) {
+  const match = html.match(/<script[^>]*id=["']serialized-server-data["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!match) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(match[1].trim());
+  } catch {
+    return null;
   }
+  const entries = (Array.isArray(parsed?.data) ? parsed.data : [parsed]).filter(entry => {
+    const kind = String(entry?.intent?.$kind || '');
+    const adamId = String(entry?.intent?.contentDescriptor?.identifiers?.storeAdamID || '');
+    if (/PlaylistDetail/i.test(kind) || (adamId && adamId === playlistId)) return true;
+    const sections = Array.isArray(entry?.data?.sections) ? entry.data.sections : [];
+    return sections.some(s => s?.itemKind === 'containerDetailHeaderLockup' || /playlist-detail-header/i.test(String(s?.id || '')));
+  });
 
-  // 2. 兼容旧版页面中的 JSON-LD（MusicPlaylist）
+  let headerTitle = '';
+  const tracks = [];
+  for (const entry of entries) {
+    for (const section of entry?.data?.sections || []) {
+      const items = Array.isArray(section?.items) ? section.items : [];
+      if (!headerTitle && (section?.itemKind === 'containerDetailHeaderLockup' || /playlist-detail-header/i.test(String(section?.id || '')))) {
+        headerTitle = String(items[0]?.title || '').trim();
+      }
+      if (section?.itemKind !== 'trackLockup') continue;
+      for (const item of items) {
+        const name = String(item?.title || '').trim();
+        if (!name) continue;
+        const artist = String(
+          item?.artistName ||
+            (Array.isArray(item?.subtitleLinks) ? item.subtitleLinks.map(l => l?.title).filter(Boolean).join(' / ') : '') ||
+            item?.subtitle ||
+            '',
+        ).trim();
+        const rawUrl = item?.contentDescriptor?.url || item?.url || '';
+        const url = typeof rawUrl === 'string' && isAllowedExternalUrl(rawUrl) ? rawUrl : sourceUrl;
+        tracks.push({ title: name.slice(0, 300), artist: artist.slice(0, 200), externalUrl: url });
+      }
+    }
+  }
+  if (!tracks.length) return null;
+  const title = pickPlaylistTitle(
+    [headerTitle, extractHtmlPageTitle(html, /\s*(?:-|—|–|\|)\s*Apple Music$/i)],
+    `Apple Music 歌单 ${playlistId}`,
+  );
+  return { platform: 'apple', platformName: 'Apple Music', playlistId, title: title.slice(0, 200), sourceUrl, tracks };
+}
+
+/** 从旧版 Apple Music 页面的 JSON-LD（MusicPlaylist）中提取歌单详情。 */
+function parseAppleJsonLd(html, playlistId, sourceUrl) {
   const scripts = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)];
   for (const [, rawJson] of scripts) {
+    let parsed;
     try {
-      const parsed = JSON.parse(rawJson.trim());
-      const candidates = Array.isArray(parsed) ? parsed : [parsed];
-      for (const obj of candidates) {
-        if (!obj || typeof obj !== 'object') continue;
-        const type = String(obj['@type'] || '');
-        if (!/MusicPlaylist/i.test(type)) continue;
-        const title = pickPlaylistTitle(
-          [
-            obj.name,
-            extractHtmlPageTitle(html, /\s*(?:-|—|–|\|)\s*Apple Music$/i),
-          ],
-          `Apple Music 歌单 ${playlistId}`,
-        );
-        const rows = Array.isArray(obj.track) ? obj.track : [];
-        const tracks = rows
-          .map(row => {
-            const name = String(row?.name || '').trim();
-            const by = Array.isArray(row?.byArtist)
-              ? row.byArtist.map(a => a?.name).filter(Boolean).join(' / ')
-              : String(row?.byArtist?.name || row?.byArtist || '').trim();
-            const url = typeof row?.url === 'string' && isAllowedExternalUrl(row.url) ? row.url : sourceUrl;
-            return name ? { title: name.slice(0, 300), artist: by.slice(0, 200), externalUrl: url } : null;
-          })
-          .filter(Boolean);
-        return {
-          platform: 'apple',
-          platformName: 'Apple Music',
-          playlistId,
-          title: title.slice(0, 200),
-          sourceUrl,
-          tracks,
-        };
-      }
-    } catch { /* 尝试下一段 ld+json */ }
+      parsed = JSON.parse(rawJson.trim());
+    } catch {
+      continue;
+    }
+    for (const obj of Array.isArray(parsed) ? parsed : [parsed]) {
+      if (!obj || typeof obj !== 'object' || !/MusicPlaylist/i.test(String(obj['@type'] || ''))) continue;
+      const title = pickPlaylistTitle(
+        [obj.name, extractHtmlPageTitle(html, /\s*(?:-|—|–|\|)\s*Apple Music$/i)],
+        `Apple Music 歌单 ${playlistId}`,
+      );
+      const tracks = (Array.isArray(obj.track) ? obj.track : [])
+        .map(row => {
+          const name = String(row?.name || '').trim();
+          const by = Array.isArray(row?.byArtist)
+            ? row.byArtist.map(a => a?.name).filter(Boolean).join(' / ')
+            : String(row?.byArtist?.name || row?.byArtist || '').trim();
+          const url = typeof row?.url === 'string' && isAllowedExternalUrl(row.url) ? row.url : sourceUrl;
+          return name ? { title: name.slice(0, 300), artist: by.slice(0, 200), externalUrl: url } : null;
+        })
+        .filter(Boolean);
+      return { platform: 'apple', platformName: 'Apple Music', playlistId, title: title.slice(0, 200), sourceUrl, tracks };
+    }
   }
-  throw new Error('无法解析 Apple Music 公开歌单（请确认链接有效且歌单已公开）');
+  return null;
+}
+
+/** 解析 Apple Music 公开歌单页面：先读新版 serialized-server-data，再兼容旧版 JSON-LD。 */
+function parseAppleMusicHtml(html, playlistId, sourceUrl) {
+  const result = parseAppleServerData(html, playlistId, sourceUrl) || parseAppleJsonLd(html, playlistId, sourceUrl);
+  if (!result) throw new Error('无法解析 Apple Music 公开歌单（请确认链接有效且歌单已公开）');
+  return result;
+}
+
+/** 识别 Apple Music 跨区跳转后的实际 storefront（仅当原请求未落在歌单详情页且地区发生变化时返回）。 */
+function detectAppleRedirectRegion(res, html, origRegion) {
+  const redirected =
+    (res && res.status >= 300 && res.status < 400 ? res.headers?.get?.('location') || '' : '') ||
+    (res?.url && !/\/playlist\//i.test(String(res.url)) ? String(res.url) : '');
+  const fromUrl = redirected.match(/^(?:https?:\/\/music\.apple\.com)?\/([a-z]{2})(?:\/|$)/i)?.[1]?.toLowerCase();
+  if (fromUrl && fromUrl !== origRegion) return fromUrl;
+  // 若页面本身已包含歌单详情 intent，则无需切换地区
+  if (/PlaylistDetail|containerDetailHeaderLockup|MusicPlaylist/i.test(html)) return '';
+  const fromHtml = html.match(/"storefront"\s*:\s*"([a-z]{2})"/i)?.[1]?.toLowerCase();
+  return fromHtml && fromHtml !== origRegion ? fromHtml : '';
 }
 
 /** 创建可扩展的插件式歌单导入注册表（支持后续插件广场注册新平台）。 */
@@ -628,7 +593,7 @@ function createPlaylistImporterRegistry(deps = {}) {
     },
   });
 
-  // 6. Apple Music（免登录直接解析公开歌单页，自动兼容跨区 storefront 重定向与 serialized-server-data）
+  // 6. Apple Music（拉取公开歌单页，若被跨区跳转到目标地区首页则按目标 storefront 请求一次）
   registerProvider({
     id: 'apple',
     name: 'Apple Music',
@@ -638,48 +603,20 @@ function createPlaylistImporterRegistry(deps = {}) {
     },
     async importPlaylist(url, id) {
       const cleanUrl = `https://music.apple.com${url.pathname}`;
-      const reqHeaders = {
-        'User-Agent': DESKTOP_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      };
-      // 注意：Electron 的 net.fetch 不支持 redirect:'manual'（收到 302 会直接抛 Redirect was cancelled），
-      // 因此必须使用 redirect:'follow'，并在落地后检查最终 res.url 是否被跨区重定向到了地区首页（如 /cn）
       const res = await fetchFn(cleanUrl, {
-        headers: reqHeaders,
+        headers: { 'User-Agent': DESKTOP_UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
         redirect: 'follow',
         signal: AbortSignal.timeout(20000),
       });
-      // 兼容跨区 302 丢路径重定向：无论返回 3xx+location 还是 follow 后的 res.url 落到 /cn 首页，都提取目标地区重写歌单路径重试
-      const redirectTarget =
-        (res && res.status >= 300 && res.status < 400 ? res.headers?.get?.('location') || '' : '') ||
-        (res?.url && !/\/playlist\//i.test(String(res.url)) ? String(res.url) : '');
-      if (redirectTarget) {
-        const regionMatch = redirectTarget.match(/^(?:https?:\/\/music\.apple\.com)?\/([a-z]{2})(?:\/|$)/i);
-        if (regionMatch && !/\/playlist\//i.test(redirectTarget)) {
-          void res.body?.cancel?.().catch(() => {});
-          const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${regionMatch[1].toLowerCase()}`);
-          const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
-          const html = await fetchHtml(rewrittenUrl, fetchFn);
-          return parseAppleMusicHtml(html, id, rewrittenUrl);
-        }
+      const html = res?.ok ? await res.text() : '';
+      const origRegion = url.pathname.match(/^\/([a-z]{2})(?=\/playlist\/)/i)?.[1]?.toLowerCase() || '';
+      const targetRegion = detectAppleRedirectRegion(res, html, origRegion);
+      if (targetRegion) {
+        const rewrittenUrl = `https://music.apple.com${url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${targetRegion}`)}`;
+        return parseAppleMusicHtml(await fetchHtml(rewrittenUrl, fetchFn), id, rewrittenUrl);
       }
       if (!res?.ok) throw new Error(`页面请求失败（HTTP ${res?.status ?? 'network'}）`);
-      const html = await res.text();
-      try {
-        return parseAppleMusicHtml(html, id, cleanUrl);
-      } catch (firstErr) {
-        // Electron net.fetch 有时在 302 跟随到首页后不更新 res.url，但页面 HTML 里的 storefront 会暴露实际地区（如 "storefront":"cn"）
-        const storefrontMatch = html.match(/"storefront"\s*:\s*"([a-z]{2})"/i);
-        const origRegion = url.pathname.match(/^\/([a-z]{2})(?=\/playlist\/)/i)?.[1]?.toLowerCase();
-        const targetRegion = storefrontMatch?.[1]?.toLowerCase();
-        if (targetRegion && targetRegion !== origRegion) {
-          const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${targetRegion}`);
-          const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
-          const retryHtml = await fetchHtml(rewrittenUrl, fetchFn);
-          return parseAppleMusicHtml(retryHtml, id, rewrittenUrl);
-        }
-        throw firstErr;
-      }
+      return parseAppleMusicHtml(html, id, cleanUrl);
     },
   });
 
