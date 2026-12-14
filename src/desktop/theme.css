@@ -1919,3 +1919,4 @@ body.tsuki-shell-active .player{background:#062573!important;color:#fef3d5!impor
 @media (prefers-reduced-motion:reduce){
  .tsuki-home-poster{transition:none!important}
 }
+.home-film-img[hidden]{display:none}

@@ -13,7 +13,7 @@ import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import type { MediaRecord } from '../../shared/library.js';
 import { releases, normalize, type Release } from '../catalog/catalog-data.js';
-import { releaseCover } from '../catalog/catalog-artwork.js';
+import {featuredReleases as FEATURED_RELEASES} from './home-cover-art.js';
 import { bookmarks, type Bookmark } from '../lyrics/bookmarks.js';
 import { greetingAt, mountHomeGreeting } from './home-greeting.js';
 import { mountHomeGallery } from './home-gallery.js';
@@ -40,18 +40,6 @@ export interface HomeViewDeps {
 
 /** 记住首页左下角「拾音手記 / 我喜欢」当前选中的标签，避免重绘时跳回 */
 let homeLowerTab: 'recent' | 'liked' = 'recent';
-
-/** 首页「作品目録」陈列的六部夜鹿核心本篇企划及其专属企划微色点。 */
-const FEATURED_RELEASES: ReadonlyArray<{ id: string; roman: string; dot: string }> = [
-  { id: '6', roman: 'I', dot: '#7da8c9' },
-  { id: '2', roman: 'II', dot: '#6eb58c' },
-  { id: '15', roman: 'III', dot: '#d4a259' },
-  { id: '18', roman: 'IV', dot: '#5b8fd9' },
-  { id: '30', roman: 'V', dot: '#86c2a2' },
-  { id: '70', roman: 'VI', dot: '#cf5c54' },
-];
-
-const FALLBACK_COVER = '../renderer/yorushika-official-album.jpeg';
 
 /** 无书签时的真实夜鹿开篇断章（仅在用户尚未收藏任何歌词书签时温和兜底）。 */
 const DEFAULT_EPIGRAPH = {
@@ -556,8 +544,8 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
   frame.setAttribute('aria-label', t('查看专辑与作品'));
 
   const img = document.createElement('img');
-  img.src = FALLBACK_COVER;
-  img.alt = 'だから僕は音楽を辞めた 专辑封面';
+  img.hidden = true;
+  img.alt = '';
   img.className = 'home-film-img';
 
   const vignette = document.createElement('span');
@@ -583,19 +571,15 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
   captionMeta.className = 'home-film-meta';
   const figcaption = document.createElement('figcaption');
   figcaption.className = 'home-film-caption';
-  figcaption.innerHTML = 'だから僕は音楽を辞めた<br>ヨルシカ · 官方作品封面';
   const stamp = document.createElement('span');
   stamp.className = 'home-film-date-inline';
-  stamp.textContent = formatFilmStamp('2019-04-10');
   captionMeta.append(figcaption, stamp);
 
   figure.append(frameWrap, captionMeta);
   photoCol.append(figure);
 
   let previewReleaseId: string | null = null;
-  let coverRequestToken = 0;
-  let galleryDefaultSrc = FALLBACK_COVER;
-  let galleryDefaultCaptionHtml = figcaption.innerHTML;
+  let gallery: ReturnType<typeof mountHomeGallery> | undefined;
 
   const triggerShutter = (el: HTMLElement) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -605,7 +589,8 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
   };
 
   const openCurrentPhotoTarget = () => {
-    if (previewReleaseId) deps.onOpenRelease(previewReleaseId);
+    const releaseId = gallery?.releaseId();
+    if (releaseId) deps.onOpenRelease(releaseId);
     else deps.onOpenRoute('catalog');
   };
   frame.onclick = openCurrentPhotoTarget;
@@ -1055,34 +1040,9 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
 
   const previewRelease = (rel: Release) => {
     if (previewReleaseId === rel.id) return;
-    if (!previewReleaseId) {
-      galleryDefaultSrc = img.src || FALLBACK_COVER;
-      galleryDefaultCaptionHtml = figcaption.innerHTML;
-    }
     previewReleaseId = rel.id;
-    const token = ++coverRequestToken;
-
-    stamp.textContent = formatFilmStamp(rel.date);
-    figcaption.replaceChildren(
-      document.createTextNode(rel.name),
-      document.createElement('br'),
-      document.createTextNode(`ヨルシカ · ${rel.date.slice(0, 4)}`)
-    );
+    gallery?.preview(rel.id);
     triggerShutter(frame);
-
-    void window.catalogCoverCache.get(rel.id).catch(() => '').then(cached => {
-      if (token !== coverRequestToken || !root.isConnected) return;
-      if (cached) {
-        img.src = cached;
-        img.alt = `${rel.name} 封面`;
-        return;
-      }
-      return releaseCover(deps.collection, rel).then(url => {
-        if (token !== coverRequestToken || !root.isConnected) return;
-        img.src = url || galleryDefaultSrc || FALLBACK_COVER;
-        img.alt = `${rel.name} 封面`;
-      }).catch(() => {});
-    });
   };
 
   for (const spec of FEATURED_RELEASES) {
@@ -1130,10 +1090,7 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
   indexList.onmouseleave = () => {
     if (!previewReleaseId) return;
     previewReleaseId = null;
-    coverRequestToken++;
-    img.src = galleryDefaultSrc || FALLBACK_COVER;
-    figcaption.innerHTML = galleryDefaultCaptionHtml;
-    stamp.textContent = formatFilmStamp('2019-04-10');
+    gallery?.preview(null);
   };
 
   indexSec.append(indexList);
@@ -1158,5 +1115,5 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
 
   // 延续原有启动问候渐隐与主页封面轮播
   mountHomeGreeting();
-  void mountHomeGallery(figure);
+  gallery = mountHomeGallery(figure, date => { stamp.textContent = date ? formatFilmStamp(date) : ''; });
 }
