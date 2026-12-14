@@ -197,3 +197,65 @@ test('歌单原名保留：过滤泛称占位标题并从页面标题或 Spotify
   })};</script></html>`;
   assert.equal(parseYouTubeHtml(ytGeneric, 'PL9999999999abcd').title, 'エルマへの手紙');
 });
+
+test('Apple Music 个人歌单：自动处理跨区 302 丢路径重定向并解析 serialized-server-data', async () => {
+  const fakeSsdHtml = `<html><script type="application/json" id="serialized-server-data">${JSON.stringify({
+    data: [
+      {
+        data: {
+          sections: [
+            {
+              id: 'playlist-detail-header-section - pl.u-9N9L2a3F1q3jBMV',
+              itemKind: 'containerDetailHeaderLockup',
+              items: [{ title: 'test' }],
+            },
+            {
+              id: 'track-list - pl.u-9N9L2a3F1q3jBMV',
+              itemKind: 'trackLockup',
+              items: [
+                {
+                  title: '爱爱爱',
+                  artistName: '方大同',
+                  contentDescriptor: { url: 'https://music.apple.com/cn/album/220365864?i=220365871' },
+                },
+                {
+                  title: '飞机场的10:30',
+                  subtitleLinks: [{ title: '陶喆' }],
+                  contentDescriptor: { url: 'https://music.apple.com/cn/album/1416149926?i=1416149929' },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  })}</script></html>`;
+
+  const registry = createPlaylistImporterRegistry({
+    fetch: async url => {
+      const s = String(url);
+      // 模拟跨区 /kr/playlist/... 被 302 重定向到 /cn 首页
+      if (s.includes('/kr/playlist/')) {
+        return {
+          ok: false,
+          status: 302,
+          headers: { get: name => (name.toLowerCase() === 'location' ? '/cn' : null) },
+          text: async () => '',
+        };
+      }
+      if (s.includes('/cn/playlist/test/pl.u-9N9L2a3F1q3jBMV')) {
+        return { ok: true, status: 200, text: async () => fakeSsdHtml };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    },
+  });
+
+  const am = await registry.parse('https://music.apple.com/kr/playlist/test/pl.u-9N9L2a3F1q3jBMV');
+  assert.equal(am.platform, 'apple');
+  assert.equal(am.title, 'test');
+  assert.equal(am.tracks.length, 2);
+  assert.deepEqual(
+    am.tracks.map(t => `${t.title} - ${t.artist}`),
+    ['爱爱爱 - 方大同', '飞机场的10:30 - 陶喆'],
+  );
+});

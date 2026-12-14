@@ -296,8 +296,59 @@ function parseSpotifyEmbedHtml(html, playlistId) {
   };
 }
 
-/** 解析 Apple Music 公开歌单页面的 JSON-LD（MusicPlaylist）。 */
+/** 解析 Apple Music 公开歌单页面：优先解析新版 serialized-server-data，兼容旧版 JSON-LD（MusicPlaylist）。 */
 function parseAppleMusicHtml(html, playlistId, sourceUrl) {
+  // 1. 新版 Apple Music（含个人歌单 pl.u-*）把完整歌单头与曲目列表放在 serialized-server-data 中
+  const ssdMatch = html.match(/<script[^>]*id=["']serialized-server-data["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (ssdMatch) {
+    try {
+      const parsed = JSON.parse(ssdMatch[1].trim());
+      const entries = Array.isArray(parsed?.data) ? parsed.data : [parsed];
+      let headerTitle = '';
+      const tracks = [];
+      for (const entry of entries) {
+        const sections = Array.isArray(entry?.data?.sections) ? entry.data.sections : [];
+        for (const section of sections) {
+          const items = Array.isArray(section?.items) ? section.items : [];
+          if (!headerTitle && (section?.itemKind === 'containerDetailHeaderLockup' || /playlist-detail-header/i.test(String(section?.id || '')))) {
+            const first = items[0];
+            if (first?.title) headerTitle = String(first.title).trim();
+          }
+          if (section?.itemKind === 'trackLockup') {
+            for (const item of items) {
+              const name = String(item?.title || '').trim();
+              if (!name) continue;
+              const artist = String(
+                item?.artistName ||
+                  (Array.isArray(item?.subtitleLinks) ? item.subtitleLinks.map(l => l?.title).filter(Boolean).join(' / ') : '') ||
+                  item?.subtitle ||
+                  '',
+              ).trim();
+              const rawUrl = item?.contentDescriptor?.url || item?.url || '';
+              const url = typeof rawUrl === 'string' && isAllowedExternalUrl(rawUrl) ? rawUrl : sourceUrl;
+              tracks.push({ title: name.slice(0, 300), artist: artist.slice(0, 200), externalUrl: url });
+            }
+          }
+        }
+      }
+      if (tracks.length) {
+        const title = pickPlaylistTitle(
+          [headerTitle, extractHtmlPageTitle(html, /\s*(?:-|—|–|\|)\s*Apple Music$/i)],
+          `Apple Music 歌单 ${playlistId}`,
+        );
+        return {
+          platform: 'apple',
+          platformName: 'Apple Music',
+          playlistId,
+          title: title.slice(0, 200),
+          sourceUrl,
+          tracks,
+        };
+      }
+    } catch { /* 回退尝试 ld+json */ }
+  }
+
+  // 2. 兼容旧版页面中的 JSON-LD（MusicPlaylist）
   const scripts = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)];
   for (const [, rawJson] of scripts) {
     try {
@@ -537,7 +588,7 @@ function createPlaylistImporterRegistry(deps = {}) {
     },
   });
 
-  // 6. Apple Music（免登录直接解析公开歌单页面 JSON-LD）
+  // 6. Apple Music（免登录直接解析公开歌单页，自动兼容跨区 storefront 重定向与 serialized-server-data）
   registerProvider({
     id: 'apple',
     name: 'Apple Music',
@@ -547,7 +598,35 @@ function createPlaylistImporterRegistry(deps = {}) {
     },
     async importPlaylist(url, id) {
       const cleanUrl = `https://music.apple.com${url.pathname}`;
-      const html = await fetchHtml(cleanUrl, fetchFn);
+      const reqHeaders = {
+        'User-Agent': DESKTOP_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      };
+      const res = await fetchFn(cleanUrl, { headers: reqHeaders, redirect: 'manual' });
+      // Apple Music 会按当前网络归属地把跨区链接（如 /kr/playlist/...）302 到地区首页（如 /cn）并丢弃歌单路径，
+      // 此处检测到跨区重定向后，保留原歌单路径并切换为目标 storefront 重试
+      if (res && res.status >= 300 && res.status < 400) {
+        const loc = res.headers?.get?.('location') || '';
+        const regionMatch = loc.match(/^(?:https?:\/\/music\.apple\.com)?\/([a-z]{2})(?:\/|$)/i);
+        if (regionMatch && !/\/playlist\//i.test(loc)) {
+          const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${regionMatch[1].toLowerCase()}`);
+          const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
+          const html = await fetchHtml(rewrittenUrl, fetchFn);
+          return parseAppleMusicHtml(html, id, rewrittenUrl);
+        }
+      }
+      // 若底层 fetch 自动跟随重定向并落到非歌单页（如 /cn 首页），同样提取地区并重试
+      if (res?.url && !/\/playlist\//i.test(res.url)) {
+        const regionMatch = String(res.url).match(/^https?:\/\/music\.apple\.com\/([a-z]{2})(?:\/|$)/i);
+        if (regionMatch) {
+          const rewrittenPath = url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${regionMatch[1].toLowerCase()}`);
+          const rewrittenUrl = `https://music.apple.com${rewrittenPath}`;
+          const html = await fetchHtml(rewrittenUrl, fetchFn);
+          return parseAppleMusicHtml(html, id, rewrittenUrl);
+        }
+      }
+      if (!res?.ok) throw new Error(`页面请求失败（HTTP ${res?.status ?? 'network'}）`);
+      const html = await res.text();
       return parseAppleMusicHtml(html, id, cleanUrl);
     },
   });
