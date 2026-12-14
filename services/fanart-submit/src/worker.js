@@ -83,10 +83,18 @@ function renderSubmitPage(submitEmail) {
   :root{--bg:#f6f3ec;--paper:#fcfaf5;--ink:#23282d;--muted:#68717a;--line:#dfd8cb;--accent:#2d4a5e;--danger:#a93f3f}
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:"Noto Serif SC","Songti SC","PingFang SC",serif;line-height:1.75;padding:36px 16px 64px}
-  main{max-width:680px;margin:0 auto;background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--accent);padding:34px 32px;box-shadow:0 18px 48px rgba(24,32,40,.06)}
-  .kicker{font-size:12px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase}
-  h1{margin:6px 0 10px;font-size:26px;font-weight:500;letter-spacing:.06em}
-  .lead{margin:0 0 24px;color:var(--muted);font-size:14.5px}
+  main{max-width:680px;margin:0 auto;background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--accent);padding:34px 32px;box-shadow:0 18px 48px rgba(24,32,40,.06);position:relative;overflow:hidden;animation:letterIn .65s cubic-bezier(.22,1,.36,1) both}
+  main::before{content:"";position:absolute;left:0;top:0;height:3px;width:100%;background:var(--accent);transform-origin:left center;animation:ruleSweep .7s cubic-bezier(.22,1,.36,1) both}
+  .kicker,h1,.lead{animation:inkRise .58s cubic-bezier(.22,1,.36,1) both}
+  .kicker{font-size:12px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase;animation-delay:.06s}
+  h1{margin:6px 0 10px;font-size:26px;font-weight:500;letter-spacing:.06em;animation-delay:.12s}
+  .lead{margin:0 0 24px;color:var(--muted);font-size:14.5px;animation-delay:.18s}
+  #form{animation:inkRise .62s cubic-bezier(.22,1,.36,1) .22s both}
+  .mail-box{background:#f7f4ec;border:1px solid var(--line);padding:18px 20px;border-radius:3px;font-size:14px;animation:inkRise .62s cubic-bezier(.22,1,.36,1) .3s both}
+  @keyframes letterIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes ruleSweep{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  @keyframes inkRise{from{opacity:0;filter:blur(4px);transform:translateY(8px)}to{opacity:1;filter:blur(0);transform:translateY(0)}}
+  @media(prefers-reduced-motion:reduce){main,main::before,.kicker,h1,.lead,#form,.mail-box{animation:none!important}}
   label{display:block;margin:16px 0 6px;font-size:14px;color:var(--ink)}
   input[type=text],input[type=url]{width:100%;padding:10px 12px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:14px;border-radius:3px;font-family:inherit}
   input:focus{outline:none;border-color:var(--accent)}
@@ -102,7 +110,6 @@ function renderSubmitPage(submitEmail) {
   #status{font-size:13.5px;color:var(--accent)}
   #status.err{color:var(--danger)}
   .divider{margin:34px 0 24px;border:0;border-top:1px solid var(--line)}
-  .mail-box{background:#f7f4ec;border:1px solid var(--line);padding:18px 20px;border-radius:3px;font-size:14px}
   .mail-box h2{margin:0 0 8px;font-size:16px;font-weight:500}
   .mail-addr{font-family:ui-monospace,monospace;font-size:14px;padding:3px 8px;background:#fff;border:1px solid var(--line);border-radius:3px}
   .mail-actions{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap}
