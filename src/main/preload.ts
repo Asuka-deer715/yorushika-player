@@ -112,6 +112,7 @@ import type { ProjectLinksApi, LyricCardAssetsApi } from '../shared/sharing';
 const projectLinks: ProjectLinksApi = {
   list: () => ipcRenderer.invoke('project-links:list'),
   open: key => ipcRenderer.invoke('project-links:open', key),
+  openDiagnosticIssue: () => ipcRenderer.invoke('project-links:open-diagnostic-issue'),
 };
 const lyricCardAssets: LyricCardAssetsApi = {
   readCover: source => ipcRenderer.invoke('lyric-card:read-cover', source),

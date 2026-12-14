@@ -47,12 +47,32 @@ internal static class InstallerDiagnostics {
     return result.ToString();
   }
 
+  // 仅使用白名单脱敏后的诊断报告构造 GitHub Issue 预填链接，由用户在浏览器中自行核对后再决定是否提交。
+  internal static string BuildIssueUrl(string report) {
+    string safeBody = (report ?? "").Trim();
+    if (safeBody.Length > 1200) safeBody = safeBody.Substring(0, 1200) + "\r\n...(truncated)";
+    string body = "## 问题描述\r\n请简要说明安装时遇到的情况：\r\n\r\n## 自动生成的脱敏安装诊断\r\n```\r\n" + safeBody + "\r\n```\r\n";
+    return "https://github.com/Asuka-deer715/yorushika-player/issues/new?labels=bug&title="
+      + Uri.EscapeDataString("[安装问题] Windows 安装诊断反馈")
+      + "&body="
+      + Uri.EscapeDataString(body);
+  }
+
   [STAThread] private static void Main(string[] args) {
     if (args.Length == 1 && args[0] == "--self-test") {
       string sample = "C:\\Users\\Private\\test.txt\nMoveFile 失败；错误代码 5。\nDeleteFile: file in use (32)\nInstallation process succeeded";
       string summary = Summarize(sample);
       string osLabel = WindowsVersionLabel();
-      Environment.Exit(!string.IsNullOrEmpty(osLabel) && !osLabel.Contains("Users") && summary.Contains("MoveFile / Windows error 5") && summary.Contains("DeleteFile / Windows error 32") && summary.Contains("Installation completed") && !summary.Contains("Private") ? 0 : 1);
+      string issueUrl = BuildIssueUrl("OS: " + osLabel + "\r\n" + summary);
+      bool ok = !string.IsNullOrEmpty(osLabel) && !osLabel.Contains("Users")
+        && summary.Contains("MoveFile / Windows error 5")
+        && summary.Contains("DeleteFile / Windows error 32")
+        && summary.Contains("Installation completed")
+        && !summary.Contains("Private")
+        && issueUrl.StartsWith("https://github.com/Asuka-deer715/yorushika-player/issues/new?labels=bug&", StringComparison.Ordinal)
+        && !issueUrl.Contains("Private")
+        && issueUrl.Length <= 2400;
+      Environment.Exit(ok ? 0 : 1);
     }
     Application.EnableVisualStyles();
     MessageBox.Show("此工具会让你选择并重新运行安装包，结束后保存一份诊断报告。\n报告只包含系统版本、安装结果和错误码，不包含账号、歌单或完整安装路径，也不会自动上传。", "Yorushika 安装诊断", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -75,7 +95,9 @@ internal static class InstallerDiagnostics {
             if (save.ShowDialog() != DialogResult.OK) return;
             string report = "Yorushika installation diagnostics\r\nOS: " + WindowsVersionLabel() + "\r\nInstaller: " + Path.GetFileName(picker.FileName) + "\r\nExit code: " + process.ExitCode + "\r\n" + Summarize(text);
             File.WriteAllText(save.FileName, report, new UTF8Encoding(true));
-            MessageBox.Show("诊断报告已保存。请检查内容后，自行发送给维护者。", "安装诊断");
+            if (MessageBox.Show("诊断报告已保存。\n\n是否直接在浏览器中打开 GitHub Issue 预填页面？（仅包含以上脱敏摘要，你可以先核对内容再自行提交）", "安装诊断", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) {
+              Process.Start(new ProcessStartInfo(BuildIssueUrl(report)) { UseShellExecute = true });
+            }
           }
         }
       } catch (Exception) { MessageBox.Show("无法运行安装包或保存报告，请检查文件权限后重试。", "安装诊断", MessageBoxButtons.OK, MessageBoxIcon.Error); }
