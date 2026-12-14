@@ -87,3 +87,16 @@ export function describeRelease(release: Release): string {
 export function releaseAppleMusicUrl(release: Release): string {
   return appleMusicUrls[release.id] ?? '';
 }
+
+/** 合并远程 catalog-updates.json 中的新作品导览与 Apple Music 链接（不覆盖本地已有词条）。 */
+export function applyRemoteDescriptions(
+  remoteDescs: Record<string, string>,
+  remoteUrls: Record<string, string>,
+): void {
+  for (const [id, text] of Object.entries(remoteDescs)) {
+    if (!descriptions[id] && text) descriptions[id] = text;
+  }
+  for (const [id, url] of Object.entries(remoteUrls)) {
+    if (!appleMusicUrls[id] && url) appleMusicUrls[id] = url;
+  }
+}

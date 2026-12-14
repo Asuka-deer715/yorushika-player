@@ -1,5 +1,8 @@
 import { traditionalInterfaceText as uiTextTW } from './localization/i18n.js';
 import { OFFICIAL_MARK_DATA_URL } from './shell/official-mark.js';
+import { applyRemoteReleases } from './catalog/catalog-data.js';
+import { applyRemoteDescriptions } from './catalog/release-description.js';
+import type { CatalogUpdatesPayload } from '../shared/catalog-updates.js';
 import {sessionRecord,restoreSessionRecord} from './playback/playback-session.js';
 import {mountPlayerLikeButton} from './playlists/liked-tracks.js';
 import {canTryPlatform,sourceNames,routingReason} from './online/routing-status.js';
@@ -597,3 +600,5 @@ void (async()=>{await window.appearance.whenVisible();const demo=(window.appeara
 
 installCloseDialog();
 installAuxiliarySync(player,window.collection,()=>mvOrigin?.id);
+// 启动后静默同步远程 catalog-updates.json，夜鹿发新歌时无需重新打包即可自动刷新作品目录
+void window.catalogUpdates?.sync().then((payload:CatalogUpdatesPayload)=>{if(!payload)return;applyRemoteDescriptions(payload.descriptions,payload.appleMusicUrls);if(applyRemoteReleases(payload.releases)>0&&route==='catalog')render();}).catch(()=>{});
