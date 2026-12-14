@@ -94,6 +94,7 @@ function createWindow(defaultLanguage) {
     if (url !== entryUrl) event.preventDefault();
   });
   require('./window/auxiliary-windows.cjs').registerAuxiliaryWindows(window, defaultLanguage);
+  require('./window/scene-recorder-ipc.cjs').registerSceneRecorderIpc(window, entryUrl);
   closeBehavior.attach(window);
   window.once('ready-to-show', () => window.show());
   window.loadFile(entryPath);

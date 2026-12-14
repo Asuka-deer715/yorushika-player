@@ -729,7 +729,25 @@ export function mountInkflowScene(
       window.removeEventListener('pointercancel', onPointerUp);
     };
 
-    controls.append(zhBtn, roBtn, gridBtn, resumeBtn);
+    const recClipBtn = document.createElement('button');
+    recClipBtn.type = 'button';
+    recClipBtn.className = 'inkflow-ctrl';
+    recClipBtn.textContent = t('录片段');
+    recClipBtn.title = t('录制当前墨流画面与歌曲原声');
+    recClipBtn.onclick = () => {
+      window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: false } }));
+    };
+
+    const recFullBtn = document.createElement('button');
+    recFullBtn.type = 'button';
+    recFullBtn.className = 'inkflow-ctrl';
+    recFullBtn.textContent = t('录整首');
+    recFullBtn.title = t('从头播放并录制整首墨流视频，曲终自动保存');
+    recFullBtn.onclick = () => {
+      window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: true } }));
+    };
+
+    controls.append(zhBtn, roBtn, gridBtn, recClipBtn, recFullBtn, resumeBtn);
     scene.append(viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
     host.append(scene);
 

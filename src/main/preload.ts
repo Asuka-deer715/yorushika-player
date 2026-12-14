@@ -114,6 +114,7 @@ import type { ProjectLinksApi, LyricCardAssetsApi } from '../shared/sharing';
 import type { PlaylistImportApi } from '../shared/playlist-import';
 import type { CatalogUpdatesApi } from '../shared/catalog-updates';
 import type { CommunityFanartApi } from '../shared/community-fanart';
+import type { SceneRecorderApi } from '../shared/scene-recorder';
 const playlistImport: PlaylistImportApi = {
   supportedPlatforms: () => ipcRenderer.invoke('playlist-import:platforms'),
   parse: input => ipcRenderer.invoke('playlist-import:parse', input),
@@ -130,6 +131,11 @@ const communityFanart: CommunityFanartApi = {
   openSource: url => ipcRenderer.invoke('fanart:open-source', url),
 };
 contextBridge.exposeInMainWorld('communityFanart', communityFanart);
+const sceneRecorder: SceneRecorderApi = {
+  windowSourceId: () => ipcRenderer.invoke('recorder:window-source'),
+  saveVideo: (bytes, suggestedName) => ipcRenderer.invoke('recorder:save-video', bytes, suggestedName),
+};
+contextBridge.exposeInMainWorld('sceneRecorder', sceneRecorder);
 const projectLinks: ProjectLinksApi = {
   list: () => ipcRenderer.invoke('project-links:list'),
   open: key => ipcRenderer.invoke('project-links:open', key),
