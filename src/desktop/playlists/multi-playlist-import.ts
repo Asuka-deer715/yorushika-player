@@ -121,10 +121,10 @@ export function openMultiPlatformPlaylistImport(options: {
       status.textContent = uiTextTW('正在导入到「我的歌单」…');
       try {
         // 沿用原歌单名称（支持用户微调），并安全截断到 80 字符以满足本地歌单名称长度校验
-        const finalName = (titleInput.value.trim() || preview.title || `${preview.platformName} 歌单`).slice(0, 80);
+        const finalName = (titleInput.value.trim() || preview.title || formatText('{1} 歌单', preview.platformName)).slice(0, 80);
         const playlists = await options.api.createPlaylist(finalName);
         const created = playlists.at(-1);
-        if (!created) throw new Error('创建本地歌单失败');
+        if (!created) throw new Error(t('创建本地歌单失败'));
 
         // 提前对本地音频建一次索引，避免大歌单导入时在循环内重复执行 O(N*M) 正则清洗
         const localByKey = new Map<string, MediaRecord>();
@@ -195,10 +195,10 @@ export function openMultiPlatformPlaylistImport(options: {
         }
 
         const totalImported = localIds.length + onlineTracks.length;
-        const descParts = [`来源：${preview.platformName}（共 ${preview.tracks.length} 首）`];
-        if (directOnline > 0) descParts.push(`已接入在线音源 ${directOnline} 首`);
-        if (matchedLocal > 0) descParts.push(`已匹配本地曲库 ${matchedLocal} 首`);
-        if (externalEntries > 0) descParts.push(`已收录外部曲目 ${externalEntries} 首（点击按音源顺位匹配播放）`);
+        const descParts = [formatText('来源：{1}（共 {2} 首）', preview.platformName, preview.tracks.length)];
+        if (directOnline > 0) descParts.push(formatText('已接入在线音源 {1} 首', directOnline));
+        if (matchedLocal > 0) descParts.push(formatText('已匹配本地曲库 {1} 首', matchedLocal));
+        if (externalEntries > 0) descParts.push(formatText('已收录外部曲目 {1} 首（点击按音源顺位匹配播放）', externalEntries));
         await options.api.setPlaylistDescription(created.id, descParts.join(' · '));
         if (localIds.length > 0) {
           await options.api.addToPlaylist(created.id, localIds);

@@ -34,7 +34,8 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  const audio=(platform:SourceId,track:NeteaseTrack):MediaRecord|null=>{
   const valid=platform==='netease'?/^\d{1,20}$/.test(track.id):platform==='qq'?/^[a-z0-9]{1,80}$/i.test(track.id):/^[a-f0-9]{32}$/i.test(track.id);
   const id=platform+':'+track.id;if(!valid||excluded.has(id))return null;
-  return {id,name:`${track.artist} - ${track.title}`,kind:'audio',url:`local-media://${platform}/${track.id}`,missing:false};
+  // 保留目标原名 title，避免 QQ 音乐将 8/31 改写为 8I31 污染播放页标题
+  return {id,name:`${track.artist} - ${title}`,kind:'audio',url:`local-media://${platform}/${track.id}`,missing:false};
  };
  // 每轮重新读取用户顺位；音频找到候选即返回，不等待低优先平台的状态/搜索。
  for(const platform of [...new Set(deps.order())]){

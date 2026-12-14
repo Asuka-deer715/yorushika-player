@@ -271,7 +271,7 @@ export class SceneRecorder {
       canvas.width = targetWidth;
       canvas.height = targetHeight;
       const ctx = canvas.getContext('2d', { alpha: false });
-      if (!ctx) throw new Error('无法创建录制画布');
+      if (!ctx) throw new Error(t('无法创建录制画布'));
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
 
@@ -350,7 +350,7 @@ export class SceneRecorder {
     } catch (error) {
       this.cleanupStreams();
       delete document.body.dataset.recording;
-      this.notify(uiTextTW('无法启动录制：') + ((error as Error)?.message || '权限或媒体源不可用'), 3000);
+      this.notify(uiTextTW('无法启动录制：') + ((error as Error)?.message || t('权限或媒体源不可用')), 3000);
     }
   }
 

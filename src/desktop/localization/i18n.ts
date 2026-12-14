@@ -47,14 +47,17 @@ export function interfaceLanguage(): string {
     ?? 'zh-CN';
 }
 
-export function traditionalInterfaceText(text: string): string {
-  if (interfaceLanguage() !== 'zh-TW') return text;
+function toTaiwanInterfaceText(text: string): string {
   return taiwanTerms.get(text) ?? toTraditional(text).replaceAll('賬號', '帳號').replaceAll('平臺', '平台').replaceAll('鏈接', '連結');
+}
+
+export function traditionalInterfaceText(text: string): string {
+  return t(text);
 }
 
 export function t(text: string): string {
   const language = interfaceLanguage();
-  if (language === 'zh-TW') return traditionalInterfaceText(text);
+  if (language === 'zh-TW') return toTaiwanInterfaceText(text);
   const entry = supplementalTranslations[text] ?? translations[text];
   if (language === 'ja') return entry?.[0] ?? text;
   if (language === 'en') return entry?.[1] ?? text;

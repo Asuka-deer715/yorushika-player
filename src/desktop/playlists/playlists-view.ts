@@ -821,7 +821,7 @@ export class PlaylistsView {
           this.selectedSpineId = '';
         }
         dialog.close();
-        this.report(`已删除歌单「${playlist.name}」`);
+        this.report(formatText('已删除歌单「{1}」', playlist.name));
         this.render(container, records);
       } catch (error) {
         confirm.disabled = false;
@@ -865,7 +865,7 @@ export class PlaylistsView {
     const customCover = playlist.cover || '';
     cover.className = 'playlist-detail-cover' + (customCover ? '' : ' is-official-mark');
     cover.src = customCover || OFFICIAL_MARK_DATA_URL;
-    cover.alt = playlist.name + ' 封面';
+    cover.alt = formatText('{1} 封面', playlist.name);
     // 自定义封面异常时也安全回退到乐队 LOGO，避免出现破图图标
     cover.onerror = () => {
       if (isOfficialMarkSrc(cover.src)) return;

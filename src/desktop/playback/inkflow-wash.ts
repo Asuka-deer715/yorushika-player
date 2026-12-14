@@ -57,25 +57,33 @@ function hexToNormRgb(hex: string): RGB {
   return [r / 255, g / 255, b / 255];
 }
 
-/** 复用歌词卡片 OKLCH 取色引擎，从封面分析结果派生 4 阶和谐宣纸水墨色板。 */
-function buildInkPaletteFromAnalysis(analysis: ReturnType<typeof analyzeCover>): ReadonlyArray<RGB> | null {
+/**
+ * 融合「当前页面主题色 --accent」与「歌曲封面提取色」生成 4 阶和谐宣纸水墨色板：
+ * - 2 阶取自页面主题色深浅阶，确保水墨始终与当前播放器主题浑然一体、不显违和；
+ * - 2 阶取自封面 OKLCH 主色与点缀色，保留每首歌独有的封面氛围。
+ */
+function buildInkPaletteFromAnalysis(
+  analysis: ReturnType<typeof analyzeCover>,
+  host: HTMLElement,
+): ReadonlyArray<RGB> | null {
   const swatches = analysis?.swatches;
   if (!swatches?.length) return null;
   const primary = swatches[analysis.defaultIndex] ?? swatches[0];
   if (!primary?.hex || primary.hex.toLowerCase() === FALLBACK_SEED.toLowerCase()) return null;
 
-  const mainScheme = makeScheme(primary.hex, 'content');
+  const coverMain = makeScheme(primary.hex, 'content');
   const secondaryHex =
     (analysis.accent && analysis.accent !== primary.hex ? analysis.accent : null) ??
     swatches.find(s => s.hex !== primary.hex)?.hex ??
     null;
-  const subScheme = secondaryHex ? makeScheme(secondaryHex, 'content') : null;
+  const coverSub = secondaryHex ? makeScheme(secondaryHex, 'content') : null;
+  const themePalette = buildFallbackAccentPalette(host);
 
   return [
-    hexToNormRgb(mainScheme.p(38)),
-    hexToNormRgb(mainScheme.p(50)),
-    hexToNormRgb(subScheme ? subScheme.p(44) : mainScheme.t(44)),
-    hexToNormRgb(mainScheme.s(46)),
+    themePalette[0],
+    hexToNormRgb(coverMain.p(44)),
+    hexToNormRgb(coverSub ? coverSub.p(46) : coverMain.t(46)),
+    themePalette[1],
   ];
 }
 
@@ -457,7 +465,7 @@ export class InkflowWashLayer {
 
     const applyFromSource = (source: HTMLImageElement): boolean => {
       if (seq !== this.coverSeq) return true;
-      const derived = buildInkPaletteFromAnalysis(analyzeCover(source));
+      const derived = buildInkPaletteFromAnalysis(analyzeCover(source), this.host);
       if (!derived) return false;
       this.palette = derived;
       this.paletteIndex = 0;
