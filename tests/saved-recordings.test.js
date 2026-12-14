@@ -185,6 +185,32 @@ test('书签的时间轴和纯文本入口保留对应音频的实际署名，�
   }
 });
 
+test('LIVE 手动开启关联歌词后，书签保留切入前的在线专辑，不能套用其他歌曲的署名',async t=>{
+  const {elements}=environment(t);
+  const song=sample();
+  let current=song;
+  const api={lyrics:async id=>({offset:0,tracks:{
+    original:id===song.id?[{time:12,text:'一句'}]:[], translation:[],romaji:[],
+  }})};
+  const view=new LyricsDisplay(api,()=>{},undefined,()=>current);
+  const mount=id=>view.mount(document.createElement('section'),id,song.id,true,'LIVE','live');
+  const bookmark=()=>elements.find(el=>el.title==='收藏这句歌词');
+  for(const id of ['live-a','live-b']){
+    elements.length=0;
+    await mount(id);
+    assert.equal(bookmark(),undefined);
+    const ready=new Promise(resolve=>window.addEventListener('playback-lyrics-ready',resolve,{once:true}));
+    elements.find(el=>el.className==='linked-lyrics-toggle').onclick();
+    await ready;
+    bookmark().onclick({stopPropagation(){}});
+    const saved=bookmarks().find(b=>b.id===id);
+    assert.equal(saved.audioId,song.id);
+    if(id==='live-a')checkEdition(bookmarkMedia(saved,[]),'70');
+    else assert.equal(saved.online,undefined);
+    current=sample('netease','45');
+  }
+});
+
 test('从 MV 加入歌单保存对应的在线音频，避免按本地文件 ID 写入',async t=>{
   environment(t);
   const store=new CollectionStore(':memory:');
@@ -199,20 +225,51 @@ test('从 MV 加入歌单保存对应的在线音频，避免按本地文件 ID 
   checkEdition(song,'70');
 });
 
-test('从另一首歌的专辑直接打开本地 MV 时，加入歌单不沿用上一首的在线音频',async t=>{
-  environment(t);
-  const video={id:'local-mv',kind:'mv',name:'春泥棒',missing:false,url:'local-media://library/local-mv'};
+function catalogVideoContext(video) {
   const player=new Player();
-  const context={player,mvOrigin:sample(),mvOriginQueue:[sample()],records:[video],
+  const context={player,mvOrigin:sample(),mvOriginQueue:[sample()],mvOriginPosition:52,records:video?[video]:[],
     findLocalMvForCatalog:async()=>video,open(){}};
   const app=readFileSync(new URL('../dist/browser/desktop/app.js',import.meta.url),'utf8');
   const entry=app.match(/async function playCatalogMv\(.*?\n\}/s)?.[0];
-  assert.ok(entry);
-  vm.runInNewContext(entry,context);
+  const clear=app.match(/function clearMvOrigin\(\)\s*\{[^}]+\}/)?.[0];
+  assert.ok(entry && clear);
+  vm.runInNewContext(clear+'\n'+entry,context);
+  return {app,context,player};
+}
+
+test('从专辑查找在线 MV，查找失败保留原会话，成功后不继承旧队列和进度',async t=>{
+  environment(t);
+  const {app,context,player}=catalogVideoContext(null);
+  const origin=context.mvOrigin;
+  const next=sample('netease','125');
+  const mv={id:'netease-mv:45',name:next.name,kind:'mv',url:'local-media://netease-mv/45',missing:false};
+  let resolved=null;
+  Object.assign(context,{recoveryTicket:1,recoverySources:{},attemptedSources:new Set(),recoveryMessage(){},
+    recoveryOrigins:new Map([[mv.id,next]]),prepareSelectedSource:async()=>resolved});
+  const prepare=app.match(/player\.prepare = async .*?\n\};/s)?.[0];
+  assert.ok(prepare);
+  vm.runInNewContext(prepare,context);
+  await context.playCatalogMv('ヒッチコック','ヨルシカ','7');
+  assert.equal(context.mvOrigin,origin);
+  assert.equal(context.mvOriginQueue.length,1);
+  assert.equal(context.mvOriginPosition,52);
+  resolved=mv;
+  await context.playCatalogMv('ヒッチコック','ヨルシカ','7');
+  assert.equal(player.current.id,mv.id);
+  assert.equal(context.mvOrigin,next);
+  assert.equal(context.mvOriginQueue.length,0);
+  assert.equal(context.mvOriginPosition,0);
+});
+
+test('从另一首歌的专辑直接打开本地 MV 时，加入歌单不沿用上一首的在线音频',async t=>{
+  environment(t);
+  const video={id:'local-mv',kind:'mv',name:'春泥棒',missing:false,url:'local-media://library/local-mv'};
+  const {player,context}=catalogVideoContext(video);
   await context.playCatalogMv('春泥棒','ヨルシカ','18');
   assert.equal(player.current.id,video.id);
   assert.equal(context.mvOrigin,null);
   assert.equal(context.mvOriginQueue.length,0);
+  assert.equal(context.mvOriginPosition,0);
   let added;
   const api={playlists:async()=>[{id:'tmp',name:'测试',mediaIds:[]}],
     audioForVideo:async id=>id===video.id?'local-audio':null,

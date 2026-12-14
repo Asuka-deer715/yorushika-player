@@ -15,6 +15,7 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string): v
     }
   }
   ipcMain.handle('library:video-category',(event,id:unknown,category:unknown)=>{authorize(event);if(typeof id!=='string'||!['official','live','unclassified'].includes(category as string))throw new Error('无效的视频分类');return service.setVideoCategory(id,category as import('../../shared/library').VideoCategory);});
+  ipcMain.handle('library:video-self-made',(event,id:unknown,selfMade:unknown)=>{authorize(event);if(typeof id!=='string'||typeof selfMade!=='boolean')throw new Error('无效的视频来源标识');return service.setVideoSelfMade(id,selfMade);});
   ipcMain.handle('library:rename',(event,id:unknown,name:unknown)=>{authorize(event);if(typeof id!=='string'||typeof name!=='string'||!name.trim()||name.trim().length>200)throw new Error('名称需要为 1–200 个字符');return service.rename(id,name.trim());});
   ipcMain.handle('library:remove-video',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的视频编号');return service.removeVideo(id);});
   ipcMain.handle('library:remove-media',(event,id:unknown)=>{authorize(event);if(typeof id!=='string')throw new Error('无效的媒体编号');return service.removeMedia(id);});

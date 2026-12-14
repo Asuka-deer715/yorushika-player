@@ -12,6 +12,7 @@ export interface MediaRecord {
   /** 当前平台实际返回的录音，可能与找源时请求的发行不同。 */
   actualTrack?: {title:string;artist:string;album?:string};
   videoCategory?: VideoCategory;
+  selfMade?: boolean;
   sourcePath?: string;
 }
 export interface ImportResult {
@@ -33,6 +34,7 @@ export interface LibraryApi {
   cancelSubtitleOverlay():Promise<void>;
   onSubtitleProgress(handler:(progress:{jobId:string;seconds:number;duration:number|null})=>void):()=>void;
   setVideoCategory(id:string,category:VideoCategory):Promise<MediaRecord[]>;
+  setVideoSelfMade(id:string,selfMade:boolean):Promise<MediaRecord[]>;
   importFiles(kind: MediaKind,prefix?:string): Promise<ImportResult>;
   importAudioFolder(prefix:string):Promise<ImportResult|null>;
   relink(id: string): Promise<MediaRecord[]>;

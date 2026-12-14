@@ -1674,5 +1674,141 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   "当前曲目暂无带时间轴的歌词，无法展开原稿落笔。": [
     "タイムスタンプ付き歌詞がないため、原稿墨流を表示できません。",
     "No timed lyrics available for manuscript ink-flow."
+  ],
+  "默认": [
+    "既定",
+    "Default"
+  ],
+  "自制": [
+    "自作",
+    "Self-made"
+  ],
+  "已关联 · ": [
+    "関連付け済み · ",
+    "Linked · "
+  ],
+  "设为默认": [
+    "既定にする",
+    "Set Default"
+  ],
+  "已设为当前歌曲默认 MV": [
+    "現在の曲の既定 MV に設定しました",
+    "Set as default MV for this song"
+  ],
+  "替换": [
+    "置換",
+    "Replace"
+  ],
+  "选择替换视频": [
+    "置換する動画を選択",
+    "Choose replacement video"
+  ],
+  "确认替换": [
+    "置換を確定",
+    "Confirm Replace"
+  ],
+  "已替换当前关联视频": [
+    "選択中の関連動画を置換しました",
+    "Replaced the linked video"
+  ],
+  "没有其他可替换的本地视频。": [
+    "置換できる他のローカル動画がありません。",
+    "No other local videos available to replace with."
+  ],
+  "解除关联": [
+    "関連付け解除",
+    "Unlink"
+  ],
+  "已解除关联（原视频已保留）": [
+    "関連付けを解除しました（元動画は保持されます）",
+    "Unlinked (original video preserved)"
+  ],
+  "已关联并设为默认 MV": [
+    "関連付けて既定 MV に設定しました",
+    "Linked and set as default MV"
+  ],
+  "重新定位": [
+    "再指定",
+    "Relocate"
+  ],
+  "文件不可用，请先重新定位或替换该视频。": [
+    "ファイルを利用できません。先に再指定または置換してください。",
+    "File unavailable. Relocate or replace this video first."
+  ],
+  "可点击播放或“关联”将该视频绑定到当前歌曲（不会修改原文件）。": [
+    "再生または「関連付け」でこの動画を現在の曲に紐付けできます（元ファイルは変更されません）。",
+    "Click to play or Link to bind this video to the current song (original file is untouched)."
+  ],
+  "来源标识": [
+    "ソース表示",
+    "Source Tag"
+  ],
+  "标记为自制": [
+    "自作としてマーク",
+    "Mark Self-made"
+  ],
+  "已标记自制": [
+    "自作マーク済み",
+    "Self-made"
+  ],
+  "仅本地标记，不修改或上传原文件。": [
+    "ローカル表示のみで、元ファイルの変更やアップロードは行いません。",
+    "Local label only. Original files are never modified or uploaded."
+  ],
+  "显示关联歌曲歌词": [
+    "関連付け曲の歌詞を表示",
+    "Show Linked Song Lyrics"
+  ],
+  "当前优先显示该视频自带歌词。": [
+    "この動画自身の歌詞を優先表示しています。",
+    "Showing this video's own saved lyrics first."
+  ],
+  "当前视频尚未关联歌曲。": [
+    "この動画はまだ曲に関連付けられていません。",
+    "This video is not linked to a song yet."
+  ],
+  "已开启关联歌曲歌词，可用底部 ±0.5s 调整当前视频偏移。": [
+    "関連付け曲の歌詞を表示中。下部の ±0.5s でこの動画のオフセットを調整できます。",
+    "Linked song lyrics enabled. Use ±0.5s below to adjust this video's offset."
+  ],
+  "LIVE 与待分类视频默认不自动叠加关联歌曲歌词。": [
+    "LIVE・未分類動画では関連付け曲の歌詞を自動で重ねません。",
+    "LIVE and unclassified videos do not overlay linked song lyrics by default."
+  ],
+  "默认不叠加关联歌曲歌词；如需参考，可开启上方“关联歌曲歌词”。": [
+    "既定では関連曲の歌詞を重ねません。参考表示したい場合は上の「関連曲の歌詞」を有効にしてください。",
+    "Linked song lyrics are off by default. Enable \"Linked Song Lyrics\" above if needed."
+  ],
+  "返回原歌曲": [
+    "元の曲に戻る",
+    "Back to Song"
+  ],
+  "切换 MV 或返回原歌曲": [
+    "MV を切り替える・元の曲に戻る",
+    "Switch MV or Return to Song"
+  ],
+  "原歌曲当前不可用，请检查本地曲库。": [
+    "元の曲が現在利用できません。ローカルライブラリを確認してください。",
+    "Original song is unavailable. Please check your local library."
+  ],
+  "关联歌曲歌词": [
+    "関連曲の歌詞",
+    "Linked Song Lyrics"
+  ],
+  "优先显示视频自带歌词": [
+    "動画自身の歌詞を優先表示",
+    "Showing video's own lyrics"
+  ],
+  "尚未关联歌曲": [
+    "曲と未関連付け",
+    "Not linked to a song"
+  ],
+  "可用底部 ±0.5s 调偏移": [
+    "下部の ±0.5s でオフセット調整可",
+    "Adjust offset with ±0.5s below"
+  ],
+  "LIVE / 待分类默认关闭": [
+    "LIVE・未分類は既定でオフ",
+    "Off by default for LIVE / unclassified"
   ]
 };
