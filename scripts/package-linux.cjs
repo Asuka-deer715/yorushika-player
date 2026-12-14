@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
@@ -109,6 +110,36 @@ const launcherScript = `#!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_ARGS=("--class=yorushika-player")
+
+# 检测 Ubuntu 24.04+ 等受限 user namespace 环境，若 chrome-sandbox 权限不足则给出明确提示（不自动关闭沙盒）
+HAS_NO_SANDBOX=0
+for arg in "$@"; do
+  if [[ "$arg" == "--no-sandbox" ]]; then
+    HAS_NO_SANDBOX=1
+    break
+  fi
+done
+
+if [[ "$HAS_NO_SANDBOX" -eq 0 && -e "$DIR/chrome-sandbox" ]]; then
+  SANDBOX_UID="$(stat -c '%u' "$DIR/chrome-sandbox" 2>/dev/null || echo 1)"
+  SANDBOX_MODE="$(stat -c '%a' "$DIR/chrome-sandbox" 2>/dev/null || echo 0)"
+  RESTRICT_APPARMOR="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+  USERNS_CLONE="$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)"
+  if [[ "$SANDBOX_UID" != "0" || "$SANDBOX_MODE" != "4755" ]] && [[ "$RESTRICT_APPARMOR" == "1" || "$USERNS_CLONE" == "0" ]]; then
+    cat >&2 <<EOF
+[Yorushika Player] 检测到当前 Linux 环境限制非特权 user namespace，且 chrome-sandbox 未设置 root 4755 权限。
+如果随后启动失败，请二选一处理：
+  1) 修复沙盒权限（推荐）：sudo chown root:root "$DIR/chrome-sandbox" && sudo chmod 4755 "$DIR/chrome-sandbox"
+  2) 临时禁用沙盒运行："$DIR/yorushika-player.sh" --no-sandbox
+EOF
+  fi
+fi
+
+if [[ -n "\${YORUSHIKA_ELECTRON_ARGS:-}" ]]; then
+  read -r -a CUSTOM_ARGS <<< "\${YORUSHIKA_ELECTRON_ARGS}"
+  EXTRA_ARGS+=("\${CUSTOM_ARGS[@]}")
+fi
+
 exec "$DIR/yorushika-player" "\${EXTRA_ARGS[@]}" "$@"
 `;
 const launcherPath = path.join(destination, 'yorushika-player.sh');
@@ -126,5 +157,59 @@ Categories=AudioVideo;Audio;Player;
 StartupWMClass=yorushika-player
 `;
 fs.writeFileSync(path.join(destination, 'yorushika-player.desktop'), desktopEntry, 'utf8');
+
+// 生成桌面快捷方式安装脚本：自动写入当前解压目录的绝对路径与图标，支持 --uninstall 卸载
+const installDesktopScript = `#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="\${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+ICON_DIR="\${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+TARGET_DESKTOP="$APP_DIR/yorushika-player.desktop"
+TARGET_ICON="$ICON_DIR/yorushika-player.png"
+
+if [[ "\${1:-}" == "--uninstall" ]]; then
+  rm -f "$TARGET_DESKTOP" "$TARGET_ICON"
+  echo "已移除 Yorushika Player 桌面快捷方式与图标。"
+  exit 0
+fi
+
+mkdir -p "$APP_DIR" "$ICON_DIR"
+cp "$DIR/yorushika-player.png" "$TARGET_ICON"
+cat > "$TARGET_DESKTOP" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Yorushika Player
+Comment=Local-first Yorushika desktop music player
+Exec="$DIR/yorushika-player.sh" %U
+Icon=$TARGET_ICON
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=yorushika-player
+EOF
+chmod 644 "$TARGET_DESKTOP"
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+fi
+echo "已安装桌面快捷方式：$TARGET_DESKTOP"
+`;
+const installDesktopPath = path.join(destination, 'install-desktop.sh');
+fs.writeFileSync(installDesktopPath, installDesktopScript, 'utf8');
+fs.chmodSync(installDesktopPath, 0o755);
+
+// 默认生成可直接作为 GitHub Release 附件分发的 .tar.gz 压缩包与 .sha256 校验文件
+if (process.env.YORUSHIKA_SKIP_TARBALL !== '1') {
+  const folderName = path.basename(destination);
+  const tarballName = `${folderName}.tar.gz`;
+  const tarballPath = path.join(path.dirname(destination), tarballName);
+  const tar = spawnSync('tar', ['-czf', tarballPath, '-C', path.dirname(destination), folderName], { stdio: 'inherit' });
+  if (tar.status !== 0) {
+    throw new Error('生成 Linux .tar.gz 归档失败，请确认系统已安装 tar');
+  }
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(tarballPath)).digest('hex');
+  const checksumPath = `${tarballPath}.sha256`;
+  fs.writeFileSync(checksumPath, `${digest}  ${tarballName}\n`, 'utf8');
+  console.log(tarballPath);
+  console.log(checksumPath);
+}
 
 console.log(destination);

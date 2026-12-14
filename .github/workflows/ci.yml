@@ -25,13 +25,51 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      # 提前完成 Electron 首次解压，避免并行测试同时初始化造成目录冲突。
+      - run: npm run verify:electron
       - run: npm run check
       - run: npm test
       - run: python scripts/check_theme_consistency.py
       - run: python scripts/check_source_routing.py
-      - name: Build Linux application directory
+      - name: Build and verify Linux release bundle
         if: runner.os == 'Linux'
         run: |
           npm run package:linux
-          test -x release/Yorushika-*-linux-*/yorushika-player.sh
-          test -f release/Yorushika-*-linux-*/resources/app/package.json
+          BUNDLE_DIR="$(ls -d release/Yorushika-*-linux-* | grep -v '\.tar\.gz' | head -n 1)"
+          test -x "$BUNDLE_DIR/yorushika-player.sh"
+          test -x "$BUNDLE_DIR/install-desktop.sh"
+          test -f "$BUNDLE_DIR/resources/app/package.json"
+          bash -n "$BUNDLE_DIR/yorushika-player.sh"
+          bash -n "$BUNDLE_DIR/install-desktop.sh"
+          TMP_XDG="$(mktemp -d)"
+          XDG_DATA_HOME="$TMP_XDG" "$BUNDLE_DIR/install-desktop.sh"
+          test -f "$TMP_XDG/applications/yorushika-player.desktop"
+          test -f "$TMP_XDG/icons/hicolor/256x256/apps/yorushika-player.png"
+          XDG_DATA_HOME="$TMP_XDG" "$BUNDLE_DIR/install-desktop.sh" --uninstall
+          test ! -f "$TMP_XDG/applications/yorushika-player.desktop"
+          rm -rf "$TMP_XDG"
+          (cd release && sha256sum -c Yorushika-*-linux-*.tar.gz.sha256)
+      - name: Linux GUI E2E test (Xvfb + audio + pages + QR)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb openbox scrot fonts-noto-cjk ffmpeg
+          BUNDLE_DIR="$(ls -d release/Yorushika-*-linux-* | grep -v '\.tar\.gz' | head -n 1)"
+          TMP_DATA="$(mktemp -d)"
+          TMP_AUDIO="$TMP_DATA/ヨルシカ - 春泥棒.flac"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=12" -c:a flac "$TMP_AUDIO"
+          mkdir -p release/linux-gui-smoke
+          xvfb-run -a -s "-screen 0 1440x960x24" bash -lc "
+            set -euo pipefail
+            openbox >/tmp/openbox.log 2>&1 &
+            sleep 1
+            node scripts/linux-gui-e2e.mjs '$BUNDLE_DIR' release/linux-gui-smoke '$TMP_DATA' '$TMP_AUDIO'
+          "
+          rm -rf "$TMP_DATA"
+      - name: Upload Linux GUI smoke screenshot
+        if: runner.os == 'Linux' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gui-smoke
+          path: release/linux-gui-smoke/
+          if-no-files-found: ignore

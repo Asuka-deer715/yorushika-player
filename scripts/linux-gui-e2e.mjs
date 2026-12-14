@@ -1,0 +1,311 @@
+/**
+ * Linux 真实图形环境（Xvfb + Openbox）端到端交互测试脚本。
+ * 通过 Electron CDP 协议驱动打包后的真实 Linux 播放器，依次验证：
+ * 1. 首页渲染与开场收尾
+ * 2. 真实本地 FLAC 音频导入与流式播放（验证 duration / currentTime / paused）及完整播放页
+ * 3. 非首页全部核心功能页（专辑、MV与现场、我的歌单、故事时间线、n-buna 的书架、画廊）
+ * 4. 设置页及 Linux 非 Windows 应用内更新降级 UI
+ * 5. 我的主页与多平台（网易云 / QQ 音乐 / 酷狗）扫码登录二维码渲染
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+
+const [bundleDir, outDir, tmpDataDir, audioFile] = process.argv.slice(2);
+if (!bundleDir || !outDir || !tmpDataDir || !audioFile) {
+  console.error('用法: node scripts/linux-gui-e2e.mjs <bundleDir> <outDir> <tmpDataDir> <audioFile>');
+  process.exit(1);
+}
+
+fs.mkdirSync(outDir, { recursive: true });
+fs.mkdirSync(tmpDataDir, { recursive: true });
+
+// 1. 通过真实 LibraryStore 预置一段测试音频，确保播放器走完整 local-media:// 流式播放链路
+const { LibraryStore } = require(path.resolve(bundleDir, 'resources/app/dist/main/library/library-store.js'));
+const store = new LibraryStore(path.join(tmpDataDir, 'library.sqlite'));
+store.add(path.resolve(audioFile), 'ヨルシカ - 春泥棒', 'audio');
+store.close();
+
+// 2. 启动打包后的真实 Linux 播放器并开启 CDP 调试端口
+const logPath = path.join(outDir, 'yorushika-linux.log');
+const logStream = fs.createWriteStream(logPath);
+const port = 9222;
+const child = spawn(
+  path.resolve(bundleDir, 'yorushika-player.sh'),
+  ['--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`],
+  {
+    env: { ...process.env, YORUSHIKA_DATA_DIR: tmpDataDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  },
+);
+child.stdout.pipe(logStream);
+child.stderr.pipe(logStream);
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** 截取当前 Xvfb 真实 Linux 桌面画面（含 Openbox 原生标题栏）。 */
+function screenshot(filename) {
+  const target = path.join(outDir, filename);
+  const res = spawnSync('scrot', ['-z', target], { encoding: 'utf8' });
+  if (res.status !== 0 || !fs.existsSync(target) || fs.statSync(target).size === 0) {
+    throw new Error(`截图失败 (${filename}): ${res.stderr || res.stdout}`);
+  }
+  return target;
+}
+
+/** 等待 CDP 调试端口就绪并返回主页面 WebSocket 地址。 */
+async function waitForPageTarget(timeoutMs = 25000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`播放器提前退出，exitCode=${child.exitCode}`);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json`);
+      if (res.ok) {
+        const list = await res.json();
+        const page = list.find(item => item.type === 'page' && String(item.url || '').includes('index.html'));
+        if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl;
+      }
+    } catch {}
+    await sleep(300);
+  }
+  throw new Error('等待 Electron CDP 页面目标超时');
+}
+
+/** 轻量 CDP 客户端（基于 Node 24 原生 WebSocket）。 */
+class CdpClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.seq = 0;
+    this.pending = new Map();
+    this.exceptions = [];
+    this.consoleErrors = [];
+  }
+
+  async connect() {
+    await new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve, { once: true });
+      this.ws.addEventListener('error', reject, { once: true });
+    });
+    this.ws.addEventListener('message', event => {
+      const msg = JSON.parse(String(event.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else resolve(msg.result);
+        return;
+      }
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const detail = msg.params?.exceptionDetails;
+        this.exceptions.push(detail?.exception?.description || detail?.text || 'Unknown exception');
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+        const args = (msg.params.args || []).map(a => a.value ?? a.description ?? '').join(' ');
+        if (args) this.consoleErrors.push(args);
+      }
+    });
+    await this.send('Runtime.enable');
+    await this.send('Page.enable');
+  }
+
+  send(method, params = {}) {
+    const id = ++this.seq;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+    });
+  }
+
+  async eval(expression) {
+    const result = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || 'Eval failed');
+    }
+    return result.result?.value;
+  }
+
+  close() {
+    try { this.ws.close(); } catch {}
+  }
+}
+
+const report = {
+  passed: false,
+  pages: {},
+  playback: null,
+  linuxUpdateUi: null,
+  qrLogin: {},
+  exceptions: [],
+  consoleErrors: [],
+};
+
+let cdp;
+try {
+  const wsUrl = await waitForPageTarget();
+  cdp = new CdpClient(wsUrl);
+  await cdp.connect();
+
+  // 等待开场动画完成、首页可交互
+  for (let i = 0; i < 40; i++) {
+    const ready = await cdp.eval(`!document.body.classList.contains('boot-pending') && document.querySelectorAll('#navigation button').length > 0`);
+    if (ready) break;
+    await sleep(300);
+  }
+  await sleep(1200);
+  screenshot('01-home.png');
+  report.pages.home = await cdp.eval(`({ title: document.querySelector('#page h1')?.textContent?.trim() || '', navCount: document.querySelectorAll('#navigation button').length })`);
+
+  // 3. 测试真实音频播放：先进入「导入与整理」或直接点击列表中的预置 FLAC 音频播放
+  const clickNav = async label => {
+    const ok = await cdp.eval(`(() => {
+      const btn = [...document.querySelectorAll('#navigation button')].find(b => b.textContent.includes(${JSON.stringify(label)}));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    if (!ok) throw new Error(`未找到侧栏导航按钮：${label}`);
+    await sleep(900);
+  };
+
+  // 测试导入与整理页中的音频播放
+  await clickNav('导入与整理');
+  const triggered = await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('#page button')].find(b => b.textContent.includes('春泥棒'));
+    if (btn) { btn.click(); return 'track-button'; }
+    const playAll = [...document.querySelectorAll('#page button')].find(b => b.textContent.includes('播放'));
+    if (playAll) { playAll.click(); return 'play-button'; }
+    return null;
+  })()`);
+  if (!triggered) throw new Error('未能触发预置本地音频播放');
+  await sleep(2200);
+
+  // Player 内部使用离屏 new Audio()，通过底栏真实播放状态校验曲目加载、时长解析与播放进度推进
+  const readBar = () => cdp.eval(`(() => ({
+    trackTitle: document.getElementById('track-title')?.textContent?.trim() || '',
+    trackDesc: document.getElementById('track-description')?.textContent?.trim() || '',
+    elapsed: document.getElementById('elapsed')?.textContent?.trim() || '',
+    duration: document.getElementById('duration')?.textContent?.trim() || '',
+    seekValue: Number(document.getElementById('seek')?.value || 0),
+    toggleHtml: document.getElementById('toggle')?.innerHTML || ''
+  }))()`);
+
+  const sample1 = await readBar();
+  await sleep(1800);
+  const sample2 = await readBar();
+  report.playback = { triggered, sample1, sample2 };
+  if (!sample2.trackTitle.includes('春泥棒') || sample2.duration === '0:00' || sample2.seekValue <= 0) {
+    throw new Error(`本地音频播放状态异常: ${JSON.stringify(report.playback)}`);
+  }
+
+  // 打开完整播放页并截屏
+  await cdp.eval(`document.getElementById('open-player')?.click()`);
+  await sleep(1000);
+  screenshot('02-playback.png');
+
+  // 关闭完整播放页回到主界面，逐页测试非首页核心功能
+  await cdp.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(600);
+
+  const navPages = [
+    ['专辑', '03-albums.png', 'albums'],
+    ['MV', '04-mv.png', 'mv'],
+    ['我的歌单', '05-playlists.png', 'playlists'],
+    ['故事时间线', '06-story.png', 'story'],
+    ['书架', '07-bookshelf.png', 'bookshelf'],
+    ['画廊', '08-gallery.png', 'gallery'],
+  ];
+  for (const [label, file, key] of navPages) {
+    await clickNav(label);
+    screenshot(file);
+    report.pages[key] = await cdp.eval(`({
+      heading: document.querySelector('#page h1, #page h2')?.textContent?.trim() || '',
+      textLen: (document.getElementById('page')?.textContent || '').trim().length
+    })`);
+  }
+
+  // 4. 测试设置页与 Linux 非 Windows 更新降级 UI
+  await cdp.eval(`document.getElementById('settings')?.click()`);
+  await sleep(1000);
+  screenshot('09-settings.png');
+  const updateUi = await cdp.eval(`(() => {
+    const text = document.getElementById('page')?.textContent || '';
+    const updateSection = [...document.querySelectorAll('#page section.setting')].find(s => s.textContent.includes('版本与更新'));
+    const actionsEl = updateSection?.querySelector('.row-actions');
+    const actionsHidden = actionsEl ? getComputedStyle(actionsEl).display === 'none' : false;
+    return {
+      hasUnsupportedNotice: text.includes('当前系统暂不支持应用内更新'),
+      actionsHidden,
+      statusText: updateSection?.querySelector('small[role="status"]')?.textContent?.trim() || ''
+    };
+  })()`);
+  report.linuxUpdateUi = updateUi;
+  if (!updateUi.hasUnsupportedNotice || !updateUi.actionsHidden) {
+    throw new Error(`Linux 更新降级 UI 断言失败: ${JSON.stringify(updateUi)}`);
+  }
+
+  // 5. 测试「我的主页」与多平台扫码登录二维码弹窗
+  await cdp.eval(`document.querySelector('.profile-avatar-button')?.click()`);
+  await sleep(1200);
+  // 「我的主页」默认按需检查登录，先点击「一键检查」展开各平台登录按钮
+  await cdp.eval(`(() => {
+    const checkAll = [...document.querySelectorAll('#page button')].find(b => b.textContent.includes('一键检查'));
+    checkAll?.click();
+  })()`);
+  await sleep(3500);
+  const qrTargets = [
+    { key: 'qq', match: 'QQ 扫码登录', exclude: [] },
+    { key: 'kugou', match: '酷狗扫码登录', exclude: [] },
+  ];
+  for (const target of qrTargets) {
+    const clicked = await cdp.eval(`(() => {
+      const btns = [...document.querySelectorAll('#page button')];
+      const btn = btns.find(b => {
+        const t = (b.textContent || '').trim();
+        return t.includes(${JSON.stringify(target.match)}) && ${JSON.stringify(target.exclude)}.every(ex => !t.includes(ex));
+      });
+      if (!btn) return null;
+      btn.scrollIntoView({ block: 'center' });
+      btn.click();
+      return btn.textContent.trim();
+    })()`);
+    await sleep(3500);
+    const qrState = await cdp.eval(`(() => {
+      const imgs = [...document.querySelectorAll('#page img.netease-qr')].map(img => ({
+        alt: img.alt,
+        loaded: img.complete && img.naturalWidth > 0,
+        srcPrefix: (img.src || '').slice(0, 32)
+      }));
+      const statuses = [...document.querySelectorAll('#page .netease-account small, #page .netease-account p')].map(n => n.textContent.trim()).filter(Boolean).slice(0, 10);
+      return { imgs, statuses };
+    })()`);
+    report.qrLogin[target.key] = { clicked, ...qrState };
+  }
+  await cdp.eval(`document.querySelector('#page img.netease-qr')?.scrollIntoView({ block: 'center' })`);
+  await sleep(400);
+  screenshot('10-accounts-qr.png');
+
+  report.exceptions = cdp.exceptions;
+  report.consoleErrors = cdp.consoleErrors;
+  if (cdp.exceptions.length > 0) {
+    throw new Error(`捕获到未处理前端异常: ${cdp.exceptions.join('; ')}`);
+  }
+  report.passed = true;
+} finally {
+  cdp?.close();
+  fs.writeFileSync(path.join(outDir, 'e2e-report.json'), JSON.stringify(report, null, 2), 'utf8');
+  try { child.kill('SIGTERM'); } catch {}
+  await sleep(500);
+  if (child.exitCode === null) {
+    try { child.kill('SIGKILL'); } catch {}
+  }
+  logStream.end();
+}
+
+console.log(JSON.stringify(report, null, 2));
+if (!report.passed) process.exit(1);

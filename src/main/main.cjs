@@ -24,6 +24,7 @@ const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) {
   app.quit();
 } else {
+const firstGuide = require('./window/first-launch.cjs').createFirstLaunch(dataRoot, app.isPackaged);
 app.on('second-instance', () => {
   const window = BrowserWindow.getAllWindows()[0];
   if (!window) return;
@@ -44,10 +45,11 @@ let playerTray;
 const windowColors=new WeakMap();
 const introWindows=new WeakSet();
 const dialogBackdrops=new WeakMap();
-const { appIconPath } = require('../../dist/main/platform.js');
+const { appIconPath, mainWindowFrameOptions, linuxTrayLikelyHidden } = require('../../dist/main/platform.js');
+const mainFrameOptions = mainWindowFrameOptions();
 const {captionColors,defaults:captionDefaults}=require('./window/titlebar-colors.cjs');
 function updateCaption(window){
-  if (typeof window.setTitleBarOverlay !== 'function') return;
+  if (!mainFrameOptions.useTitleBarOverlay || typeof window.setTitleBarOverlay !== 'function') return;
   if(introWindows.has(window)){
     // 开场动画期间让原生标题栏按钮与当前主题底色融合，避免固定深色色块穿帮
     const introBg=(windowColors.get(window)??captionDefaults).color;
@@ -75,8 +77,8 @@ function createWindow(defaultLanguage) {
     backgroundColor: '#f5f5f1',
     show: false,
     autoHideMenuBar: true,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#f5f5f1', symbolColor: '#202c35', height: 58 },
+    titleBarStyle: mainFrameOptions.titleBarStyle,
+    ...(mainFrameOptions.titleBarOverlay ? { titleBarOverlay: mainFrameOptions.titleBarOverlay } : {}),
     webPreferences: {
       preload: path.resolve(__dirname, '../../dist/main/preload.js'),
       additionalArguments: [`--yorushika-default-language=${defaultLanguage}`],
@@ -95,12 +97,18 @@ function createWindow(defaultLanguage) {
   closeBehavior.attach(window);
   window.once('ready-to-show', () => window.show());
   window.loadFile(entryPath);
-  try {
-    playerTray=new PlayerTray(windowIcon,window,()=>app.quit(),()=>{app.relaunch();app.quit();});
-  } catch (error) {
-    // 没有系统托盘时不能隐藏窗口，否则用户无法再次打开。
+  if (linuxTrayLikelyHidden()) {
+    // 原生 GNOME 默认无 AppIndicator 托盘区域，避免隐藏到托盘后窗口无法找回
     closeBehavior.setTrayUnavailable();
-    console.warn('系统托盘初始化失败，已降级为无托盘运行：', error instanceof Error ? error.message : String(error));
+    console.warn('检测到原生 GNOME 桌面环境，已禁用隐藏到托盘以避免窗口丢失（如已安装 AppIndicator 扩展，可设置 YORUSHIKA_LINUX_FORCE_TRAY=1）。');
+  } else {
+    try {
+      playerTray=new PlayerTray(windowIcon,window,()=>app.quit(),()=>{app.relaunch();app.quit();});
+    } catch (error) {
+      // 没有系统托盘时不能隐藏窗口，否则用户无法再次打开。
+      closeBehavior.setTrayUnavailable();
+      console.warn('系统托盘初始化失败，已降级为无托盘运行：', error instanceof Error ? error.message : String(error));
+    }
   }
 }
 
@@ -127,6 +135,14 @@ app.whenReady().then(() => {
     const window=BrowserWindow.fromWebContents(event.sender);
     if(window.isVisible())return;
     return new Promise(resolve=>window.once('show',()=>resolve()));
+  });
+  ipcMain.handle('appearance:first-guide',event=>{
+    if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
+    return firstGuide.pending();
+  });
+  ipcMain.handle('appearance:first-guide-complete',event=>{
+    if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
+    firstGuide.complete();
   });
   ipcMain.handle('appearance:intro',(event,active)=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl||typeof active!=='boolean')throw new Error('不允许的调用');

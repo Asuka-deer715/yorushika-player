@@ -84,10 +84,10 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
 
 /**
  * 交互式界面功能聚焦导览（Spotlight Tour）：
- * 仅由「设置 → 常规 → 界面引导」手动触发，绝不在启动时自动拦截；
+ * 新用户首次启动自动展示，其他时候可由设置手动打开；
  * 实时高亮真实功能入口并附带指向说明卡，支持键盘方向键与 Esc。
  */
-export function showOnboarding(persist = true): void {
+export function showOnboarding(persist = true, onComplete?: () => void): void {
   if (document.querySelector('.tour-root')) return;
 
   // 过滤当前窗口中真实存在且可见的功能入口
@@ -146,6 +146,7 @@ export function showOnboarding(persist = true): void {
     window.removeEventListener('resize', position);
     window.removeEventListener('keydown', onKeyDown, true);
     root.remove();
+    onComplete?.();
   };
 
   const position = () => {

@@ -1,7 +1,9 @@
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createCoverReader, pngBytes, suggestedName } = require('./lyric-card-assets.cjs');
+const { readSanitizedRecentEvents, buildDiagnosticIssueUrl } = require('../window/diagnostics.cjs');
 const PROJECT_LINKS = Object.freeze({
   repo: 'https://github.com/Asuka-deer715/yorushika-player',
   issues: 'https://github.com/Asuka-deer715/yorushika-player/issues',
@@ -26,6 +28,23 @@ function registerSharing(entryUrl) {
     if (now - (lastLink.get(event.sender) || 0) < 500) throw Error('请勿重复打开链接');
     lastLink.set(event.sender, now);
     await shell.openExternal(PROJECT_LINKS[key]);
+  });
+  // 打开带脱敏环境信息与白名单稳定性事件的 GitHub Issue 预填页，不自动上传，由用户在浏览器核对后决定是否提交。
+  ipcMain.handle('project-links:open-diagnostic-issue', async event => {
+    auth(event);
+    const now = Date.now();
+    if (now - (lastLink.get(event.sender) || 0) < 500) throw Error('请勿重复打开链接');
+    lastLink.set(event.sender, now);
+    const recentEvents = readSanitizedRecentEvents(app.getPath('logs'), 8);
+    const url = buildDiagnosticIssueUrl({
+      version: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      osRelease: os.release(),
+      packaged: app.isPackaged,
+      recentEvents,
+    });
+    await shell.openExternal(url);
   });
   ipcMain.handle('lyric-card:read-cover', async (event, source) => {
     auth(event);

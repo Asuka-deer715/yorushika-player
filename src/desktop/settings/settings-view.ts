@@ -40,7 +40,7 @@ export class SettingsView {
     const select=panel.querySelector<HTMLSelectElement>('.close-behavior-select')!;select.disabled=true;
     void window.windowSettings.getCloseBehavior().then(mode=>{if(!select.isConnected)return;select.value=mode;select.disabled=false;enhanceSelect(select);}).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('无法读取关闭行为设置');});
     select.onchange=()=>{const mode=select.value as 'ask'|'tray'|'quit';void window.windowSettings.setCloseBehavior(mode).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('保存失败，请重试');});};
-    const guide=document.createElement('div');guide.className='setting';guide.innerHTML=translateMarkup('<span>界面引导<small>快速回顾播放页沉浸场景、歌词书签与多平台音源的常用入口（不会在启动时自动弹出）。</small></span><button type="button" class="quiet">查看引导</button>');guide.querySelector('button')!.onclick=()=>showOnboarding();panel.append(guide);
+    const guide=document.createElement('div');guide.className='setting';guide.innerHTML=translateMarkup('<span>界面引导<small>快速回顾播放页沉浸场景、歌词书签与多平台音源的常用入口（首次启动会自动展示）。</small></span><button type="button" class="quiet">查看引导</button>');guide.querySelector('button')!.onclick=()=>showOnboarding();panel.append(guide);
     this.cleanupUpdate=mountUpdateSettings(panel);
    }else if(this.category==='appearance'){
     const title=document.createElement('h2');title.textContent=t('外观');panel.append(title);
@@ -70,19 +70,23 @@ export class SettingsView {
         <div class="settings-link-row">
           <code data-repo-url>${repoUrl}</code>
           <div class="row-actions">
-            <button type="button" class="primary" data-link-open="issues">${uiTextTW("提交 Bug 反馈 (Issues)")}</button>
-            <button type="button" class="secondary" data-link-open="repo">${uiTextTW("打开 GitHub 仓库")}</button>
+            <button type="button" class="primary" data-open-diagnostic-issue>${uiTextTW("带诊断摘要反馈问题")}</button>
+            <button type="button" class="secondary" data-link-open="issues">${uiTextTW("打开 Issues 列表")}</button>
+            <button type="button" class="quiet" data-link-open="repo">${uiTextTW("GitHub 仓库")}</button>
             <button type="button" class="quiet" data-link-open="releases">${uiTextTW("版本下载 (Releases)")}</button>
             <button type="button" class="quiet" data-copy-repo>${uiTextTW("复制地址")}</button>
           </div>
         </div>
-        <small>${t('反馈地址：')}${issuesUrl}</small>
+        <small>${t('反馈地址：')}${issuesUrl}${uiTextTW('（点击“带诊断摘要反馈问题”仅在浏览器预填版本、平台与脱敏稳定性事件，不含路径、歌曲或账号，确认后再提交）')}</small>
       </div>
       <div class="setting">
         <span>${uiTextTW("合作功能致谢 · 歌词分享图片生成器")}<small>${uiTextTW("播放页与歌词书签中的「生成歌词分享卡片」能力由 ")}<strong>spacedge/lyric-card-generator</strong>${uiTextTW("（Lyrics 4U）项目负责人正式合作授权提供（含 MIT 二维码组件）。")}</small></span>
         <button type="button" class="quiet" data-link-open="lyricCardPartner" title="${partnerUrl}">${uiTextTW("访问合作项目")}</button>
       </div>
     `;
+    panel.querySelector<HTMLButtonElement>('[data-open-diagnostic-issue]')!.onclick=()=>{
+     void window.projectLinks?.openDiagnosticIssue().catch(err=>this.notify?.((err as Error).message,2600));
+    };
     panel.querySelectorAll<HTMLButtonElement>('[data-link-open]').forEach(btn=>{
      btn.onclick=()=>{
       const key=btn.dataset.linkOpen as ProjectLinkKey;

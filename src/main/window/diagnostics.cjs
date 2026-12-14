@@ -37,4 +37,76 @@ function installDiagnostics(app, directory, proc = process) {
   app.on('before-quit', () => record('before_quit'));
   return { file, flush: () => pending };
 }
-module.exports = { installDiagnostics };
+
+// 允许透传到 GitHub Issue 预填页的稳定性事件白名单字段，严格排除路径、URL、歌曲名与账号信息。
+const ALLOWED_EVENTS = new Set(['startup', 'renderer_unresponsive', 'renderer_responsive', 'renderer_gone', 'child_gone', 'unhandled_rejection', 'main_loop_delay', 'before_quit']);
+
+/** 从 stability.jsonl 读取最近若干条脱敏后的白名单稳定性事件。 */
+function readSanitizedRecentEvents(directory, maxLines = 8) {
+  const file = path.join(directory, 'stability.jsonl');
+  if (!fs.existsSync(file)) return [];
+  let raw = '';
+  try {
+    const stat = fs.statSync(file);
+    const readSize = Math.min(stat.size, 32 * 1024);
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(readSize);
+      fs.readSync(fd, buf, 0, readSize, Math.max(0, stat.size - readSize));
+      raw = buf.toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+  const safe = [];
+  for (const line of raw.split(/\r?\n/).filter(Boolean)) {
+    try {
+      const parsed = JSON.parse(line);
+      if (!parsed || typeof parsed !== 'object' || !ALLOWED_EVENTS.has(parsed.event)) continue;
+      const entry = {
+        time: typeof parsed.time === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(parsed.time) ? parsed.time : 'unknown',
+        event: parsed.event,
+      };
+      if (typeof parsed.reason === 'string' && /^[a-z-]{1,40}$/.test(parsed.reason)) entry.reason = parsed.reason;
+      if (typeof parsed.type === 'string' && /^[a-z-]{1,40}$/.test(parsed.type)) entry.type = parsed.type;
+      if (Number.isInteger(parsed.exitCode)) entry.exitCode = parsed.exitCode;
+      if (Number.isFinite(parsed.delayMs) && parsed.delayMs >= 0) entry.delayMs = Math.min(Math.round(parsed.delayMs), 86400000);
+      safe.push(entry);
+    } catch { /* 跳过损坏或不完整行 */ }
+  }
+  return safe.slice(-Math.max(1, Math.min(maxLines, 12)));
+}
+
+/** 生成固定仓库的 GitHub Issue 预填链接，仅携带脱敏环境信息与白名单稳定性事件，URL 长度受控。 */
+function buildDiagnosticIssueUrl({ version, platform, arch, osRelease, packaged, recentEvents = [] }) {
+  const safeText = (value, max = 48) => String(value ?? 'unknown').replace(/[^0-9A-Za-z._\- ]/g, '').slice(0, max) || 'unknown';
+  const lines = [
+    '## 问题描述',
+    '请简要描述遇到的问题与复现步骤：',
+    '',
+    '## 环境与脱敏诊断摘要（自动生成，不含路径、歌曲或账号）',
+    `- 应用版本：${safeText(version, 32)} (${packaged ? 'packaged' : 'dev'})`,
+    `- 系统平台：${safeText(platform, 24)} / ${safeText(arch, 24)} (${safeText(osRelease, 40)})`,
+  ];
+  if (recentEvents.length > 0) {
+    lines.push('', '### 最近稳定性事件', '```json');
+    for (const item of recentEvents.slice(-8)) {
+      lines.push(JSON.stringify(item));
+    }
+    lines.push('```');
+  } else {
+    lines.push('- 最近稳定性事件：无异常记录');
+  }
+  let body = lines.join('\n');
+  if (body.length > 1400) body = body.slice(0, 1400) + '\n...(truncated)';
+  const params = new URLSearchParams({
+    labels: 'bug',
+    title: `[问题反馈] v${safeText(version, 24)} (${safeText(platform, 16)}) `,
+    body,
+  });
+  return `https://github.com/Asuka-deer715/yorushika-player/issues/new?${params.toString()}`;
+}
+
+module.exports = { installDiagnostics, readSanitizedRecentEvents, buildDiagnosticIssueUrl };
