@@ -126,6 +126,55 @@ function extractBalancedJson(text, marker) {
   return null;
 }
 
+/** 过滤各平台在未登录或本地化页面下返回的泛称占位歌单名，确保优先沿用真实原名。 */
+function isGenericPlaylistTitle(title) {
+  const clean = String(title || '').trim();
+  if (!clean) return true;
+  return /^(?:歌单|歌單|播放列表|默认歌单|我的歌单|playlist|spotify|spotify playlist|youtube|youtube music|apple music)$/i.test(
+    clean,
+  );
+}
+
+/** 解码 HTML 常见实体字符（供从 <title> / og:title 还原歌单原名）。 */
+function decodeHtmlEntities(text) {
+  return String(text || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : '';
+    });
+}
+
+/** 从 HTML 的 og:title / twitter:title / <title> 中提取真实歌单名并剥离平台后缀。 */
+function extractHtmlPageTitle(html, suffixPattern) {
+  const candidates = [
+    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1],
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1],
+    html.match(/<meta[^>]+name=["']twitter:title["'][^>]+content=["']([^"']+)["']/i)?.[1],
+    html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1],
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    let cleaned = decodeHtmlEntities(raw).trim();
+    if (suffixPattern) cleaned = cleaned.replace(suffixPattern, '').trim();
+    if (!isGenericPlaylistTitle(cleaned)) return cleaned;
+  }
+  return '';
+}
+
+/** 从多个候选标题中选取首个非泛称的真实歌单原名。 */
+function pickPlaylistTitle(candidates, fallback) {
+  for (const raw of candidates) {
+    const clean = String(raw || '').trim();
+    if (!isGenericPlaylistTitle(clean)) return clean;
+  }
+  return fallback;
+}
+
 /** 解析 YouTube / YouTube Music 公开歌单页面 HTML 中的 ytInitialData。 */
 function parseYouTubeHtml(html, playlistId) {
   const data =
@@ -134,12 +183,15 @@ function parseYouTubeHtml(html, playlistId) {
     extractBalancedJson(html, 'ytInitialData =');
   if (!data) throw new Error('无法解析 YouTube 公开歌单数据（可能为私密歌单或受地区限制）');
 
-  const title = String(
-    data?.metadata?.playlistMetadataRenderer?.title ||
-      data?.header?.playlistHeaderRenderer?.title?.simpleText ||
-      data?.header?.pageHeaderRenderer?.pageTitle ||
-      `YouTube 歌单 ${playlistId}`,
-  ).trim();
+  const title = pickPlaylistTitle(
+    [
+      data?.metadata?.playlistMetadataRenderer?.title,
+      data?.header?.playlistHeaderRenderer?.title?.simpleText,
+      data?.header?.pageHeaderRenderer?.pageTitle,
+      extractHtmlPageTitle(html, /\s*-\s*YouTube(?:\s+Music)?$/i),
+    ],
+    `YouTube 歌单 ${playlistId}`,
+  );
 
   const tracks = [];
   const seen = new Set();
@@ -217,7 +269,14 @@ function parseSpotifyEmbedHtml(html, playlistId) {
   if (!entity || !Array.isArray(entity.trackList)) {
     throw new Error('未在 Spotify 公开页面中找到曲目列表');
   }
-  const title = String(entity.name || entity.title || `Spotify 歌单 ${playlistId}`).trim();
+  const title = pickPlaylistTitle(
+    [
+      entity.name,
+      entity.title,
+      extractHtmlPageTitle(html, /\s*(?:-|\|)\s*(?:playlist by .*?\|)?\s*Spotify(?:\s*\|\s*Spotify)?$/i),
+    ],
+    `Spotify 歌单 ${playlistId}`,
+  );
   const tracks = entity.trackList
     .map(item => {
       const name = String(item.title || item.name || '').trim();
@@ -248,7 +307,13 @@ function parseAppleMusicHtml(html, playlistId, sourceUrl) {
         if (!obj || typeof obj !== 'object') continue;
         const type = String(obj['@type'] || '');
         if (!/MusicPlaylist/i.test(type)) continue;
-        const title = String(obj.name || `Apple Music 歌单 ${playlistId}`).trim();
+        const title = pickPlaylistTitle(
+          [
+            obj.name,
+            extractHtmlPageTitle(html, /\s*(?:-|—|–|\|)\s*Apple Music$/i),
+          ],
+          `Apple Music 歌单 ${playlistId}`,
+        );
         const rows = Array.isArray(obj.track) ? obj.track : [];
         const tracks = rows
           .map(row => {
@@ -450,7 +515,25 @@ function createPlaylistImporterRegistry(deps = {}) {
     },
     async importPlaylist(_url, id) {
       const html = await fetchHtml(`https://open.spotify.com/embed/playlist/${encodeURIComponent(id)}`, fetchFn);
-      return parseSpotifyEmbedHtml(html, id);
+      const parsed = parseSpotifyEmbedHtml(html, id);
+      // 若 Embed 页面受本地化/风控影响仅返回泛称或回退占位名，则通过公开 oEmbed 接口补回真实歌单原名
+      if (parsed.title === `Spotify 歌单 ${id}` || isGenericPlaylistTitle(parsed.title)) {
+        try {
+          const oembedUrl = `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/playlist/${id}`)}`;
+          const res = await fetchFn(oembedUrl, {
+            headers: { 'User-Agent': DESKTOP_UA, Accept: 'application/json' },
+            redirect: 'follow',
+          });
+          if (res?.ok) {
+            const meta = JSON.parse(await res.text());
+            const oembedTitle = pickPlaylistTitle([meta?.title], '');
+            if (oembedTitle) parsed.title = oembedTitle.slice(0, 200);
+          }
+        } catch {
+          /* oEmbed 回退失败时保留原结果 */
+        }
+      }
+      return parsed;
     },
   });
 

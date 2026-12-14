@@ -135,3 +135,65 @@ test('插件式 registerProvider 支持动态扩展新平台（预留插件广�
   assert.ok(typeof parseSpotifyEmbedHtml === 'function');
   assert.ok(typeof parseAppleMusicHtml === 'function');
 });
+
+test('歌单原名保留：过滤泛称占位标题并从页面标题或 Spotify oEmbed 还原真实原名', async () => {
+  // 1. Embed 的 entity.name 为泛称“歌单”时，优先从 <title> 剥离后缀拿到真实原名
+  const spotifyWithTitleTag = `<html><head><title>夜鹿深夜循环 - Spotify | Spotify</title></head><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        state: {
+          data: {
+            entity: {
+              name: '歌单',
+              trackList: [{ title: '春泥棒', subtitle: 'ヨルシカ', uri: 'spotify:track:6abc123456' }],
+            },
+          },
+        },
+      },
+    },
+  })}</script></html>`;
+  assert.equal(parseSpotifyEmbedHtml(spotifyWithTitleTag, '37i9dQZF1DX0XUsuxWHRQd').title, '夜鹿深夜循环');
+
+  // 2. 当 Embed 页面完全没有非泛称标题时，自动回退 Spotify oEmbed 获取真实原名
+  const spotifyGenericOnly = `<html><head><title>Spotify</title></head><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: {
+      pageProps: {
+        state: {
+          data: {
+            entity: {
+              name: '歌单',
+              trackList: [{ title: '花に亡霊', subtitle: 'ヨルシカ', uri: 'spotify:track:7def789012' }],
+            },
+          },
+        },
+      },
+    },
+  })}</script></html>`;
+  const registry = createPlaylistImporterRegistry({
+    fetch: async url => {
+      const s = String(url);
+      if (s.includes('/embed/playlist/')) return { ok: true, text: async () => spotifyGenericOnly };
+      if (s.includes('/oembed?')) {
+        return { ok: true, text: async () => JSON.stringify({ title: 'Yorushika Rainy Night' }) };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    },
+  });
+  const sp = await registry.parse('https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd');
+  assert.equal(sp.title, 'Yorushika Rainy Night');
+
+  // 3. YouTube 泛称标题时从 og:title 还原真实原名
+  const ytGeneric = `<html><head><meta property="og:title" content="エルマへの手紙 - YouTube Music"></head><script>var ytInitialData = ${JSON.stringify({
+    metadata: { playlistMetadataRenderer: { title: 'Playlist' } },
+    contents: [
+      {
+        playlistVideoRenderer: {
+          videoId: 'Sw1Flgub9s8',
+          title: { runs: [{ text: 'ノーチラス' }] },
+          shortBylineText: { runs: [{ text: 'ヨルシカ' }] },
+        },
+      },
+    ],
+  })};</script></html>`;
+  assert.equal(parseYouTubeHtml(ytGeneric, 'PL9999999999abcd').title, 'エルマへの手紙');
+});

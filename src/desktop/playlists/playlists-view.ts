@@ -1,4 +1,5 @@
 import { openMultiPlatformPlaylistImport } from './multi-playlist-import.js';
+import { OFFICIAL_MARK_DATA_URL, isOfficialMarkSrc } from '../shell/official-mark.js';
 import {mountLikedTracks} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
@@ -861,9 +862,17 @@ export class PlaylistsView {
     coverButton.className = 'playlist-cover-button';
     coverButton.setAttribute('aria-label', t('查看歌单封面'));
     const cover = document.createElement('img');
-    cover.className = 'playlist-detail-cover';
-    cover.src = playlist.cover || '../renderer/yorushika-official-mark.svg';
+    const customCover = playlist.cover || '';
+    cover.className = 'playlist-detail-cover' + (customCover ? '' : ' is-official-mark');
+    cover.src = customCover || OFFICIAL_MARK_DATA_URL;
     cover.alt = playlist.name + ' 封面';
+    // 自定义封面异常时也安全回退到乐队 LOGO，避免出现破图图标
+    cover.onerror = () => {
+      if (isOfficialMarkSrc(cover.src)) return;
+      cover.onerror = null;
+      cover.src = OFFICIAL_MARK_DATA_URL;
+      cover.classList.add('is-official-mark');
+    };
     coverButton.append(cover);
     coverButton.onclick = () =>
       previewPlaylistCover(cover.src, playlist.name, () =>

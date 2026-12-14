@@ -120,7 +120,8 @@ export function openMultiPlatformPlaylistImport(options: {
       importBtn.disabled = true;
       status.textContent = uiTextTW('正在导入到「我的歌单」…');
       try {
-        const finalName = titleInput.value.trim() || preview.title || `${preview.platformName} 歌单`;
+        // 沿用原歌单名称（支持用户微调），并安全截断到 80 字符以满足本地歌单名称长度校验
+        const finalName = (titleInput.value.trim() || preview.title || `${preview.platformName} 歌单`).slice(0, 80);
         const playlists = await options.api.createPlaylist(finalName);
         const created = playlists.at(-1);
         if (!created) throw new Error('创建本地歌单失败');
