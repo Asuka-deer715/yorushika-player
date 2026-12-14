@@ -51,7 +51,7 @@ const collection: CollectionApi = {
  renamePlaylist:(id,name)=>ipcRenderer.invoke('collection:rename',id,name),setPlaylistCover:(id,cover)=>ipcRenderer.invoke('collection:cover',id,cover),reorderPlaylist:(id,mediaIds)=>ipcRenderer.invoke('collection:reorder',id,mediaIds),
  setPlaylistDescription:(id,description)=>ipcRenderer.invoke('collection:description',id,description),
  likedTracks:()=>ipcRenderer.invoke('collection:liked'),setLikedTrack:(track,liked)=>ipcRenderer.invoke('collection:like',track,liked),
- playlists:()=>ipcRenderer.invoke('collection:list'),createPlaylist:name=>ipcRenderer.invoke('collection:create',name),deletePlaylist:id=>ipcRenderer.invoke('collection:delete',id),
+ playlists:()=>ipcRenderer.invoke('collection:list'),createPlaylist:name=>ipcRenderer.invoke('collection:create',name),importPlaylist:(name,description,entries)=>ipcRenderer.invoke('collection:import-playlist',name,description,entries),deletePlaylist:id=>ipcRenderer.invoke('collection:delete',id),
  addToPlaylist:(id,items)=>ipcRenderer.invoke('collection:add',id,items),addOnlineToPlaylist:(id,track)=>ipcRenderer.invoke('collection:add-online',id,track),addOnlineBatchToPlaylist:(id,tracks)=>ipcRenderer.invoke('collection:add-online-batch',id,tracks),removeFromPlaylist:(id,items)=>ipcRenderer.invoke('collection:remove',id,items),
  lyrics:id=>ipcRenderer.invoke('lyrics:get',id),importLyrics:(id,language)=>ipcRenderer.invoke('lyrics:import',id,language),exportLyrics:(content,suggestedName)=>ipcRenderer.invoke('lyrics:export',content,suggestedName),setOffset:(id,offset)=>ipcRenderer.invoke('lyrics:offset',id,offset),
 };

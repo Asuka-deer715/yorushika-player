@@ -440,7 +440,15 @@ export function mountFire451Scene(
     exitBtn.className = 'fire451-ctrl-btn';
     exitBtn.textContent = uiTextTW('返回播放页');
     exitBtn.onclick = closeScene;
-    controls.append(zhBtn, exitBtn);
+    const recordBtn = document.createElement('button');
+    recordBtn.type = 'button';
+    recordBtn.className = 'fire451-ctrl-btn';
+    recordBtn.textContent = uiTextTW('录制视频');
+    recordBtn.title = uiTextTW('设置清晰度并将当前主题画面导出为视频');
+    recordBtn.onclick = () => {
+      window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: false } }));
+    };
+    controls.append(zhBtn, recordBtn, exitBtn);
 
     root.append(stageCanvas, hollow, pvLayer, zhCaption, burnCanvas, controls);
     host.append(root);

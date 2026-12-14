@@ -101,7 +101,7 @@ function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot) {
     auth(event);
     const bytes = rawBytes instanceof Uint8Array ? rawBytes : Buffer.isBuffer(rawBytes) ? rawBytes : null;
     if (!bytes || !bytes.byteLength || bytes.byteLength > MAX_VIDEO_BYTES) {
-      throw new Error('录制的视频为空或超过 250 MB 上限');
+      throw new Error('录制的视频为空或超过 600 MiB 上限');
     }
     const safeBase =
       (typeof suggestedName === 'string' ? suggestedName : 'yorushika-scene')

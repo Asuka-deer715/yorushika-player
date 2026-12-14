@@ -616,7 +616,16 @@ export function mountFilmProjectorScene(
       syncButtons();
     };
 
-    controls.append(libraryBtn, nextBtn, autoBtn, matBtn, zhBtn, roBtn, fileInput);
+    const recordBtn = document.createElement('button');
+    recordBtn.type = 'button';
+    recordBtn.className = 'film-ctrl';
+    recordBtn.textContent = t('录制视频');
+    recordBtn.title = t('设置清晰度并将当前主题画面导出为视频');
+    recordBtn.onclick = () => {
+      window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: false } }));
+    };
+
+    controls.append(libraryBtn, nextBtn, autoBtn, matBtn, zhBtn, roBtn, recordBtn, fileInput);
     scene.append(wallTexture, dustCanvas, stage, frameCaption, dismiss, controls, libraryOverlay);
     host.append(scene);
 

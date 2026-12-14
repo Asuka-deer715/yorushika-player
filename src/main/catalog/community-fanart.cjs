@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ipcMain, net, shell } = require('electron');
+const { readLimitedJson } = require('./read-limited-json.cjs');
 
 const FANART_ORIGIN = 'https://fanart.yorushika-player.workers.dev';
 const FANART_API_URL = `${FANART_ORIGIN}/api/gallery`;
@@ -58,7 +59,9 @@ async function fetchCommunityFanart(cacheFile, fetchFn) {
       signal: AbortSignal.timeout(8000),
     });
     if (!res?.ok) return cached;
-    const fresh = sanitizeCommunityPayload(JSON.parse(await res.text()));
+    const raw = await readLimitedJson(res);
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return cached;
+    const fresh = sanitizeCommunityPayload(raw);
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
     fs.writeFileSync(cacheFile, JSON.stringify(fresh, null, 2), 'utf8');
     return fresh;

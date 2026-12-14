@@ -11,6 +11,7 @@ export interface RecordingPreset {
 }
 
 const PRESET_STORAGE_KEY = 'scene-recorder-preset';
+const RECORDING_LIMIT_BYTES = 550 * 1024 * 1024;
 
 const RESOLUTION_META: Record<RecordingResolution, { label: string; height: number; bps: number }> = {
   '720p': { label: '720p 高清', height: 720, bps: 8_000_000 },
@@ -69,6 +70,8 @@ function resolveStageElement(): HTMLElement {
  * - 录制期间自动隐藏舞台内控件，仅在顶部正中红框外显示无胶囊系统字体「录制中」状态。
  */
 export class SceneRecorder {
+  private phase: 'idle' | 'starting' | 'recording' | 'stopping' = 'idle';
+  private cancelled = false;
   private recorder: MediaRecorder | null = null;
   private rawVideoStream: MediaStream | null = null;
   private canvasStream: MediaStream | null = null;
@@ -91,7 +94,7 @@ export class SceneRecorder {
   ) {}
 
   get active(): boolean {
-    return this.recorder !== null && this.recorder.state !== 'inactive';
+    return this.phase !== 'idle';
   }
 
   /** 录制前弹出轻巧的清晰度与帧率配置弹窗，确认后再正式开录。 */
@@ -219,6 +222,8 @@ export class SceneRecorder {
 
     const preset = presetOverride ?? loadPreset();
     const meta = RESOLUTION_META[preset.resolution];
+    this.phase = 'starting';
+    this.cancelled = false;
 
     try {
       // 优先通过 WebFrameMain 内部渲染管线采集（完全不含系统鼠标指针与 OS 窗口外框）
@@ -249,17 +254,22 @@ export class SceneRecorder {
         });
       }
 
+      this.rawVideoStream = rawVideoStream;
+      if (this.cancelled) throw new Error(t('录制已取消'));
       const sourceVideo = document.createElement('video');
+      this.sourceVideo = sourceVideo;
       sourceVideo.muted = true;
       sourceVideo.playsInline = true;
       sourceVideo.srcObject = rawVideoStream;
       await sourceVideo.play();
+      if (this.cancelled) throw new Error(t('录制已取消'));
       if (!sourceVideo.videoWidth || !sourceVideo.videoHeight) {
         await new Promise<void>(resolve => {
           sourceVideo.addEventListener('loadedmetadata', () => resolve(), { once: true });
           window.setTimeout(resolve, 600);
         });
       }
+      if (this.cancelled) throw new Error(t('录制已取消'));
 
       const stageEl = resolveStageElement();
       const initialRect = stageEl.getBoundingClientRect();
@@ -270,42 +280,52 @@ export class SceneRecorder {
       const canvas = document.createElement('canvas');
       canvas.width = targetWidth;
       canvas.height = targetHeight;
-      const ctx = canvas.getContext('2d', { alpha: false });
+      const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
       if (!ctx) throw new Error(t('无法创建录制画布'));
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingQuality = 'medium';
 
-      // 每帧精准裁剪舞台元素矩形，切掉播放器外框、标题栏与底部播放栏
-      const renderFrame = () => {
+      // 按目标帧率严格节流并缓存舞台矩形（避免高刷屏 120/144Hz 盲拷贝与每帧 getBoundingClientRect 强制回流）
+      const frameInterval = 1000 / preset.fps;
+      let lastDrawAt = 0;
+      let lastRectAt = 0;
+      let cachedRect = initialRect;
+      const renderFrame = (now = performance.now()) => {
         if (!this.sourceVideo || !this.cropCanvas) return;
+        this.drawRaf = requestAnimationFrame(renderFrame);
+        if (lastDrawAt && now - lastDrawAt < frameInterval - 1) return;
+        lastDrawAt = now;
         const vw = this.sourceVideo.videoWidth;
         const vh = this.sourceVideo.videoHeight;
         const iw = window.innerWidth || 1;
         const ih = window.innerHeight || 1;
         if (vw > 0 && vh > 0) {
-          const activeStage = stageEl.isConnected ? stageEl : resolveStageElement();
-          const rect = activeStage.getBoundingClientRect();
-          const sx = Math.max(0, (rect.left / iw) * vw);
-          const sy = Math.max(0, (rect.top / ih) * vh);
-          const sw = Math.min(vw - sx, (rect.width / iw) * vw);
-          const sh = Math.min(vh - sy, (rect.height / ih) * vh);
+          if (now - lastRectAt > 450) {
+            lastRectAt = now;
+            const activeStage = stageEl.isConnected ? stageEl : resolveStageElement();
+            cachedRect = activeStage.getBoundingClientRect();
+          }
+          const sx = Math.max(0, (cachedRect.left / iw) * vw);
+          const sy = Math.max(0, (cachedRect.top / ih) * vh);
+          const sw = Math.min(vw - sx, (cachedRect.width / iw) * vw);
+          const sh = Math.min(vh - sy, (cachedRect.height / ih) * vh);
           if (sw > 4 && sh > 4) {
             ctx.drawImage(this.sourceVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
           }
         }
-        this.drawRaf = requestAnimationFrame(renderFrame);
       };
 
-      this.rawVideoStream = rawVideoStream;
-      this.sourceVideo = sourceVideo;
       this.cropCanvas = canvas;
       renderFrame();
 
       const canvasStream = canvas.captureStream(preset.fps);
+      this.canvasStream = canvasStream;
       const media = this.player.media as HTMLMediaElement & { captureStream?: () => MediaStream };
       const audioStream = media.captureStream ? media.captureStream() : null;
+      this.audioStream = audioStream;
       const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
       if (audioStream) tracks.push(...audioStream.getAudioTracks());
+      if (!audioStream?.getAudioTracks().length) this.notify(uiTextTW('未检测到音轨，视频将没有声音。'), 3500);
 
       const combined = new MediaStream(tracks);
       const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m =>
@@ -317,15 +337,21 @@ export class SceneRecorder {
         audioBitsPerSecond: 256_000,
       });
 
-      this.canvasStream = canvasStream;
-      this.audioStream = audioStream;
       this.recorder = recorder;
       this.chunks = [];
       this.fullSongMode = fullSong;
       this.startedAt = Date.now();
 
+      let recordedBytes = 0;
       recorder.ondataavailable = e => {
-        if (e.data && e.data.size > 0) this.chunks.push(e.data);
+        if (e.data && e.data.size > 0) {
+          this.chunks.push(e.data);
+          recordedBytes += e.data.size;
+          if (recordedBytes >= RECORDING_LIMIT_BYTES && this.phase === 'recording') {
+            this.notify(uiTextTW('录制接近大小上限，正在停止并保存。'), 3500);
+            this.stop();
+          }
+        }
       };
       recorder.onstop = () => {
         void this.finishSave(current.name);
@@ -345,10 +371,12 @@ export class SceneRecorder {
 
       document.body.dataset.recording = 'true';
       recorder.start(500);
+      this.phase = 'recording';
       this.mountStatus();
       window.dispatchEvent(new CustomEvent('scene-recorder-state', { detail: { active: true, fullSong } }));
     } catch (error) {
       this.cleanupStreams();
+      this.phase = 'idle';
       delete document.body.dataset.recording;
       this.notify(uiTextTW('无法启动录制：') + ((error as Error)?.message || t('权限或媒体源不可用')), 3000);
     }
@@ -356,7 +384,10 @@ export class SceneRecorder {
 
   /** 停止当前录制并触发自动保存。 */
   stop(): void {
+    if (this.phase === 'starting') { this.cancelled = true; return; }
+    if (this.phase !== 'recording') return;
     if (!this.recorder || this.recorder.state === 'inactive') return;
+    this.phase = 'stopping';
     clearTimeout(this.endTimeout);
     this.endTimeout = 0;
     if (this.onEndedRef) {
@@ -367,6 +398,7 @@ export class SceneRecorder {
       this.recorder.stop();
     } catch {
       this.cleanupStreams();
+      this.phase = 'idle';
       delete document.body.dataset.recording;
     }
   }
@@ -375,6 +407,7 @@ export class SceneRecorder {
     const blob = new Blob(this.chunks, { type: this.recorder?.mimeType || 'video/webm' });
     this.chunks = [];
     this.cleanupStreams();
+    this.phase = 'idle';
     this.removeStatus();
     delete document.body.dataset.recording;
     window.dispatchEvent(new CustomEvent('scene-recorder-state', { detail: { active: false, fullSong: false } }));

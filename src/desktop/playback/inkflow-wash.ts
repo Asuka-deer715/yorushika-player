@@ -42,8 +42,9 @@ const MAX_ACTIVE_BODY = 2;
 /** 内部渲染分辨率上限（水墨为柔和背景层，限制像素数可降低 85%+ GPU 与显存占用） */
 const MAX_RENDER_WIDTH = 768;
 const MAX_RENDER_HEIGHT = 432;
-/** 30fps 渲染节拍（水墨缓慢渗染无需 60fps 满载） */
+/** 30fps 渲染节拍（录制期间自动降为 20fps，释放 GPU 给视频编码器避免卡顿） */
 const FRAME_INTERVAL_MS = 33;
+const RECORDING_FRAME_INTERVAL_MS = 50;
 
 const DEFAULT_PALETTE: ReadonlyArray<RGB> = [
   [0.10, 0.26, 0.66],
@@ -334,7 +335,7 @@ function pickSmartAngle(prevAngle: number | null, avoidX?: number): number {
 }
 
 export class InkflowWashLayer {
-  readonly canvas: HTMLCanvasElement;
+  canvas: HTMLCanvasElement;
   private gl: WebGLRenderingContext | null = null;
   private fallbackCtx: CanvasRenderingContext2D | null = null;
   private program: WebGLProgram | null = null;
@@ -373,9 +374,11 @@ export class InkflowWashLayer {
   private height = 0;
   private darkSurface = false;
   private enabled = true;
+  private recording = false;
   private finaleMode = false;
   private reducedMotion = false;
   private bpm = 88;
+  private onRecorderStateRef: ((e: Event) => void) | null = null;
 
   private audioAvailable = false;
   private smoothEnergy = 0;
@@ -393,6 +396,7 @@ export class InkflowWashLayer {
     this.onContextLostRef = e => {
       e.preventDefault();
       this.program = null;
+      this.useFallbackCanvas();
     };
     this.onContextRestoredRef = () => {
       this.initWebGL();
@@ -401,15 +405,37 @@ export class InkflowWashLayer {
     };
     this.canvas.addEventListener('webglcontextlost', this.onContextLostRef);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestoredRef);
+    this.recording = document.body.dataset.recording === 'true';
+    this.onRecorderStateRef = (e: Event) => {
+      this.recording = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
+    };
+    window.addEventListener('scene-recorder-state', this.onRecorderStateRef);
     this.initWebGL();
     if (!this.gl) {
-      this.fallbackCtx = this.canvas.getContext('2d');
+      this.useFallbackCanvas();
     }
     this.syncDimensions();
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.syncDimensions());
       this.resizeObserver.observe(this.host);
     }
+  }
+
+  private useFallbackCanvas(): void {
+    const old = this.canvas;
+    if (this.onContextLostRef) old.removeEventListener('webglcontextlost', this.onContextLostRef);
+    if (this.onContextRestoredRef) old.removeEventListener('webglcontextrestored', this.onContextRestoredRef);
+    const fallback = document.createElement('canvas');
+    fallback.className = old.className;
+    fallback.setAttribute('aria-hidden', 'true');
+    fallback.hidden = old.hidden;
+    old.replaceWith(fallback);
+    this.gl = null;
+    this.program = null;
+    this.canvas = fallback;
+    this.fallbackCtx = fallback.getContext('2d');
+    this.syncDimensions();
+    this.lastDrawAt = 0;
   }
 
   private initWebGL(): void {
@@ -425,10 +451,10 @@ export class InkflowWashLayer {
     if (!gl) return;
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-    if (!vs || !fs) return;
+    if (!vs || !fs) { if (vs) gl.deleteShader(vs); if (fs) gl.deleteShader(fs); return; }
 
     const program = gl.createProgram();
-    if (!program) return;
+    if (!program) { gl.deleteShader(vs); gl.deleteShader(fs); return; }
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     gl.linkProgram(program);
@@ -688,10 +714,11 @@ export class InkflowWashLayer {
     }
   }
 
-  /** 30fps 限流 + 零分配渲染循环；后台或暂停静默时自动休眠（0% GPU）。 */
+  /** 30fps 限流（录制期自动降 20fps）+ 零分配渲染循环；后台或暂停静默时自动休眠（0% GPU）。 */
   render(nowMs: number, isPlaying: boolean, avoidX?: number): void {
     if (!this.enabled || document.hidden) return;
-    if (nowMs - this.lastDrawAt < FRAME_INTERVAL_MS) return;
+    const interval = this.recording ? RECORDING_FRAME_INTERVAL_MS : FRAME_INTERVAL_MS;
+    if (nowMs - this.lastDrawAt < interval) return;
     if (!isPlaying && this.waves.length === 0 && !this.focal) return;
     this.lastDrawAt = nowMs;
 
@@ -836,6 +863,10 @@ export class InkflowWashLayer {
     if (this.onContextRestoredRef) {
       this.canvas.removeEventListener('webglcontextrestored', this.onContextRestoredRef);
       this.onContextRestoredRef = null;
+    }
+    if (this.onRecorderStateRef) {
+      window.removeEventListener('scene-recorder-state', this.onRecorderStateRef);
+      this.onRecorderStateRef = null;
     }
     this.waves.length = 0;
     this.focal = null;

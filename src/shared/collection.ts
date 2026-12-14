@@ -38,6 +38,7 @@ export interface CollectionApi {
  setPlaylistCover(id:string,cover:string):Promise<Playlist[]>;
  playlists(): Promise<Playlist[]>;
  createPlaylist(name: string): Promise<Playlist[]>;
+ importPlaylist(name:string,description:string,entries:Array<{localId:string}|{track:MediaRecord}>):Promise<Playlist[]>;
  deletePlaylist?(id: string): Promise<Playlist[]>;
  addToPlaylist(id: string, mediaIds: string[]): Promise<Playlist[]>;
  addOnlineToPlaylist(id:string, track:MediaRecord):Promise<Playlist[]>;

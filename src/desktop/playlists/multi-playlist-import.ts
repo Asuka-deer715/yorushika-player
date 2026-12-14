@@ -4,11 +4,11 @@ import type { MediaRecord } from '../../shared/library.js';
 import type { ImportedPlaylistPreview } from '../../shared/playlist-import.js';
 import { openYouTubeMusicImport } from './youtube-music-view.js';
 
-/** 规范化歌名用于本机曲库轻匹配（去除括号后缀、空白与大小写差异）。 */
+/** 仅忽略大小写和空白标点，保留括号中的版本信息。 */
 function normalizeMatchKey(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[（(][^）)]*[）)]/g, '')
+    .replaceAll('（', '(').replaceAll('）', ')')
     .replace(/[\s\-_·.,!?！？'"]/g, '');
 }
 
@@ -122,52 +122,49 @@ export function openMultiPlatformPlaylistImport(options: {
       try {
         // 沿用原歌单名称（支持用户微调），并安全截断到 80 字符以满足本地歌单名称长度校验
         const finalName = (titleInput.value.trim() || preview.title || formatText('{1} 歌单', preview.platformName)).slice(0, 80);
-        const playlists = await options.api.createPlaylist(finalName);
-        const created = playlists.at(-1);
-        if (!created) throw new Error(t('创建本地歌单失败'));
-
         // 提前对本地音频建一次索引，避免大歌单导入时在循环内重复执行 O(N*M) 正则清洗
-        const localByKey = new Map<string, MediaRecord>();
-        const localIndexed: Array<{ key: string; rec: MediaRecord }> = [];
+        const localByKey = new Map<string, MediaRecord | null>();
         for (const rec of options.records) {
           if (rec.kind !== 'audio' || rec.missing) continue;
           const key = normalizeMatchKey(rec.name);
           if (!key) continue;
-          if (!localByKey.has(key)) localByKey.set(key, rec);
-          localIndexed.push({ key, rec });
+          localByKey.set(key, localByKey.has(key) ? null : rec);
         }
 
         const localIds: string[] = [];
         const onlineTracks: MediaRecord[] = [];
+        const entries: Array<{localId:string}|{track:MediaRecord}> = [];
         const seenIds = new Set<string>();
         let matchedLocal = 0;
         let directOnline = 0;
         let externalEntries = 0;
         let fallbackSeq = 0;
         for (const track of preview.tracks) {
+          if (track.mediaId && seenIds.has(track.mediaId)) continue;
           const safeTitle = track.title.slice(0, 200);
           const safeArtist = (track.artist || preview.platformName).slice(0, 200);
           const displayName = (track.artist ? `${track.artist} - ${track.title}` : track.title).slice(0, 300);
           if (track.mediaId && !seenIds.has(track.mediaId)) {
             seenIds.add(track.mediaId);
             directOnline++;
-            onlineTracks.push({
+            const online: MediaRecord = {
               id: track.mediaId,
               name: displayName,
               kind: 'audio',
               url: '',
               missing: false,
               routing: { title: safeTitle, artist: safeArtist },
-            });
+            };
+            onlineTracks.push(online);
+            entries.push({track:online});
             continue;
           }
-          const trackKey = normalizeMatchKey(track.title);
-          const localHit =
-            localByKey.get(trackKey) ||
-            (trackKey.length >= 2 ? localIndexed.find(entry => entry.key.includes(trackKey))?.rec : undefined);
+          const trackKey = track.artist ? normalizeMatchKey(`${track.artist} - ${track.title}`) : '';
+          const localHit = trackKey ? localByKey.get(trackKey) : undefined;
           if (localHit && !seenIds.has(localHit.id)) {
             seenIds.add(localHit.id);
             localIds.push(localHit.id);
+            entries.push({localId:localHit.id});
             matchedLocal++;
             continue;
           }
@@ -182,14 +179,16 @@ export function openMultiPlatformPlaylistImport(options: {
             if (!seenIds.has(extId)) {
               seenIds.add(extId);
               externalEntries++;
-              onlineTracks.push({
+              const online: MediaRecord = {
                 id: extId,
                 name: displayName,
                 kind: 'audio',
                 url: '',
                 missing: false,
                 routing: { title: safeTitle, artist: safeArtist },
-              });
+              };
+              onlineTracks.push(online);
+              entries.push({track:online});
             }
           }
         }
@@ -199,22 +198,12 @@ export function openMultiPlatformPlaylistImport(options: {
         if (directOnline > 0) descParts.push(formatText('已接入在线音源 {1} 首', directOnline));
         if (matchedLocal > 0) descParts.push(formatText('已匹配本地曲库 {1} 首', matchedLocal));
         if (externalEntries > 0) descParts.push(formatText('已收录外部曲目 {1} 首（点击按音源顺位匹配播放）', externalEntries));
-        await options.api.setPlaylistDescription(created.id, descParts.join(' · '));
-        if (localIds.length > 0) {
-          await options.api.addToPlaylist(created.id, localIds);
-        }
-        if (onlineTracks.length > 0) {
-          if (options.api.addOnlineBatchToPlaylist) {
-            await options.api.addOnlineBatchToPlaylist(created.id, onlineTracks);
-          } else {
-            for (const online of onlineTracks) {
-              await options.api.addOnlineToPlaylist(created.id, online);
-            }
-          }
-        }
+        if (totalImported < preview.tracks.length) descParts.push(formatText('未导入 {1} 首', preview.tracks.length - totalImported));
+        await options.api.importPlaylist(finalName, descParts.join(' · '), entries);
 
-        await options.onImported();
-        const doneMsg = formatText('已导入「{1}」（共 {2} 首曲目）', finalName, totalImported);
+        try { await options.onImported(); }
+        catch { options.notify?.(t('歌单已保存，列表刷新失败，请重新打开歌单。')); }
+        const doneMsg = formatText('已导入「{1}」（共 {2} 首曲目）', finalName, totalImported) + (totalImported < preview.tracks.length ? ` · ${formatText('未导入 {1} 首', preview.tracks.length - totalImported)}` : '');
         options.notify?.(doneMsg);
         dialog.close();
       } catch (error) {

@@ -7,6 +7,17 @@ const require=createRequire(import.meta.url);
 const {LibraryStore}=require('../dist/main/library/library-store.js');
 const {CollectionStore}=require('../dist/main/collection/collection-store.js');
 const {parseLyrics,formatLyricsLrc}=require('../dist/shared/collection.js');
+test('导入歌单原子写入并保留本地与在线歌曲顺序',()=>{
+ const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-import-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);const store=new CollectionStore(file);
+ try{
+  library.add('G:/fixture/import.mp3','本地','audio');const local=library.list()[0];
+  const track={id:'netease:123',name:'在线',kind:'audio',missing:false,url:'',routing:{title:'在线',artist:'歌手'}};
+  assert.throws(()=>store.importPlaylist('失败','',[{track},{localId:'missing'}]));
+  assert.equal(store.playlists().length,0);
+  const [playlist]=store.importPlaylist('成功','介绍',[{track},{localId:local.id}]);
+  assert.deepEqual(playlist.mediaIds,[track.id,local.id]);assert.equal(playlist.description,'介绍');
+ }finally{store.close();library.close();rmSync(dir,{recursive:true});}
+});
 test('playlist descriptions persist independently and can be cleared',()=>{
  const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'playlist-description-'));const file=join(dir,'library.sqlite');const library=new LibraryStore(file);let store=new CollectionStore(file);
  try{const a=store.create('a')[0],b=store.create('b')[1];assert.equal(a.description,'');store.setPlaylistDescription(a.id,'第一行\n第二行');store.close();store=new CollectionStore(file);assert.equal(store.playlists()[0].description,'第一行\n第二行');assert.equal(store.playlists()[1].description,'');store.setPlaylistDescription(a.id,'');assert.equal(store.playlists()[0].description,'');assert.throws(()=>store.setPlaylistDescription('missing','x'));}finally{store.close();library.close();rmSync(dir,{recursive:true});}

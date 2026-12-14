@@ -1,11 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { parseCatalogUpdates, syncCatalogUpdates } = require('../src/main/catalog/catalog-updates.cjs');
+const { fetchCommunityFanart } = require('../src/main/catalog/community-fanart.cjs');
+
+test('远端缺少必要字段时保留有效缓存，合法空列表仍可更新', async () => {
+  const root=resolve('.runtime/tests');mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'invalid-remote-'));
+  try {
+    const catalog=join(dir,'catalog.json');const fanart=join(dir,'fanart.json');
+    const oldCatalog=JSON.stringify({releases:[],descriptions:{saved:'保留'}});
+    const oldFanart=JSON.stringify({items:[{id:'1',title:'作品',author:'作者',imageUrl:'https://fanart.yorushika-player.workers.dev/images/1'}]});
+    writeFileSync(catalog,oldCatalog);writeFileSync(fanart,oldFanart);
+    const response=text=>async()=>({ok:true,text:async()=>text});
+    await syncCatalogUpdates(catalog,response('{}'));await fetchCommunityFanart(fanart,response('{}'));
+    assert.equal(readFileSync(catalog,'utf8'),oldCatalog);assert.equal(readFileSync(fanart,'utf8'),oldFanart);
+    let cancelled=false;const oversized=async()=>({ok:true,body:{getReader:()=>({read:async()=>({done:false,value:new Uint8Array(512*1024+1)}),cancel:async()=>{cancelled=true;},releaseLock:()=>{}})}});
+    await syncCatalogUpdates(catalog,oversized);assert.equal(cancelled,true);assert.equal(readFileSync(catalog,'utf8'),oldCatalog);
+    const fresh=await fetchCommunityFanart(fanart,response('{"items":[]}'));assert.equal(fresh.items.length,0);
+  } finally {rmSync(dir,{recursive:true});}
+});
 
 test('parseCatalogUpdates 清洗远程目录并过滤非法协议与无效条目', () => {
   const parsed = parseCatalogUpdates({

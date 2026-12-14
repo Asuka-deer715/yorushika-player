@@ -58,36 +58,64 @@ function isAllowedExternalUrl(raw) {
   }
 }
 
-/** 解析受信任短链的最终目标链接（统一使用 follow 并校验最终域名白名单）。 */
+/** 所有平台页面跳转均在发出下一跳请求前校验目标。 */
+async function fetchTrusted(url, options, fetchFn) {
+  let current = new URL(url);
+  for (let hop = 0; hop < 8; hop++) {
+    if (!['http:', 'https:'].includes(current.protocol) || !ALLOWED_HOSTS.has(current.hostname.toLowerCase()) || current.username || current.password || current.port) throw new Error('短链跳转目标不在受信任音乐平台范围内');
+    const res = await fetchFn(current.href, {...options, redirect: 'manual'});
+    const target = res?.headers?.get?.('location');
+    if (!target || !(res.status >= 300 && res.status < 400)) return {res, url:current};
+    void res?.body?.cancel?.().catch(() => {});
+    current = new URL(target, current);
+  }
+  throw new Error('页面跳转次数过多');
+}
+
+/** 解析受信任短链的最终目标。 */
 async function resolveShortUrl(parsedUrl, fetchFn = globalThis.fetch) {
   if (!SHORT_HOSTS.has(parsedUrl.hostname.toLowerCase())) return parsedUrl;
-  const res = await fetchFn(parsedUrl.href, {
-    method: 'GET',
-    redirect: 'follow',
-    headers: { 'User-Agent': DESKTOP_UA },
-    signal: AbortSignal.timeout(12000),
-  });
-  const target = res?.headers?.get?.('location') || res?.url || '';
+  const {res, url} = await fetchTrusted(parsedUrl, {headers:{'User-Agent':DESKTOP_UA},signal:AbortSignal.timeout(12000)}, fetchFn);
   void res?.body?.cancel?.().catch(() => {});
-  if (!target || target === parsedUrl.href) return parsedUrl;
-  const resolved = new URL(target, parsedUrl.href);
-  if (!['http:', 'https:'].includes(resolved.protocol) || !ALLOWED_HOSTS.has(resolved.hostname.toLowerCase())) {
-    throw new Error('短链跳转目标不在受信任音乐平台范围内');
-  }
-  return resolved;
+  return url;
 }
 
 /** 限流拉取公开页面文本（上限 4 MiB）。 */
 async function fetchHtml(url, fetchFn = globalThis.fetch) {
-  const res = await fetchFn(url, {
+  const {res} = await fetchTrusted(url, {
     headers: { 'User-Agent': DESKTOP_UA, 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8,ja;q=0.7' },
-    redirect: 'follow',
     signal: AbortSignal.timeout(20000),
-  });
+  }, fetchFn);
   if (!res.ok) throw new Error(`平台页面读取失败（HTTP ${res.status}）`);
-  const text = await res.text();
-  if (text.length > 4 * 1024 * 1024) throw new Error('页面内容过大');
-  return text;
+  return readLimitedText(res);
+}
+
+async function readLimitedText(res) {
+  const limit = 4 * 1024 * 1024;
+  if (!res.body?.getReader) {
+    const text = await res.text();
+    if (new TextEncoder().encode(text).length > limit) throw new Error('页面内容过大');
+    return text;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw new Error('页面内容过大');
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /** 从文本中按括号平衡提取 JSON 对象（用于解析页面内嵌 ytInitialData 等大对象）。 */
@@ -429,8 +457,19 @@ function createPlaylistImporterRegistry(deps = {}) {
         api.playlist_detail({ id }).catch(() => null),
         api.playlist_track_all({ id, limit: 300 }),
       ]);
-      const songs = trackRes?.body?.songs;
-      if (!Array.isArray(songs)) throw new Error('无法读取网易云歌单曲目（请确认歌单已公开）');
+      const firstSongs = trackRes?.body?.songs;
+      if (!Array.isArray(firstSongs)) throw new Error('无法读取网易云歌单曲目（请确认歌单已公开）');
+      const songs = [...firstSongs];
+      const total = Number(detailRes?.body?.playlist?.trackCount);
+      while (Number.isFinite(total) && total > 0 ? songs.length < total : songs.length > 0 && songs.length % 300 === 0) {
+        if (songs.length >= 10000) throw new Error('歌单超过 10000 首，无法完整导入');
+        const next = (await api.playlist_track_all({ id, limit: 300, offset: songs.length }))?.body?.songs;
+        if (!Array.isArray(next)) throw new Error('无法完整读取网易云歌单，请重试');
+        if (!next.length) { if (total > songs.length) throw new Error('无法完整读取网易云歌单，请重试'); break; }
+        if (next[0]?.id && songs.some(song => song.id === next[0].id)) throw new Error('歌单分页重复，请重试');
+        songs.push(...next);
+        if (next.length < 300 && !(total > songs.length)) break;
+      }
       const title = String(detailRes?.body?.playlist?.name || `网易云歌单 ${id}`).trim();
       return {
         platform: 'netease',
@@ -439,9 +478,10 @@ function createPlaylistImporterRegistry(deps = {}) {
         title: title.slice(0, 200),
         sourceUrl: `https://music.163.com/playlist?id=${id}`,
         tracks: songs
+          .filter(s => s && typeof s === 'object')
           .map(s => ({
             title: String(s.name || '').trim(),
-            artist: (s.ar ?? []).map(a => a.name).filter(Boolean).join(' / '),
+            artist: (Array.isArray(s.ar) ? s.ar : []).map(a => a?.name).filter(Boolean).join(' / '),
             mediaId: s.id ? `netease:${s.id}` : undefined,
             externalUrl: s.id ? `https://music.163.com/song?id=${s.id}` : undefined,
           }))
@@ -484,11 +524,12 @@ function createPlaylistImporterRegistry(deps = {}) {
         title: title.slice(0, 200),
         sourceUrl: `https://y.qq.com/n/ryqq/playlist/${id}`,
         tracks: rawSongs
+          .filter(s => s && typeof s === 'object')
           .map(s => {
             const mid = String(s.songmid ?? s.mid ?? '').trim();
             const name = String(s.songname ?? s.name ?? s.title ?? '').trim();
             const artist = Array.isArray(s.singer)
-              ? s.singer.map(a => a.name || a.title).filter(Boolean).join(' / ')
+              ? s.singer.map(a => a?.name || a?.title).filter(Boolean).join(' / ')
               : String(s.artist || '').trim();
             return name
               ? {
@@ -522,8 +563,21 @@ function createPlaylistImporterRegistry(deps = {}) {
       const kugou = deps.kugouApi || require('kugoumusicapi');
       const res = await kugou.playlist_track_all({ id, page: 1, pagesize: 200 });
       const data = res?.body?.data;
-      const rows = Array.isArray(data) ? data : (data?.songs ?? data?.info ?? data?.list);
-      if (!Array.isArray(rows)) throw new Error('无法读取酷狗歌单（请确认链接有效且歌单已公开）');
+      const firstRows = Array.isArray(data) ? data : (data?.songs ?? data?.info ?? data?.list);
+      if (!Array.isArray(firstRows)) throw new Error('无法读取酷狗歌单（请确认链接有效且歌单已公开）');
+      const rows = [...firstRows];
+      const total = Number(data?.total ?? data?.count ?? data?.total_count);
+      for (let page = 2; rows.length && (Number.isFinite(total) && total > 0 ? rows.length < total : rows.length % 200 === 0); page++) {
+        if (rows.length >= 10000) throw new Error('歌单超过 10000 首，无法完整导入');
+        const nextData = (await kugou.playlist_track_all({ id, page, pagesize: 200 }))?.body?.data;
+        const next = Array.isArray(nextData) ? nextData : (nextData?.songs ?? nextData?.info ?? nextData?.list);
+        if (!Array.isArray(next)) throw new Error('无法完整读取酷狗歌单，请重试');
+        if (!next.length) { if (total > rows.length) throw new Error('无法完整读取酷狗歌单，请重试'); break; }
+        const firstHash = next[0]?.hash ?? next[0]?.Hash ?? next[0]?.FileHash;
+        if (firstHash && rows.some(song => (song.hash ?? song.Hash ?? song.FileHash) === firstHash)) throw new Error('歌单分页重复，请重试');
+        rows.push(...next);
+        if (next.length < 200 && !(total > rows.length)) break;
+      }
       const title = String(data?.name || data?.list_name || `酷狗歌单 ${id}`).trim();
       return {
         platform: 'kugou',
@@ -532,6 +586,7 @@ function createPlaylistImporterRegistry(deps = {}) {
         title: title.slice(0, 200),
         sourceUrl: url.href,
         tracks: rows
+          .filter(s => s && typeof s === 'object')
           .map(s => {
             const hash = String(s.hash ?? s.Hash ?? s.FileHash ?? '').trim();
             const rawName = String(s.name ?? s.filename ?? s.songname ?? '').trim();
@@ -576,12 +631,12 @@ function createPlaylistImporterRegistry(deps = {}) {
       if (parsed.title === `Spotify 歌单 ${id}` || isGenericPlaylistTitle(parsed.title)) {
         try {
           const oembedUrl = `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/playlist/${id}`)}`;
-          const res = await fetchFn(oembedUrl, {
+          const {res} = await fetchTrusted(oembedUrl, {
             headers: { 'User-Agent': DESKTOP_UA, Accept: 'application/json' },
-            redirect: 'follow',
-          });
+            signal: AbortSignal.timeout(20000),
+          }, fetchFn);
           if (res?.ok) {
-            const meta = JSON.parse(await res.text());
+            const meta = JSON.parse(await readLimitedText(res));
             const oembedTitle = pickPlaylistTitle([meta?.title], '');
             if (oembedTitle) parsed.title = oembedTitle.slice(0, 200);
           }
@@ -603,14 +658,13 @@ function createPlaylistImporterRegistry(deps = {}) {
     },
     async importPlaylist(url, id) {
       const cleanUrl = `https://music.apple.com${url.pathname}`;
-      const res = await fetchFn(cleanUrl, {
+      const {res, url:finalUrl} = await fetchTrusted(cleanUrl, {
         headers: { 'User-Agent': DESKTOP_UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
-        redirect: 'follow',
         signal: AbortSignal.timeout(20000),
-      });
-      const html = res?.ok ? await res.text() : '';
+      }, fetchFn);
+      const html = res?.ok ? await readLimitedText(res) : '';
       const origRegion = url.pathname.match(/^\/([a-z]{2})(?=\/playlist\/)/i)?.[1]?.toLowerCase() || '';
-      const targetRegion = detectAppleRedirectRegion(res, html, origRegion);
+      const targetRegion = detectAppleRedirectRegion({status:res?.status,url:finalUrl.href,headers:res?.headers}, html, origRegion);
       if (targetRegion) {
         const rewrittenUrl = `https://music.apple.com${url.pathname.replace(/^\/[a-z]{2}(?=\/playlist\/)/i, `/${targetRegion}`)}`;
         return parseAppleMusicHtml(await fetchHtml(rewrittenUrl, fetchFn), id, rewrittenUrl);

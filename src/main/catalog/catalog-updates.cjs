@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ipcMain, net } = require('electron');
+const { readLimitedJson } = require('./read-limited-json.cjs');
 
 const REMOTE_CATALOG_URL =
   'https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/catalog-updates.json';
@@ -90,9 +91,9 @@ async function syncCatalogUpdates(cacheFile, fetchFn) {
       signal: AbortSignal.timeout(8000),
     });
     if (!res?.ok) return cached;
-    const text = await res.text();
-    if (text.length > 512 * 1024) return cached;
-    const fresh = parseCatalogUpdates(JSON.parse(text));
+    const raw = await readLimitedJson(res);
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.releases)) return cached;
+    const fresh = parseCatalogUpdates(raw);
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
     fs.writeFileSync(cacheFile, JSON.stringify(fresh, null, 2), 'utf8');
     return fresh;

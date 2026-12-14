@@ -379,7 +379,16 @@ export function mountTsukiScene(
     exitBtn.textContent = t('返回播放页');
     exitBtn.onclick = () => closeScene(true);
 
-    controls.append(zhBtn, winModeBtn, exitBtn);
+    const recordBtn = document.createElement('button');
+    recordBtn.type = 'button';
+    recordBtn.className = 'tsuki-ctrl-btn';
+    recordBtn.textContent = t('录制视频');
+    recordBtn.title = t('设置清晰度并将当前主题画面导出为视频');
+    recordBtn.onclick = () => {
+      window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: false } }));
+    };
+
+    controls.append(zhBtn, winModeBtn, recordBtn, exitBtn);
     root.append(pageTurnVeil, layout, kaeruBadge, drawer, controls);
     host.append(root);
     sceneEl = root;

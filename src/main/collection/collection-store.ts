@@ -104,6 +104,17 @@ export class CollectionStore {
  private playlistDetails(id:string){const row=this.db.prepare('SELECT created_at,cover FROM playlist_details WHERE playlist_id=?').get(id);const description=this.db.prepare('SELECT description FROM playlist_descriptions WHERE playlist_id=?').get(id);return {createdAt:(row?.created_at as string|undefined)??null,cover:(row?.cover as string|undefined)??'',description:(description?.description as string|undefined)??''};}
  setPlaylistDescription(id:string,description:string){if(!this.db.prepare('SELECT 1 FROM playlists WHERE id=?').get(id))throw new Error('歌单不存在');this.db.prepare('INSERT INTO playlist_descriptions VALUES(?,?) ON CONFLICT(playlist_id) DO UPDATE SET description=excluded.description').run(id,description);return this.playlists();}
  create(name:string){const id=randomUUID();this.db.exec('BEGIN');try{this.db.prepare('INSERT INTO playlists VALUES(?,?)').run(id,name);this.db.prepare('INSERT INTO playlist_details(playlist_id,created_at) VALUES(?,?)').run(id,new Date().toISOString());this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}return this.playlists();}
+ importPlaylist(name:string,description:string,inputs:unknown[]){
+  const entries=inputs.map(input=>{if(!input||typeof input!=='object')throw new Error('无效的歌单曲目');const item=input as {localId?:unknown;track?:unknown};if(typeof item.localId==='string'&&item.localId.length>0&&item.localId.length<=100&&!item.track)return {localId:item.localId};if(item.track&&!item.localId){const track=likedTrack(item.track);if(!/^(netease|qq|kugou|youtube|spotify|apple):/.test(track.id))throw new Error('请选择在线歌曲');return {track};}throw new Error('无效的歌单曲目');});
+  const id=randomUUID();this.db.exec('BEGIN');try{
+   this.db.prepare('INSERT INTO playlists VALUES(?,?)').run(id,name);
+   this.db.prepare('INSERT INTO playlist_details(playlist_id,created_at) VALUES(?,?)').run(id,new Date().toISOString());
+   this.db.prepare('INSERT INTO playlist_descriptions VALUES(?,?)').run(id,description);
+   const local=this.db.prepare('INSERT INTO playlist_entries VALUES(?,?,?)');const online=this.db.prepare('INSERT INTO playlist_online_entries VALUES(?,?,?,?)');const added=this.db.prepare('INSERT INTO playlist_entry_added(playlist_id,media_id) VALUES(?,?)');
+   entries.forEach((entry,index)=>{const mediaId=entry.localId??entry.track!.id;if(entry.localId)local.run(id,mediaId,index);else online.run(id,mediaId,JSON.stringify(entry.track),index);added.run(id,mediaId);});
+   this.db.exec('COMMIT');
+  }catch(error){this.db.exec('ROLLBACK');throw error;}return this.playlists();
+ }
  renamePlaylist(id:string,name:string){const result=this.db.prepare('UPDATE playlists SET name=? WHERE id=?').run(name,id);if(!result.changes)throw new Error('歌单不存在');return this.playlists();}
  deletePlaylist(id:string){this.db.exec('BEGIN');try{this.db.prepare('DELETE FROM playlist_entries WHERE playlist_id=?').run(id);this.db.prepare('DELETE FROM playlist_descriptions WHERE playlist_id=?').run(id);this.db.prepare('DELETE FROM playlist_details WHERE playlist_id=?').run(id);const result=this.db.prepare('DELETE FROM playlists WHERE id=?').run(id);if(!result.changes)throw new Error('歌单不存在');this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}return this.playlists();}
  setPlaylistCover(id:string,cover:string){this.db.prepare('INSERT INTO playlist_details(playlist_id,cover) VALUES(?,?) ON CONFLICT(playlist_id) DO UPDATE SET cover=excluded.cover').run(id,cover);return this.playlists();}

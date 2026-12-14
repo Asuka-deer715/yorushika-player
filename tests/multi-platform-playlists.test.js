@@ -12,6 +12,20 @@ const {
   createPlaylistImporterRegistry,
 } = require('../src/main/online/playlist-importers.cjs');
 
+test('短链逐跳阻止访问非白名单地址', async () => {
+  const calls=[];
+  const registry=createPlaylistImporterRegistry({fetch:async (url, options)=>{calls.push([url,options.redirect]);return {status:302,headers:{get:()=> 'http://127.0.0.1/private'},body:{cancel:async()=>{}}};}});
+  await assert.rejects(registry.parse('https://163cn.tv/abc'), /受信任/);
+  assert.deepEqual(calls,[['https://163cn.tv/abc','manual']]);
+});
+
+test('网易云长歌单按 offset 获取全部曲目', async () => {
+  const calls=[];
+  const registry=createPlaylistImporterRegistry({neteaseApi:{playlist_detail:async()=>({body:{playlist:{name:'长歌单',trackCount:501}}}),playlist_track_all:async ({offset=0})=>{calls.push(offset);return {body:{songs:Array.from({length:Math.min(300,501-offset)},(_,i)=>({id:offset+i+1,name:`曲目${offset+i}`,ar:[]}))}};}}});
+  const result=await registry.parse('https://music.163.com/playlist?id=12345');
+  assert.equal(result.tracks.length,501);assert.deepEqual(calls,[0,300]);
+});
+
 test('extractUrl 从中文分享文案中提取合法音乐平台链接并拦截非白名单域名', () => {
   const fromShare = extractUrl('分享歌单《夜鹿精选》https://music.163.com/playlist?id=12345678（来自@网易云音乐）');
   assert.equal(fromShare?.href, 'https://music.163.com/playlist?id=12345678');
