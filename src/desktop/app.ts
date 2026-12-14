@@ -109,6 +109,7 @@ player.audio.addEventListener('playing',closeOnlinePlayer);player.video.addEvent
 const audioAnalysis=new SharedAudioAnalysis(player);
 const sceneRecorder=new SceneRecorder(player,notify);
 window.addEventListener('scene-recorder:start',(event:Event)=>{const fullSong=Boolean((event as CustomEvent<{fullSong?:boolean}>).detail?.fullSong);sceneRecorder.openSetup(fullSong);});
+window.addEventListener('open-lyrics-settings',()=>{settingsView.category='lyrics';open('settings');});
 mountPlayerSpectrum(player,document.querySelector<HTMLElement>('.player')!,audioAnalysis);
 const videoSubtitles=new VideoSubtitles(player,window.library,notify,false);
 const catalogView=new CatalogView((item,queue)=>{if(item.kind==='mv'){mvOrigin=null;void player.play(item,queue);open('now');}else void player.play(item,queue);},window.collection,playCatalogOnline,playCatalogMv);
@@ -367,7 +368,7 @@ function render(){
  if(route==='now')element('close-player').onclick=closePlayer;
  if(route==='now'&&player.current)mountStoryCue(page.querySelector<HTMLElement>('.section-heading')!,player.current.id,player.current.name);
  if(route==='now'&&player.current){mountListeningMode(page);}
- if(route==='now'){const button=document.createElement('button');button.className='icon-button playback-settings';button.innerHTML=icon('settings');button.title=t('歌词设置');button.setAttribute('aria-label',t('歌词设置'));button.onclick=()=>{settingsView.category='lyrics';open('settings');};page.append(button);}
+ // 播放页不再放置与标题栏重复的右下角设置齿轮，「歌词设置」已收拢至歌词工具栏「⋯」菜单中
 
 }
 function updateRecords(items:MediaRecord[]){records=items;if(player.current){const updated=items.find(item=>item.id===player.current!.id);if(updated)player.current.name=updated.name;}for(const item of player.queue){const updated=items.find(row=>row.id===item.id);if(updated)item.name=updated.name;}}

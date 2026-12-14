@@ -89,8 +89,8 @@ export class LyricsDisplay {
   host.append(viewport);const tools=document.createElement('div');tools.className='lyric-shortcuts';
   for(const [language,label,title] of [['translation','译','显示中文翻译'],['romaji','音','显示罗马音']] as const){const button=document.createElement('button');button.textContent=t(label);button.title=t(title);button.setAttribute('aria-label',t(title));button.setAttribute('aria-pressed',String(localStorage.getItem('lyrics-'+language)==='true'));button.disabled=!this.data.tracks[language].length;if(button.disabled)button.title=t('当前版本没有')+(language==='translation'?t('翻译'):t('罗马音'));button.onclick=()=>{localStorage.setItem('lyrics-'+language,String(localStorage.getItem('lyrics-'+language)!=='true'));this.render(true);};tools.append(button);}
   const toggle=document.createElement('button');toggle.textContent=t('词');toggle.title=t('显示或隐藏歌词');toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(this.visible));toggle.onclick=()=>{this.visible=!this.visible;viewport.hidden=!this.visible;toggle.setAttribute('aria-pressed',String(this.visible));if(this.visible){this.active=null;this.update(this.time);}};tools.append(toggle);
-  // 次级歌词工具（歌词卡片 / 单句调轴 / 导出 LRC）统一收拢至「⋯」弹出菜单，保持工具栏仅常驻 译 / 音 / 词
-  if(this.onOpenCard||this.api.exportLyrics){
+  // 次级歌词工具（歌词卡片 / 单句调轴 / 导出 LRC / 歌词设置）统一收拢至「⋯」弹出菜单，保持工具栏仅常驻 译 / 音 / 词
+  {
    const more=document.createElement('details');more.className='lyric-more-menu';
    const trigger=document.createElement('summary');trigger.textContent='⋯';trigger.title=t('更多歌词工具');trigger.setAttribute('aria-label',trigger.title);
    if(this.adjustMode)trigger.classList.add('is-active');
@@ -110,6 +110,9 @@ export class LyricsDisplay {
     exp.onclick=()=>{more.open=false;const lrc=formatLyricsLrc(this.data,this.mediaTitle);if(!lrc.trim())return;void this.api.exportLyrics!(lrc,this.mediaTitle||'lyrics').catch(()=>{});};
     menu.append(adjust,exp);
    }
+   const lyricSettings=document.createElement('button');lyricSettings.type='button';lyricSettings.textContent=t('歌词设置');
+   lyricSettings.onclick=()=>{more.open=false;window.dispatchEvent(new Event('open-lyrics-settings'));};
+   menu.append(lyricSettings);
    more.append(trigger,menu);
    tools.append(more);
   }
