@@ -419,34 +419,58 @@ function registerAccounts(root, entry) {
   });
 
   async function readPlaylists(p, currentKey) {
+    const rank = { liked: 0, created: 1, collected: 2 };
     let items = [];
     if (p === 'qq') {
-      const r = await qq('/user/playlist', {}, state.qq);
+      // 并行读取 QQ 音乐内置「我喜欢」总数与用户自建/收藏歌单列表，避免遗漏账户默认我喜欢
+      const [r, likedRes] = await Promise.all([
+        qq('/user/playlist', {}, state.qq),
+        qq('/user/liked-songs', { offset: 0, limit: 1 }, state.qq).catch(() => null),
+      ]);
       if (r.json?.code !== 200 || !Array.isArray(r.json.playlist)) throw Error('读取 QQ 歌单失败');
-      items = r.json.playlist
-        .map(x => {
-          const tid = x.tid && Number(x.tid) > 0 ? String(x.tid) : '';
-          const dirid = x.dirid !== undefined && Number(x.dirid) > 0 ? `dir:${x.dirid}` : '';
-          const id = tid || dirid || String(x.id ?? '');
-          const name = String(x.diss_name ?? x.dissname ?? x.name ?? x.title ?? '').trim();
-          const count = Number(x.song_cnt ?? x.songnum ?? x.song_count ?? x.count ?? 0) || 0;
-          return { id, name, count };
-        })
-        .filter(x => x.id && x.name);
+      const seen = new Set();
+      if (likedRes?.json?.code === 200) {
+        const likedTotal = Number(likedRes.json.total) || (Array.isArray(likedRes.json.songs) ? likedRes.json.songs.length : 0);
+        items.push({ id: 'liked', name: '我喜欢', count: likedTotal, category: 'liked' });
+        seen.add('liked');
+      }
+      for (const x of r.json.playlist) {
+        const dirNum = x.dirid !== undefined ? Number(x.dirid) : 0;
+        const tid = x.tid && Number(x.tid) > 0 ? String(x.tid) : '';
+        const dirid = dirNum > 0 ? `dir:${dirNum}` : '';
+        const id = tid || dirid || String(x.id ?? '');
+        const name = String(x.diss_name ?? x.dissname ?? x.name ?? x.title ?? '').trim();
+        const count = Number(x.song_cnt ?? x.songnum ?? x.song_count ?? x.count ?? 0) || 0;
+        if (!id || !name || seen.has(id)) continue;
+        // dirid=201 是 QQ 音乐“我喜欢”目录；若已由 /user/liked-songs 置顶则避免重复显示
+        const isLikedRow = dirNum === 201 || name === '我喜欢';
+        if (isLikedRow && seen.has('liked')) continue;
+        const isCreated = !isLikedRow && (x.is_created === true || x.owned === true || dirNum > 0);
+        const category = isLikedRow ? 'liked' : isCreated ? 'created' : 'collected';
+        seen.add(id);
+        items.push({ id, name, count, category });
+      }
+      items.sort((a, b) => rank[a.category] - rank[b.category]);
     } else {
       const r = await kugouCall('user_playlist', { cookie: state.kugou, pagesize: 100 });
       const data = r?.body?.data;
       const rows = Array.isArray(data) ? data : (data?.info ?? data?.list ?? data?.listinfo ?? data?.lists);
       if (!Array.isArray(rows)) throw Error('读取酷狗歌单失败');
+      const myUid = String(state.kugou?.userid ?? '');
       items = rows
         .map(x => {
           // 优先使用 global_collection_id，确保可直接传入 playlist_track_all
           const id = String(x.global_collection_id ?? x.listid ?? x.id ?? '').trim();
           const name = String(x.name ?? x.list_name ?? x.title ?? '').trim();
           const count = Number(x.count ?? x.song_count ?? x.songnum ?? 0) || 0;
-          return { id, name, count };
+          const isLiked = Number(x.listid) === 2 || Number(x.type) === 1 || name === '我喜欢';
+          const creatorId = String(x.list_create_userid ?? x.userid ?? '');
+          const isCreated = !isLiked && (Number(x.source) === 1 || (myUid && creatorId === myUid) || x.is_create === 1);
+          const category = isLiked ? 'liked' : isCreated ? 'created' : 'collected';
+          return { id, name, count, category };
         })
-        .filter(x => x.id && x.name);
+        .filter(x => x.id && x.name)
+        .sort((a, b) => rank[a.category] - rank[b.category]);
     }
 
     if (sessionKey(p) !== currentKey) throw Error('账号已切换，请重新读取歌单');
@@ -470,6 +494,22 @@ function registerAccounts(root, entry) {
     if (!sessionKey(p)) throw Error(p === 'qq' ? '请先登录 QQ 音乐' : '请先登录酷狗音乐');
 
     if (p === 'qq') {
+      if (id === 'liked') {
+        // 分页读取 QQ 音乐内置「我喜欢」曲目（最多 5 页 / 500 首）
+        const collected = [];
+        let offset = 0;
+        for (let page = 0; page < 5; page++) {
+          const r = await qq('/user/liked-songs', { offset, limit: 100 }, state.qq);
+          if (r.json?.code !== 200 || !Array.isArray(r.json.songs)) {
+            if (page === 0) throw Error('无法读取 QQ 我喜欢歌曲');
+            break;
+          }
+          collected.push(...r.json.songs.map(mapQqTrack).filter(Boolean));
+          if (!r.json.more || r.json.songs.length === 0) break;
+          offset += r.json.songs.length;
+        }
+        return collected;
+      }
       const query = id.startsWith('dir:')
         ? { dirid: id.slice(4), offset: 0, limit: 100 }
         : { tid: id, offset: 0, limit: 100 };

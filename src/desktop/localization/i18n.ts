@@ -47,14 +47,22 @@ export function interfaceLanguage(): string {
     ?? 'zh-CN';
 }
 
-export function traditionalInterfaceText(text: string): string {
-  if (interfaceLanguage() !== 'zh-TW') return text;
+function toTaiwanInterfaceText(text: string): string {
   return taiwanTerms.get(text) ?? toTraditional(text).replaceAll('賬號', '帳號').replaceAll('平臺', '平台').replaceAll('鏈接', '連結');
+}
+
+export function traditionalInterfaceText(text: string): string {
+  return t(text);
+}
+
+/** 繁体中文界面下将中文歌词翻译轨转为台湾繁体（直接复用内置 OpenCC，不影响日文原文与本地缓存原档）。 */
+export function localizeLyricTranslation(text: string): string {
+  return interfaceLanguage() === 'zh-TW' && text ? toTraditional(text) : text;
 }
 
 export function t(text: string): string {
   const language = interfaceLanguage();
-  if (language === 'zh-TW') return traditionalInterfaceText(text);
+  if (language === 'zh-TW') return toTaiwanInterfaceText(text);
   const entry = supplementalTranslations[text] ?? translations[text];
   if (language === 'ja') return entry?.[0] ?? text;
   if (language === 'en') return entry?.[1] ?? text;

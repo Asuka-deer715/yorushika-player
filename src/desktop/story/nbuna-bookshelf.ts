@@ -401,7 +401,7 @@ export function mountNbunaBookshelf(
     const workSec = document.createElement('div');
     const workKicker = document.createElement('div');
     workKicker.className = 'bs-kicker';
-    workKicker.textContent = 'ORIGINAL WORK · 原著概要';
+    workKicker.textContent = uiTextTW('ORIGINAL WORK · 原著概要');
     const desc = document.createElement('p');
     desc.className = 'bs-spread-desc';
     desc.textContent = uiTextTW(entry.synopsis);

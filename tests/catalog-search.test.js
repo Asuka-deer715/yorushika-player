@@ -102,3 +102,24 @@ test('本地搜索支持旧名、中文名和确切的歌手资料，错误艺�
   assert.deepEqual(searchLocalSongs([prefixed], '幻灯 第二夜'), []);
   assert.deepEqual(searchLocalSongs([prefixed], '第二夜'), [prefixed]);
 });
+
+test('首次检索后仍能搜到远端新歌，不生成空白图录或误解锁旧专辑', async () => {
+  const { applyRemoteReleases } = await import('../dist/browser/desktop/catalog/catalog-data.js');
+  const release = (id, name, track) => ({
+    id, name, tracks: [track], category: 'band', date: '2026-12-20', source: 'https://yorushika.com/',
+  });
+  const earlier = findPage('6', '藍二乗');
+  const pages = exhibition().length;
+  assert.deepEqual(ids('新曲テスト'), []);
+  const song = release('remote-apple-999', '新作テスト', '新曲テスト');
+  assert.equal(applyRemoteReleases([song, song]), 1);
+  assert.deepEqual(ids('新曲テスト'), [song.id]);
+  assert.equal(findPage(song.id, '新曲テスト'), undefined);
+  const second = release('remote-apple-1000', '別盤テスト', '藍二乗');
+  applyRemoteReleases([second]);
+  assert.ok(ids('藍二乗').includes(second.id));
+  assert.equal(uniqueEdition({ title: '藍二乗', artist: 'ヨルシカ' }), undefined);
+  assert.equal(uniqueEdition({ title: '藍二乗', artist: 'ヨルシカ', album: second.name }), undefined);
+  assert.equal(findPage('6', '藍二乗'), earlier);
+  assert.equal(exhibition().length, pages);
+});

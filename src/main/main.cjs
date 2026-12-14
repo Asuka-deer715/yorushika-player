@@ -94,6 +94,7 @@ function createWindow(defaultLanguage) {
     if (url !== entryUrl) event.preventDefault();
   });
   require('./window/auxiliary-windows.cjs').registerAuxiliaryWindows(window, defaultLanguage);
+  require('./window/scene-recorder-ipc.cjs').registerSceneRecorderIpc(window, entryUrl, dataRoot);
   closeBehavior.attach(window);
   window.once('ready-to-show', () => window.show());
   window.loadFile(entryPath);
@@ -122,6 +123,8 @@ app.whenReady().then(() => {
     playerTray?.refreshMenu();
   });
   require('./catalog/catalog-cover-cache.cjs').registerCatalogCoverCache(dataRoot,entryUrl);
+require('./catalog/catalog-updates.cjs').registerCatalogUpdates(dataRoot,entryUrl);
+require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entryUrl);
   require('./home/home-gallery.cjs').registerHomeGallery(dataRoot,entryUrl);
   ipcMain.handle('story:source', async (event, url) => {
     if (event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== entryUrl) throw new Error('不允许的调用来源');
@@ -192,6 +195,7 @@ app.whenReady().then(() => {
   collectionStore = new CollectionStore(path.join(dataRoot, 'library.sqlite'));
   registerCollectionIpc(collectionStore, entryUrl);
   require('./online/youtube-music.cjs').registerYouTubeMusic(dataRoot, entryUrl);
+  require('./online/playlist-importers.cjs').registerPlaylistImporters(entryUrl);
   require('./updates/update-ipc.cjs').registerUpdates(dataRoot,entryUrl);
   require('./sharing/sharing-ipc.cjs').registerSharing(entryUrl);
   sourceStore = new OnlineSourceStore(path.join(dataRoot, 'library.sqlite'));

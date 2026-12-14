@@ -173,7 +173,7 @@ export class OnlinePlaybackFallback {
       const previousId = state.currentId;
       const item: MediaRecord = {
         id: `${platform}:${track.id}`,
-        name: `${track.artist} - ${track.title}`,
+        name: `${track.artist} - ${state.title}`,
         kind: 'audio',
         url: `local-media://${platform}/${track.id}`,
         missing: false,

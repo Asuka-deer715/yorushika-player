@@ -1,4 +1,4 @@
-import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
+import { formatText, traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type {UpdateState} from '../../shared/updates.js';
 import {enhanceSelect} from '../components/soft-select.js';
 /** 更新下载由主进程负责；界面只展示状态，不接触下载URL或文件路径。 */
@@ -20,7 +20,7 @@ export function mountUpdateSettings(host:HTMLElement):()=>void {
   }
   actions.hidden=false;actions.style.display='';
   const busy=['checking','downloading'].includes(state.status);button.disabled=busy;channel.disabled=busy;const trigger=channel.parentElement?.querySelector<HTMLButtonElement>('.soft-select-trigger');if(trigger)trigger.disabled=busy;cancel.hidden=state.status!=='downloading';notes.hidden=!state.notes;text.textContent=state.notes??'';
-  status.textContent=state.status==='checking'?current+uiTextTW(' · 正在检查…'):state.status==='available'?`${current} · 可更新至 ${state.version}（${((state.size??0)/1048576).toFixed(1)} MiB）`:state.status==='downloading'?`${current}${uiTextTW(" · 已下载 ")}${((state.received??0)/1048576).toFixed(1)} / ${((state.size??0)/1048576).toFixed(1)} MiB`:state.status==='ready'?`${current} · ${state.version}${uiTextTW(" 已校验。安装将退出播放器并保留个人数据。")}`:state.status==='error'?current+' · '+state.error:current+(state.checked?uiTextTW(' · 未发现所选通道的新版本'):uiTextTW(' · 点击检查更新'));
+  status.textContent=state.status==='checking'?current+uiTextTW(' · 正在检查…'):state.status==='available'?formatText('{1} · 可更新至 {2}（{3} MiB）',current,state.version??'',((state.size??0)/1048576).toFixed(1)):state.status==='downloading'?`${current}${uiTextTW(" · 已下载 ")}${((state.received??0)/1048576).toFixed(1)} / ${((state.size??0)/1048576).toFixed(1)} MiB`:state.status==='ready'?`${current} · ${state.version}${uiTextTW(" 已校验。安装将退出播放器并保留个人数据。")}`:state.status==='error'?current+' · '+state.error:current+(state.checked?uiTextTW(' · 未发现所选通道的新版本'):uiTextTW(' · 点击检查更新'));
   button.textContent=state.status==='ready'?uiTextTW('退出并安装'):state.status==='available'?uiTextTW('下载更新'):uiTextTW('检查更新');
  };
  button.onclick=async()=>{button.disabled=true;try{if(state.status==='ready')await window.updates.install();else render(await (state.status==='available'?window.updates.download():window.updates.check(channel.value as 'stable'|'preview')));}catch(error){status.textContent=(error as Error).message;button.disabled=false;}};

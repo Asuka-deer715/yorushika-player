@@ -7,7 +7,7 @@ import { PlatformLyrics } from '../online/platform-lyrics';
 import type { LyricProvider } from '../../shared/collection';
 import { OnlineLyrics } from '../online/online-lyrics';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { CollectionStore } from './collection-store';
 import { parseLyrics, type LyricLanguage } from '../../shared/collection';
 export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
@@ -41,9 +41,11 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('collection:liked',e=>{auth(e);return store.likedTracks();});
  ipcMain.handle('collection:like',(e,track,liked)=>{auth(e);if(typeof liked!=='boolean')throw Error('无效的收藏状态');return store.setLikedTrack(track,liked);});
  ipcMain.handle('collection:create',(e,name:unknown)=>{auth(e);if(typeof name!=='string'||!name.trim()||name.trim().length>80)throw new Error('歌单名称需要为 1–80 个字符');return store.create(name.trim());});
+ ipcMain.handle('collection:import-playlist',(e,name:unknown,description:unknown,entries:unknown)=>{auth(e);if(typeof name!=='string'||!name.trim()||name.trim().length>80||typeof description!=='string'||description.length>2000||!Array.isArray(entries)||entries.length>10000)throw new Error('无效的歌单内容');return store.importPlaylist(name.trim(),description.trim(),entries);});
  ipcMain.handle('collection:delete',(e,p)=>{auth(e);return store.deletePlaylist(id(p));});
  ipcMain.handle('collection:add',(e,p,items)=>{auth(e);return store.add(id(p),ids(items));});
  ipcMain.handle('collection:add-online',(e,p,track:unknown)=>{auth(e);return store.addOnline(id(p),track);});
+ ipcMain.handle('collection:add-online-batch',(e,p,tracks:unknown)=>{auth(e);if(!Array.isArray(tracks))throw new Error('无效的在线曲目列表');return store.addOnlineBatch(id(p),tracks);});
  ipcMain.handle('collection:remove',(e,p,items)=>{auth(e);return store.remove(id(p),ids(items));});
  ipcMain.handle('collection:reorder',(e,p,items)=>{auth(e);return store.reorder(id(p),ids(items));});
  ipcMain.handle('lyrics:platform-search',async(e,source,title,artist)=>{auth(e);const p=provider(source);if(typeof title!=='string'||!title.trim()||title.length>200||typeof artist!=='string'||artist.length>200)throw new Error('请填写有效的歌曲名和歌手');return platformSearch.search(p,title.trim(),artist.trim());});
@@ -53,4 +55,5 @@ export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  ipcMain.handle('lyrics:get',(e,media)=>{auth(e);return store.lyrics(id(media));});
  ipcMain.handle('lyrics:offset',(e,media,offset)=>{auth(e);if(typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>600000)throw new Error('偏移范围为正负 600 秒');store.setOffset(id(media),offset);});
  ipcMain.handle('lyrics:import',async(e,media,language:LyricLanguage)=>{auth(e);id(media);if(!['original','translation','romaji'].includes(language))throw new Error('无效的歌词语言');const selected=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:nativeInterfaceText('歌词','歌詞'),extensions:['lrc','txt']}]});if(selected.canceled)return store.lyrics(media);const file=selected.filePaths[0];if((await stat(file)).size>2*1024*1024)throw new Error('歌词文件不能超过 2 MB');const lines=parseLyrics(await readFile(file,'utf8'));if(!lines.length)throw new Error('文件中没有可显示的歌词');return store.saveLyrics(media,language,lines);});
+ ipcMain.handle('lyrics:export',async(e,content:unknown,suggestedName:unknown)=>{auth(e);if(typeof content!=='string'||!content.trim()||content.length>2*1024*1024)throw new Error('没有可导出的歌词内容');const safeBase=(typeof suggestedName==='string'?suggestedName:'lyrics').replace(/[<>:"/\\|?*\x00-\x1f]+/g,'_').trim().slice(0,80)||'lyrics';const selected=await dialog.showSaveDialog({defaultPath:safeBase.endsWith('.lrc')?safeBase:`${safeBase}.lrc`,filters:[{name:nativeInterfaceText('LRC 歌词','LRC 歌詞'),extensions:['lrc']}]});if(selected.canceled||!selected.filePath)return false;await writeFile(selected.filePath,content,'utf8');return true;});
 }

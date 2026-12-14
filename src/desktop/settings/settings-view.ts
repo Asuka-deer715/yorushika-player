@@ -41,6 +41,18 @@ export class SettingsView {
     void window.windowSettings.getCloseBehavior().then(mode=>{if(!select.isConnected)return;select.value=mode;select.disabled=false;enhanceSelect(select);}).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('无法读取关闭行为设置');});
     select.onchange=()=>{const mode=select.value as 'ask'|'tray'|'quit';void window.windowSettings.setCloseBehavior(mode).catch(()=>{panel.querySelector('.close-setting-status')!.textContent=t('保存失败，请重试');});};
     const guide=document.createElement('div');guide.className='setting';guide.innerHTML=translateMarkup('<span>界面引导<small>快速回顾播放页沉浸场景、歌词书签与多平台音源的常用入口（首次启动会自动展示）。</small></span><button type="button" class="quiet">查看引导</button>');guide.querySelector('button')!.onclick=()=>showOnboarding();panel.append(guide);
+    if(window.sceneRecorder){
+     const recRow=document.createElement('div');recRow.className='setting';
+     recRow.innerHTML=`<span>${uiTextTW('录制视频保存位置')}<small class="recorder-dir-text">${uiTextTW('读取中…')}</small></span><div class="row-actions"><button type="button" class="quiet" data-choose-rec-dir>${uiTextTW('选择目录')}</button><button type="button" class="quiet" data-open-rec-dir>${uiTextTW('打开文件夹')}</button></div>`;
+     const dirText=recRow.querySelector<HTMLElement>('.recorder-dir-text')!;
+     void window.sceneRecorder.getSaveDir().then(dir=>{if(dirText.isConnected)dirText.textContent=dir;}).catch(()=>{});
+     recRow.querySelector<HTMLButtonElement>('[data-choose-rec-dir]')!.onclick=async()=>{
+      const next=await window.sceneRecorder?.chooseSaveDir().catch(()=>null);
+      if(next&&dirText.isConnected){dirText.textContent=next;this.notify?.(uiTextTW('已更新录制视频保存位置'),2000);}
+     };
+     recRow.querySelector<HTMLButtonElement>('[data-open-rec-dir]')!.onclick=()=>{void window.sceneRecorder?.openSaveDir().catch(()=>{});};
+     panel.append(recRow);
+    }
     this.cleanupUpdate=mountUpdateSettings(panel);
    }else if(this.category==='appearance'){
     const title=document.createElement('h2');title.textContent=t('外观');panel.append(title);

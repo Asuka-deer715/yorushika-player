@@ -118,14 +118,16 @@ async function fetchNeteasePublicLyrics({ fetchFn, parseLyrics, title, artist })
     });
     if (!hit) return empty;
 
-    const lRes = await fetchFn(`https://music.163.com/api/song/lyric?id=${hit.id}&lv=-1&tv=-1&rv=-1`, {
+    const lRes = await fetchFn(`https://music.163.com/api/song/lyric?id=${hit.id}&lv=-1&tv=-1&rv=-1&yv=-1`, {
       headers: { Referer: 'https://music.163.com/' },
       signal: AbortSignal.timeout(8000),
     });
     if (!lRes.ok) return empty;
     const lJson = await lRes.json();
+    const yrcOriginal = parseLyrics(String(lJson?.yrc?.lyric ?? ''));
+    const lrcOriginal = parseLyrics(String(lJson?.lrc?.lyric ?? ''));
     return {
-      original: parseLyrics(String(lJson?.lrc?.lyric ?? '')),
+      original: yrcOriginal.some(line => line.words?.length) ? yrcOriginal : lrcOriginal,
       translation: parseLyrics(String(lJson?.tlyric?.lyric ?? '')),
       romaji: parseLyrics(String(lJson?.romalrc?.lyric ?? '')),
     };

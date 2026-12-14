@@ -289,16 +289,23 @@ function createNetease(root, entryUrl) {
       const file = path.join(lyricCacheDir, id + '.json');
       try {
         const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (cached?.tracks && ['original', 'translation', 'romaji'].every(k => Array.isArray(cached.tracks[k]))) {
+        if (
+          cached?.tracks &&
+          ['original', 'translation', 'romaji'].every(k => Array.isArray(cached.tracks[k])) &&
+          (cached.yrcChecked || cached.tracks.original.some(line => line?.words?.length))
+        ) {
           return cached;
         }
       } catch {}
-      const r = await call(api.lyric, { id, cookie });
+      const r = await call(api.lyric_new || api.lyric, { id, cookie });
       const parse = require('../../../dist/shared/collection.js').parseLyrics;
+      const yrcOriginal = parse(r.body?.yrc?.lyric ?? '');
+      const lrcOriginal = parse(r.body?.lrc?.lyric ?? '');
       const data = {
         offset: 0,
+        yrcChecked: true,
         tracks: {
-          original: parse(r.body?.lrc?.lyric ?? ''),
+          original: yrcOriginal.some(line => line.words?.length) ? yrcOriginal : lrcOriginal,
           translation: parse(r.body?.tlyric?.lyric ?? ''),
           romaji: parse(r.body?.romalrc?.lyric ?? ''),
         },
@@ -329,7 +336,15 @@ function createNetease(root, entryUrl) {
       const r = await call(api.user_playlist, { uid, cookie: current, limit: 100 });
       if (cookie !== current) throw Error('账号已切换，请重新读取歌单');
       if (r.body?.code !== 200 || !Array.isArray(r.body.playlist)) throw Error('无法读取歌单');
-      const items = r.body.playlist.map(p => ({ id: String(p.id), name: String(p.name), count: Number(p.trackCount) || 0 }));
+      const rank = { liked: 0, created: 1, collected: 2 };
+      const items = r.body.playlist
+        .map(p => {
+          const isLiked = Number(p.specialType) === 5;
+          const isOwned = !p.subscribed && (p.userId === undefined || String(p.userId) === String(uid));
+          const category = isLiked ? 'liked' : isOwned ? 'created' : 'collected';
+          return { id: String(p.id), name: String(p.name), count: Number(p.trackCount) || 0, category };
+        })
+        .sort((a, b) => rank[a.category] - rank[b.category]);
       playlistCache = { cookie: current, items, until: Date.now() + 60000 };
       return items;
     });

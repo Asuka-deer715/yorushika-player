@@ -360,26 +360,49 @@ export function mountProfileView(
         content.textContent = uiTextTW('没有可显示的歌单。');
         return;
       }
-      for (const list of playlists) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'profile-playlist';
-        const art = document.createElement('span');
-        art.className = 'profile-playlist-art';
-        art.textContent = '♫';
-        const info = document.createElement('span');
-        info.className = 'profile-playlist-info';
-        const name = document.createElement('strong');
-        name.textContent = list.name;
-        const count = document.createElement('small');
-        count.textContent = `${NAMES[active]} · ${list.count} 首`;
-        info.append(name, count);
-        const arrow = document.createElement('span');
-        arrow.className = 'profile-playlist-arrow';
-        arrow.textContent = '→';
-        b.append(art, info, arrow);
-        b.onclick = () => void openPlaylist(active, list);
-        content.append(b);
+      // 按「账户我喜欢 / 我创建的歌单 / 收藏的歌单」分组展示，方便快速找到自己的歌单
+      const groups: Array<{ key: 'liked' | 'created' | 'collected'; label: string }> = [
+        { key: 'liked', label: uiTextTW('♥ 账户我喜欢') },
+        { key: 'created', label: uiTextTW('我创建的歌单') },
+        { key: 'collected', label: uiTextTW('收藏的歌单') },
+      ];
+      const hasCategory = playlists.some(item => item.category);
+      const renderItems = (rows: typeof playlists) => {
+        for (const list of rows) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'profile-playlist';
+          const art = document.createElement('span');
+          art.className = 'profile-playlist-art';
+          art.textContent = list.category === 'liked' ? '♥' : '♫';
+          const info = document.createElement('span');
+          info.className = 'profile-playlist-info';
+          const name = document.createElement('strong');
+          name.textContent = list.name;
+          const count = document.createElement('small');
+          const tag = list.category === 'liked' ? uiTextTW('我喜欢') : list.category === 'created' ? uiTextTW('自建') : list.category === 'collected' ? uiTextTW('收藏') : '';
+          count.textContent = tag ? `${NAMES[active]} · ${tag} · ${list.count} 首` : `${NAMES[active]} · ${list.count} 首`;
+          info.append(name, count);
+          const arrow = document.createElement('span');
+          arrow.className = 'profile-playlist-arrow';
+          arrow.textContent = '→';
+          b.append(art, info, arrow);
+          b.onclick = () => void openPlaylist(active, list);
+          content.append(b);
+        }
+      };
+      if (!hasCategory) {
+        renderItems(playlists);
+      } else {
+        for (const group of groups) {
+          const matched = playlists.filter(item => (item.category ?? 'created') === group.key);
+          if (!matched.length) continue;
+          const heading = document.createElement('p');
+          heading.className = 'profile-eyebrow';
+          heading.textContent = `${group.label}（${matched.length}）`;
+          content.append(heading);
+          renderItems(matched);
+        }
       }
     } catch {
       if (host.isConnected && request === generation) {

@@ -1,0 +1,14 @@
+# 首页内置专辑封面
+
+图片来自ヨルシカ官方网站对应发行页，经等比缩小转存为 WebP，供首页展示。
+
+| 文件 | 官方发行页 |
+| --- | --- |
+| music.webp | https://yorushika.com/discography/detail/6/ |
+| elma.webp | https://yorushika.com/discography/detail/2/ |
+| plagiarism.webp | https://yorushika.com/discography/detail/15/ |
+| creation.webp | https://yorushika.com/discography/detail/18/ |
+| magic-lantern.webp | https://yorushika.com/discography/detail/30/ |
+| second-person.webp | https://yorushika.com/discography/detail/70/ |
+
+封面权利归原权利人所有。这些图片不属于项目代码的 MIT 授权。

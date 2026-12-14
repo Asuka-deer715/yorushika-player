@@ -1,4 +1,4 @@
-import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
+import { interfaceLanguage, t, traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {mountTsukiHomeLyrics} from './tsuki-home-lyrics.js';
 import type { MediaRecord } from '../../shared/library.js';
 import {mountTsukiHomeEntrance} from './tsuki-home-entrance.js';
@@ -6,14 +6,16 @@ import {bookmarkOnTrack, mountTsukiProgress} from './tsuki-home-progress.js';
 import { bookmarks } from '../lyrics/bookmarks.js';
 import { likedSourceLabel, savedTrackLabel } from '../playlists/liked-tracks.js';
 import { releases, normalize } from '../catalog/catalog-data.js';
-import { t } from '../localization/i18n.js';
 import type { HomeViewDeps } from './home-view.js';
 
 /** 记住月步首页左下栏当前选中的标签 */
 let tsukiHomeTab: 'liked' | 'recent' | null = null;
 
-/** 将当前日期格式化为中文月日（如「十二月十日」） */
+/** 将当前日期格式化为对应语言的雅致月日（中文/日文「十二月十日」，英文「Dec 14」） */
 function formatChineseDate(date = new Date()): string {
+  if (interfaceLanguage().startsWith('en')) {
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
   const digits = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
   const toCn = (n: number): string => {
     if (n <= 9) return digits[n];
@@ -119,11 +121,22 @@ export function mountTsukiHomeView(host: HTMLElement, deps: HomeViewDeps): void 
   const vtitle = document.createElement('div');
   vtitle.className = 'tsuki-home-vtitle';
   vtitle.setAttribute('aria-label', `${t('让故事，')}${t('在旋律里继续')}`);
-  // 朝右向内环抱中央行走少女剪影的「(」同心圆弧排印：内圈靠右短句，外圈靠左长句
-  vtitle.append(
-    buildArcVerticalLine(t('让故事，'), 16, true),
-    buildArcVerticalLine(t('在旋律里继续'), 26, true),
-  );
+  // 英文模式采用月轮内横排两行诗歌排版，避免逐字母竖排拉长越界；中日文保持「(」同心圆弧竖排
+  if (interfaceLanguage().startsWith('en')) {
+    const line1 = document.createElement('p');
+    line1.className = 'tsuki-home-hline';
+    line1.textContent = t('让故事，');
+    const line2 = document.createElement('p');
+    line2.className = 'tsuki-home-hline';
+    line2.textContent = t('在旋律里继续');
+    vtitle.append(line1, line2);
+  } else {
+    // 朝右向内环抱中央行走少女剪影的「(」同心圆弧排印：内圈靠右短句，外圈靠左长句
+    vtitle.append(
+      buildArcVerticalLine(t('让故事，'), 16, true),
+      buildArcVerticalLine(t('在旋律里继续'), 26, true),
+    );
+  }
 
   const posterBtn = document.createElement('button');
   posterBtn.type = 'button';

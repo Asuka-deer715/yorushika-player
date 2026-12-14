@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('interfacePreferences', {
 contextBridge.exposeInMainWorld('youtubeMusic', {
   info: () => ipcRenderer.invoke('youtube-music:info'),
   validate: (input: string) => ipcRenderer.invoke('youtube-music:validate', input),
+  preview: (input: string) => ipcRenderer.invoke('youtube-music:preview', input),
   openPlaylist: (id: string) => ipcRenderer.invoke('youtube-music:open-playlist', id),
   openSong: (id: string) => ipcRenderer.invoke('youtube-music:open-song', id),
   link: () => ipcRenderer.invoke('youtube-music:link'),
@@ -50,9 +51,9 @@ const collection: CollectionApi = {
  renamePlaylist:(id,name)=>ipcRenderer.invoke('collection:rename',id,name),setPlaylistCover:(id,cover)=>ipcRenderer.invoke('collection:cover',id,cover),reorderPlaylist:(id,mediaIds)=>ipcRenderer.invoke('collection:reorder',id,mediaIds),
  setPlaylistDescription:(id,description)=>ipcRenderer.invoke('collection:description',id,description),
  likedTracks:()=>ipcRenderer.invoke('collection:liked'),setLikedTrack:(track,liked)=>ipcRenderer.invoke('collection:like',track,liked),
- playlists:()=>ipcRenderer.invoke('collection:list'),createPlaylist:name=>ipcRenderer.invoke('collection:create',name),deletePlaylist:id=>ipcRenderer.invoke('collection:delete',id),
- addToPlaylist:(id,items)=>ipcRenderer.invoke('collection:add',id,items),addOnlineToPlaylist:(id,track)=>ipcRenderer.invoke('collection:add-online',id,track),removeFromPlaylist:(id,items)=>ipcRenderer.invoke('collection:remove',id,items),
- lyrics:id=>ipcRenderer.invoke('lyrics:get',id),importLyrics:(id,language)=>ipcRenderer.invoke('lyrics:import',id,language),setOffset:(id,offset)=>ipcRenderer.invoke('lyrics:offset',id,offset),
+ playlists:()=>ipcRenderer.invoke('collection:list'),createPlaylist:name=>ipcRenderer.invoke('collection:create',name),importPlaylist:(name,description,entries)=>ipcRenderer.invoke('collection:import-playlist',name,description,entries),deletePlaylist:id=>ipcRenderer.invoke('collection:delete',id),
+ addToPlaylist:(id,items)=>ipcRenderer.invoke('collection:add',id,items),addOnlineToPlaylist:(id,track)=>ipcRenderer.invoke('collection:add-online',id,track),addOnlineBatchToPlaylist:(id,tracks)=>ipcRenderer.invoke('collection:add-online-batch',id,tracks),removeFromPlaylist:(id,items)=>ipcRenderer.invoke('collection:remove',id,items),
+ lyrics:id=>ipcRenderer.invoke('lyrics:get',id),importLyrics:(id,language)=>ipcRenderer.invoke('lyrics:import',id,language),exportLyrics:(content,suggestedName)=>ipcRenderer.invoke('lyrics:export',content,suggestedName),setOffset:(id,offset)=>ipcRenderer.invoke('lyrics:offset',id,offset),
 };
 contextBridge.exposeInMainWorld('collection',collection);
 
@@ -110,6 +111,34 @@ const listenTogether:ListenTogetherApi={
 contextBridge.exposeInMainWorld('listenTogether',listenTogether);
 
 import type { ProjectLinksApi, LyricCardAssetsApi } from '../shared/sharing';
+import type { PlaylistImportApi } from '../shared/playlist-import';
+import type { CatalogUpdatesApi } from '../shared/catalog-updates';
+import type { CommunityFanartApi } from '../shared/community-fanart';
+import type { SceneRecorderApi } from '../shared/scene-recorder';
+const playlistImport: PlaylistImportApi = {
+  supportedPlatforms: () => ipcRenderer.invoke('playlist-import:platforms'),
+  parse: input => ipcRenderer.invoke('playlist-import:parse', input),
+  openExternal: url => ipcRenderer.invoke('playlist-import:open-external', url),
+};
+contextBridge.exposeInMainWorld('playlistImport', playlistImport);
+const catalogUpdates: CatalogUpdatesApi = {
+  sync: () => ipcRenderer.invoke('catalog:remote-updates'),
+};
+contextBridge.exposeInMainWorld('catalogUpdates', catalogUpdates);
+const communityFanart: CommunityFanartApi = {
+  list: () => ipcRenderer.invoke('fanart:community-list'),
+  openSubmit: () => ipcRenderer.invoke('fanart:open-submit'),
+  openSource: url => ipcRenderer.invoke('fanart:open-source', url),
+};
+contextBridge.exposeInMainWorld('communityFanart', communityFanart);
+const sceneRecorder: SceneRecorderApi = {
+  windowSourceId: () => ipcRenderer.invoke('recorder:window-source'),
+  getSaveDir: () => ipcRenderer.invoke('recorder:get-dir'),
+  chooseSaveDir: () => ipcRenderer.invoke('recorder:choose-dir'),
+  openSaveDir: () => ipcRenderer.invoke('recorder:open-dir'),
+  saveVideo: (bytes, suggestedName) => ipcRenderer.invoke('recorder:save-video', bytes, suggestedName),
+};
+contextBridge.exposeInMainWorld('sceneRecorder', sceneRecorder);
 const projectLinks: ProjectLinksApi = {
   list: () => ipcRenderer.invoke('project-links:list'),
   open: key => ipcRenderer.invoke('project-links:open', key),

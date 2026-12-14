@@ -281,7 +281,16 @@ export function mountWindowTrain(
     };
     popClose.onclick = () => setPopoverOpen(false);
 
-    controls.append(status, stopToggle, lyricSettingsBtn);
+    const recordBtn = document.createElement('button');
+    recordBtn.type = 'button';
+    recordBtn.className = 'train-scene-status';
+    recordBtn.textContent = uiTextTW('录制视频');
+    recordBtn.title = uiTextTW('设置清晰度并将当前主题画面导出为视频');
+    recordBtn.onclick = () => {
+      window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: false } }));
+    };
+
+    controls.append(status, stopToggle, lyricSettingsBtn, recordBtn);
 
     stage.append(windows, image, lightSweep, ambientGlow, gripsCanvas, lyric);
     scene.append(stage, dismiss, controls, lyricPopover);

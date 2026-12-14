@@ -2,7 +2,7 @@ import type { MediaRecord } from '../../shared/library.js';
 import { displayCatalogTitle, songKey } from '../../shared/song-aliases.js';
 import { toTraditional } from '../localization/i18n.js';
 import { canonicalArtist } from '../online/track-editions.js';
-import { atlasArtist, atlasDate, exhibition, recordingCredit, type AtlasPage } from '../story/atlas-editions.js';
+import { atlasArtist, atlasDate, catalogPages, recordingCredit, type AtlasPage } from '../story/atlas-editions.js';
 import { tieIns } from '../story/tie-ins.js';
 import { albumTerms, artistTerms, collections, trackTerms } from './catalog-terms.js';
 
@@ -85,9 +85,19 @@ export function catalogEntry(page: AtlasPage) {
   return entry;
 }
 
-let rows: Entry[] | undefined;
+const rows: Entry[] = [];
+const titled = new Map<string, Entry[]>();
 function catalogRows() {
-  return rows ??= exhibition().map(catalogEntry);
+  const pages = catalogPages();
+  while (rows.length < pages.length) {
+    const row = catalogEntry(pages[rows.length]);
+    rows.push(row);
+    for (const key of row.page.aliases) {
+      if (!titled.has(key)) titled.set(key, []);
+      titled.get(key)!.push(row);
+    }
+  }
+  return rows;
 }
 
 // A single result opens one release. Separate roles and editions retain
@@ -111,16 +121,8 @@ export function searchCatalog(query: string) {
   });
 }
 
-const titled = new Map<string, Entry[]>();
 function entriesByTitle(title: string) {
-  if (!titled.size) {
-    for (const row of catalogRows()) {
-      for (const key of row.page.aliases) {
-        if (!titled.has(key)) titled.set(key, []);
-        titled.get(key)!.push(row);
-      }
-    }
-  }
+  catalogRows();
   return titled.get(songKey(title)) ?? [];
 }
 

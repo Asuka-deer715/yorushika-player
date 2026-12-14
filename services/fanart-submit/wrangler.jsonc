@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fanart",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-14",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "SUBMIT_EMAIL": "1245613770@qq.com"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "FANART_KV",
+      "id": "79249e136d5b4e5299141ce98fe761cf"
+    }
+  ]
+}

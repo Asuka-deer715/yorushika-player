@@ -29,7 +29,7 @@ export class PlatformLyrics {
     const qq = source.platform === 'qq';
     const url = qq
       ? 'https://u.y.qq.com/cgi-bin/musicu.fcg'
-      : `https://music.163.com/api/song/lyric?id=${source.remoteId}&lv=-1&tv=-1&rv=-1`;
+      : `https://music.163.com/api/song/lyric?id=${source.remoteId}&lv=-1&tv=-1&rv=-1&yv=-1`;
     // Electron 44 的 net.fetch 携带 Referer/Origin POST QQ 音乐接口会被 ERR_BLOCKED_BY_CLIENT 拦截，使用主进程内置 fetch
     const fetchFn = qq ? globalThis.fetch : net.fetch;
     const response = await fetchFn(
@@ -71,11 +71,14 @@ export class PlatformLyrics {
     if (!response.ok) throw new Error(`平台请求失败（${response.status}），已有歌词未修改`);
     const payload = (await response.json()) as Record<string, any>;
     const data = qq ? payload.req_0?.data : payload;
-    const original = qq ? data?.lyric : data?.lrc?.lyric;
+    // 网易云优先采用带逐字起止时间的 yrc，无 yrc 时自动使用普通 lrc
+    const yrcOriginal = !qq ? parseLyrics(decodeLyricText(data?.yrc?.lyric, false)) : [];
+    const lrcOriginal = parseLyrics(decodeLyricText(qq ? data?.lyric : data?.lrc?.lyric, qq));
+    const original = yrcOriginal.some(line => line.words?.length) ? yrcOriginal : lrcOriginal;
     const translation = qq ? data?.trans : data?.tlyric?.lyric;
     const romaji = qq ? data?.roma : data?.romalrc?.lyric;
     const tracks = {
-      original: parseLyrics(decodeLyricText(original, qq)),
+      original,
       translation: parseLyrics(decodeLyricText(translation, qq)).filter(line => line.text.trim() !== '//'),
       romaji: parseLyrics(decodeLyricText(romaji, qq)).filter(line => line.text.trim() !== '//'),
     };

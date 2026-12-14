@@ -11,7 +11,6 @@ export function mountLyricsLock(root, bridge, t) {
   bridge.onLock(locked => {
     root.classList.toggle('locked', locked);
     unlock.hidden = !locked;
-    if (locked) unlock.focus();
-    else root.querySelector('[data-action="lock"]').focus();
+    if (!locked) root.querySelector('[data-action="lock"]').focus();
   });
 }

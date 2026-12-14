@@ -3,6 +3,7 @@ import { catalogTitleKey, titleAliases, songKey } from '../../shared/song-aliase
 import { canonicalArtist, editionTitleMatches } from '../online/track-editions.js';
 import type { MediaRecord } from '../../shared/library.js';
 import { localRecording, recordingName } from '../../shared/media-name.js';
+import { entry } from './atlas-evidence.js';
 import { chapterForTrack } from './story-volumes.js';
 
 export { recordingName };
@@ -44,12 +45,17 @@ function pagesFor(album: Release) {
 }
 export type AtlasPage = ReturnType<typeof pagesFor>[number];
 
-let pages: AtlasPage[] | undefined;
+// Remote releases are appended after startup. Keep existing page objects stable
+// for an open timeline, and index new editions even when they have no notes.
+const catalog: AtlasPage[] = [];
+const pages: AtlasPage[] = [];
 const lookup = new Map<string, AtlasPage[]>();
-export function exhibition() {
-  if (!pages) {
-    pages = releases.flatMap(pagesFor);
-    for (const page of pages) {
+let indexed = 0;
+export function catalogPages() {
+  while (indexed < releases.length) {
+    for (const page of pagesFor(releases[indexed])) {
+      catalog.push(page);
+      if (entry(page.album.id, page.index)) pages.push(page);
       for (const alias of page.aliases) {
         if (!alias) continue;
         const matches = lookup.get(alias) ?? [];
@@ -57,7 +63,13 @@ export function exhibition() {
         lookup.set(alias, matches);
       }
     }
+    indexed++;
   }
+  return catalog;
+}
+
+export function exhibition() {
+  catalogPages();
   return pages;
 }
 
@@ -68,13 +80,13 @@ export function findPage(releaseId: string, track: string) {
 
 // Never use catalogue order to settle a tie between recordings.
 export function uniqueEdition(credit: { artist?: string; title: string; album?: string }, releaseId?: string) {
-  const all = exhibition();
+  const all = catalogPages();
   const matches = lookup.get(songKey(credit.title)) ?? (credit.album
     ? all.filter(p => editionTitleMatches(credit.title, credit.album, p.track)) : []);
   const artist = credit.artist && canonicalArtist(credit.artist);
   const candidates = matches.filter(p => (!releaseId || p.album.id === releaseId) &&
     (!artist || p.artist === artist) && (!credit.album || credit.album === (p.album.album ?? p.album.name)));
-  if (candidates.length === 1) return candidates[0];
+  if (candidates.length === 1 && pages.includes(candidates[0])) return candidates[0];
 }
 
 // A search hit alone is not a recording credit. Only a confirmed catalogue

@@ -13,8 +13,9 @@ export function createPlaybackMore(player:Player,api:CollectionApi,origin:()=>Me
   const song=item.kind==='audio'?item:origin();
   const audio=song?.id??await api.audioForVideo(item.id);
   if(!audio){panel.replaceChildren();const info=document.createElement('button');info.className='menu-info-heading';info.textContent=t('文件信息');info.onclick=()=>{close();void showMediaInfo(item.id);};panel.append(info);const hint=document.createElement('p');hint.textContent=t('该视频没有关联的本地音频，暂时无法加入歌单。');panel.append(hint);return;}const lists=await api.playlists();if(request!==generation)return;panel.replaceChildren();const info=document.createElement('button');info.className='menu-info-heading';info.textContent=t('文件信息');info.onclick=()=>{close();void showMediaInfo(item.id);};panel.append(info);const heading=document.createElement('strong');heading.textContent=t('加入歌单');panel.append(heading);if(!lists.length){const hint=document.createElement('p');hint.textContent=t('还没有歌单，请先在“我的歌单”中创建。');panel.append(hint);return;}for(const list of lists){const entry=document.createElement('button');entry.type='button';const included=list.mediaIds.includes(audio);entry.textContent=list.name+(included?t(' · 已加入'):'');entry.disabled=included;entry.onclick=async()=>{entry.disabled=true;try{
-   if(song && onlineAudioId(song.id))await api.addOnlineToPlaylist(list.id,song);
+   if(song && (onlineAudioId(song.id)||/^(youtube|spotify|apple):/.test(song.id)))await api.addOnlineToPlaylist(list.id,song);
    else await api.addToPlaylist(list.id,[audio]);
+   window.dispatchEvent(new Event('playlists-changed'));
    notify(t('已加入 ')+list.name,2000);close();}catch{entry.disabled=false;notify(t('加入歌单失败，请重试'),3000);}};panel.append(entry);}}catch{if(request===generation)panel.textContent=t('无法读取歌单，请重试。');}};
  document.addEventListener('pointerdown',event=>{if(!panel.hidden&&!panel.contains(event.target as Node)&&event.target!==button)close();});panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();close();button.focus();}});return button;
 }

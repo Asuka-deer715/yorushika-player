@@ -39,4 +39,6 @@ const verifiedGuestArtists:Record<string,{artist:string;source:string}>={
 };
 for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';const guest=category==='collab-n'||category==='collab-s'?verifiedGuestArtists[name]:undefined;releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),...(guest?{artist:guest.artist}:{}),source:guest?.source??'https://yorushika.com/discography/'});}
 export function normalize(value:string){return value.normalize('NFKC').trim().toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');}
+/** 按 id 去重将远程新发现的作品合并进内置目录，返回新增条目数。 */
+export function applyRemoteReleases(items:Release[]):number{let added=0;const existing=new Set(releases.map(item=>item.id));for(const item of items){if(existing.has(item.id))continue;existing.add(item.id);releases.push(item);added++;}return added;}
 
