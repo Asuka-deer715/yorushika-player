@@ -54,6 +54,8 @@ export function openMultiPlatformPlaylistImport(options: {
   const fieldLabel = document.createElement('label');
   fieldLabel.className = 'ytm-field';
   fieldLabel.textContent = uiTextTW('歌单分享链接');
+  const inputRow = document.createElement('div');
+  inputRow.className = 'ytm-row';
   const input = document.createElement('input');
   input.type = 'text';
   input.placeholder = uiTextTW('https://music.youtube.com/playlist?list=... 或网易云/QQ/酷狗/Spotify/Apple Music 链接');
@@ -62,7 +64,8 @@ export function openMultiPlatformPlaylistImport(options: {
   parseBtn.type = 'submit';
   parseBtn.className = 'primary';
   parseBtn.textContent = uiTextTW('解析歌单');
-  form.append(fieldLabel, input, parseBtn);
+  inputRow.append(input, parseBtn);
+  form.append(fieldLabel, inputRow);
 
   const status = document.createElement('p');
   status.className = 'ytm-status';
@@ -102,7 +105,7 @@ export function openMultiPlatformPlaylistImport(options: {
     previewHost.replaceChildren();
 
     const bar = document.createElement('div');
-    bar.className = 'ytm-form';
+    bar.className = 'ytm-row';
     const titleInput = document.createElement('input');
     titleInput.type = 'text';
     titleInput.value = preview.title;
