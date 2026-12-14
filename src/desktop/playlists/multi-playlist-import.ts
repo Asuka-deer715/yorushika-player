@@ -138,16 +138,22 @@ export function openMultiPlatformPlaylistImport(options: {
         const seenIds = new Set<string>();
         let matchedLocal = 0;
         let directOnline = 0;
+        let externalEntries = 0;
+        let fallbackSeq = 0;
         for (const track of preview.tracks) {
+          const safeTitle = track.title.slice(0, 200);
+          const safeArtist = (track.artist || preview.platformName).slice(0, 200);
+          const displayName = (track.artist ? `${track.artist} - ${track.title}` : track.title).slice(0, 300);
           if (track.mediaId && !seenIds.has(track.mediaId)) {
             seenIds.add(track.mediaId);
             directOnline++;
             onlineTracks.push({
               id: track.mediaId,
-              name: track.artist ? `${track.artist} - ${track.title}` : track.title,
+              name: displayName,
               kind: 'audio',
               url: '',
               missing: false,
+              routing: { title: safeTitle, artist: safeArtist },
             });
             continue;
           }
@@ -161,6 +167,28 @@ export function openMultiPlatformPlaylistImport(options: {
             seenIds.add(localHit.id);
             localIds.push(localHit.id);
             matchedLocal++;
+            continue;
+          }
+          // YouTube / Spotify / Apple Music 未命中本地曲库时，依然完整写入歌单曲目与 routing 信息，
+          // 确保导入后立即完整显示全部曲目，并可在点击播放时按音源顺位自动匹配已登录平台。
+          if (['youtube', 'spotify', 'apple'].includes(preview.platform)) {
+            const rawToken =
+              track.externalUrl?.match(/[?&]v=([A-Za-z0-9_-]{6,40})/)?.[1] ||
+              track.externalUrl?.match(/\/(?:track|song)\/([A-Za-z0-9._-]{4,60})/)?.[1] ||
+              `${preview.playlistId.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 24)}_${++fallbackSeq}`;
+            const extId = `${preview.platform}:${rawToken.slice(0, 80)}`;
+            if (!seenIds.has(extId)) {
+              seenIds.add(extId);
+              externalEntries++;
+              onlineTracks.push({
+                id: extId,
+                name: displayName,
+                kind: 'audio',
+                url: '',
+                missing: false,
+                routing: { title: safeTitle, artist: safeArtist },
+              });
+            }
           }
         }
 
@@ -168,9 +196,7 @@ export function openMultiPlatformPlaylistImport(options: {
         const descParts = [`来源：${preview.platformName}（共 ${preview.tracks.length} 首）`];
         if (directOnline > 0) descParts.push(`已接入在线音源 ${directOnline} 首`);
         if (matchedLocal > 0) descParts.push(`已匹配本地曲库 ${matchedLocal} 首`);
-        if (totalImported < preview.tracks.length) {
-          descParts.push(`其余 ${preview.tracks.length - totalImported} 首可在下方原平台查看或等待后续插件源`);
-        }
+        if (externalEntries > 0) descParts.push(`已收录外部曲目 ${externalEntries} 首（点击按音源顺位匹配播放）`);
         await options.api.setPlaylistDescription(created.id, descParts.join(' · '));
         if (localIds.length > 0) {
           await options.api.addToPlaylist(created.id, localIds);
@@ -180,7 +206,7 @@ export function openMultiPlatformPlaylistImport(options: {
         }
 
         await options.onImported();
-        const doneMsg = formatText('已导入「{1}」（关联可播曲目 {2} / {3} 首）', finalName, totalImported, preview.tracks.length);
+        const doneMsg = formatText('已导入「{1}」（共 {2} 首曲目）', finalName, totalImported);
         options.notify?.(doneMsg);
         dialog.close();
       } catch (error) {
