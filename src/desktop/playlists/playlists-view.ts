@@ -4,7 +4,7 @@ import {mountLikedTracks} from './liked-tracks.js';
 import { playlistSort, setPlaylistSort, type PlaylistSort } from './playlist-sort.js';
 import { previewPlaylistCover } from './playlist-cover-preview.js';
 import { editPlaylistDescription } from './playlist-description-dialog.js';
-import { formatText, t } from '../localization/i18n.js';
+import { formatText, interfaceLanguage, t } from '../localization/i18n.js';
 import { choosePlaylistSongs } from './playlist-add-dialog.js';
 import { playlistSongMenu } from './playlist-song-menu.js';
 import { enhanceSelect } from '../components/soft-select.js';
@@ -19,9 +19,12 @@ const VIEW_MODE_KEY = 'playlists-view-mode';
 const SHELF_ORDER_KEY = 'playlists-shelf-order';
 const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
-/** 将曲目数量格式化为更具书册气质的中文表述。 */
+/** 将曲目数量格式化为更具书册气质的表述；英语与日语模式下使用阿拉伯数字。 */
 function formatBookCount(count: number): string {
   if (count <= 0) return t('尚未收录');
+  if (interfaceLanguage().startsWith('en') || interfaceLanguage().startsWith('ja')) {
+    return formatText('{1} 首', count);
+  }
   if (count <= 10) return `${CN_DIGITS[count]}${t('首')}`;
   return formatText('{1} 首', count);
 }
@@ -200,8 +203,9 @@ export class PlaylistsView {
     heading.textContent = t('我的歌单');
     const totalCount = document.createElement('span');
     totalCount.className = 'pl-total-count';
+    const useCnDigits = !interfaceLanguage().startsWith('en') && !interfaceLanguage().startsWith('ja');
     totalCount.textContent = this.playlists.length
-      ? `${t('共')} ${this.playlists.length <= 10 ? CN_DIGITS[this.playlists.length] : this.playlists.length} ${t('册')}`
+      ? `${t('共')} ${useCnDigits && this.playlists.length <= 10 ? CN_DIGITS[this.playlists.length] : this.playlists.length} ${t('册')}`
       : t('尚未编册');
     titleRow.append(heading, totalCount);
     left.append(kicker, titleRow);

@@ -721,10 +721,12 @@ body.sidebar-collapsed:not(.playback-page) .layout{grid-template-columns:60px mi
 
 /* 「MV 与现场」私密放映厅 × 复古电影票根 × 35mm 胶片卷 */
 .cinema-hall{position:relative;max-width:1240px;margin:0 auto;padding:2px 14px 14px;border-radius:14px;overflow:hidden;background:radial-gradient(ellipse 68% 44% at 48% 0%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 72%),linear-gradient(90deg,color-mix(in srgb,var(--accent) 9%,transparent) 0%,transparent 7%,transparent 93%,color-mix(in srgb,var(--accent) 9%,transparent) 100%);display:flex;flex-direction:column;gap:10px}
-.cinema-header{position:relative;z-index:2;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:20px;padding:2px 6px 6px}
-.cinema-title{margin:0;font-family:GenRyu,GenWan,SourceJP,serif;font-size:31px;font-weight:400;line-height:1.2;letter-spacing:.04em;color:var(--text)}
-.cinema-tabs{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
-.cinema-tab{display:inline-flex;align-items:center;gap:7px;padding:4px 2px;font-family:GenRyu,GenWan,SourceJP,serif;font-size:13.5px;letter-spacing:.08em;color:var(--muted);transition:color .18s ease}
+.cinema-header{position:relative;z-index:2;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;padding:2px 6px 6px}
+.cinema-title{margin:0;font-family:GenRyu,GenWan,SourceJP,serif;font-size:31px;font-weight:400;line-height:1.2;letter-spacing:.04em;color:var(--text);white-space:nowrap}
+.cinema-tabs{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:nowrap;white-space:nowrap}
+html[lang^="en"] .cinema-tabs{gap:10px}
+.cinema-tab{display:inline-flex;align-items:center;gap:6px;padding:4px 2px;font-family:GenRyu,GenWan,SourceJP,serif;font-size:13.5px;letter-spacing:.08em;color:var(--muted);white-space:nowrap;flex-shrink:0;transition:color .18s ease}
+html[lang^="en"] .cinema-tab{font-size:13px;letter-spacing:.02em}
 .cinema-tab:hover,.cinema-tab[aria-pressed=true]{color:var(--text)}
 .cinema-tab-dot{width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .18s ease,box-shadow .18s ease}
 .cinema-tab[aria-pressed=true] .cinema-tab-dot{opacity:1;box-shadow:0 0 8px var(--accent)}
@@ -742,6 +744,7 @@ body.sidebar-collapsed:not(.playback-page) .layout{grid-template-columns:60px mi
 .cinema-stage{position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) minmax(256px,286px);align-items:center;gap:clamp(14px,2vw,26px);padding:6px 8px 2px}
 .cinema-beam{position:absolute;top:-54px;left:18%;right:26%;height:110px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 22%,transparent),color-mix(in srgb,var(--accent) 5%,transparent) 78%,transparent);clip-path:polygon(44% 0%,56% 0%,100% 100%,0% 100%);pointer-events:none;opacity:.55}
 .cinema-hall-sign{writing-mode:vertical-rl;text-orientation:upright;justify-self:center;font-family:GenRyu,GenWan,SourceJP,serif;font-size:12.5px;letter-spacing:.38em;color:var(--muted);opacity:.72;user-select:none}
+html[lang^="en"] .cinema-hall-sign{text-orientation:sideways;letter-spacing:.18em;white-space:nowrap}
 
 .cinema-screen-col{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center}
 .cinema-screen{position:relative;width:100%;max-width:560px;display:flex;flex-direction:column;padding:0;border:1px solid color-mix(in srgb,var(--line) 85%,var(--accent) 15%);border-radius:4px;overflow:hidden;background:#080a0f;box-shadow:0 22px 54px rgba(0,0,0,.44),0 0 42px color-mix(in srgb,var(--accent) 14%,transparent);transition:transform .24s ease,border-color .24s ease}
@@ -1374,6 +1377,7 @@ body:has(.film-scene[data-mat=darkroom]) .player input[type=range]{accent-color:
 .bs-cat-btn.is-active{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .bs-cat-count{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;opacity:.7}
 .bs-search{min-width:230px}
+html[lang^="en"] .bs-search{min-width:280px}
 .bs-search input{width:100%;padding:7px 12px;border:1px solid var(--line);border-radius:2px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;outline:none;transition:border-color .18s}
 .bs-search input:focus{border-color:var(--accent)}
 .bs-search input::placeholder{color:var(--muted);opacity:.75}
@@ -1855,6 +1859,10 @@ body.tsuki-shell-active .player{background:#062573!important;color:#fef3d5!impor
 .tsuki-home-vcol:nth-child(1){margin-top:8px}
 .tsuki-home-vchar{display:inline-block;font-family:"Zen Kurenaido","Klee One","KaiTi","STKaiti","BiauKai",Mincho,GenRyu,Source,serif;font-size:28px;font-weight:400;line-height:1.12;color:var(--text);transform:translateX(var(--hx,0px)) rotate(var(--hr,0deg))}
 .tsuki-home-vchar.is-punct{font-size:22px;margin:-4px 0}
+/* 英文模式下月轮内标语改为优雅的横排两行诗歌排版，不逐字母竖排越界 */
+html[lang^="en"] .tsuki-home-vtitle{flex-direction:column;gap:10px;padding:0 36px;text-align:center;box-sizing:border-box}
+.tsuki-home-hline{margin:0;font-family:Georgia,"Times New Roman",GenRyu,serif;font-size:23px;font-weight:400;font-style:italic;line-height:1.35;letter-spacing:.04em;color:var(--text)}
+.tsuki-home-hline:nth-child(2){font-size:21px;opacity:.92}
 .tsuki-home-horizon{position:absolute;left:0;right:0;bottom:var(--moon-baseline);height:0}
 .tsuki-horizon-line{position:absolute;inset:0 0 auto;height:1px;transform-origin:left center;background:linear-gradient(90deg,color-mix(in srgb,var(--text) 12%,transparent),color-mix(in srgb,var(--text) 62%,transparent) 30%,color-mix(in srgb,var(--text) 42%,transparent) 75%,color-mix(in srgb,var(--text) 8%,transparent));pointer-events:none}
 .tsuki-home-poster{position:absolute;left:0;bottom:0;width:var(--girl-width);height:var(--girl-height);margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--text);cursor:pointer;transform:translateX(0);will-change:transform;transition:transform 750ms cubic-bezier(.22,1,.36,1)}
