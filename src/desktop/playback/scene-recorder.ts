@@ -2,21 +2,87 @@ import type { Player } from './player.js';
 import { t, traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import type {} from '../../shared/scene-recorder.js';
 
+export type RecordingResolution = '720p' | '1080p' | '1440p';
+export type RecordingFps = 30 | 60;
+
+export interface RecordingPreset {
+  resolution: RecordingResolution;
+  fps: RecordingFps;
+}
+
+const PRESET_STORAGE_KEY = 'scene-recorder-preset';
+
+const RESOLUTION_META: Record<RecordingResolution, { label: string; height: number; bps: number }> = {
+  '720p': { label: '720p 高清', height: 720, bps: 8_000_000 },
+  '1080p': { label: '1080p 全高清', height: 1080, bps: 14_000_000 },
+  '1440p': { label: '2K 超清', height: 1440, bps: 22_000_000 },
+};
+
+/** 向下取偶数，确保 H.264 yuv420p 编码器与各播放器完全兼容。 */
+function toEven(value: number): number {
+  const n = Math.max(2, Math.round(value));
+  return n % 2 === 0 ? n : n - 1;
+}
+
+function loadPreset(): RecordingPreset {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY) || '{}') as Partial<RecordingPreset>;
+    const resolution: RecordingResolution =
+      raw.resolution === '720p' || raw.resolution === '1080p' || raw.resolution === '1440p' ? raw.resolution : '1080p';
+    const fps: RecordingFps = raw.fps === 30 || raw.fps === 60 ? raw.fps : 60;
+    return { resolution, fps };
+  } catch {
+    return { resolution: '1080p', fps: 60 };
+  }
+}
+
+function savePreset(preset: RecordingPreset): void {
+  try {
+    localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(preset));
+  } catch {
+    /* 忽略本地存储异常 */
+  }
+}
+
+/** 识别当前最顶层的沉浸舞台区域（只录舞台，不录播放器外壳与底部播放栏）。 */
+function resolveStageElement(): HTMLElement {
+  const selectors = [
+    '.inkflow-scene',
+    '.film-scene',
+    '.train-scene',
+    '.tsuki-scene',
+    '.fire451-scene',
+    '.listening',
+    'main',
+  ];
+  for (const sel of selectors) {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el && el.offsetWidth > 80 && el.offsetHeight > 80) return el;
+  }
+  return document.body;
+}
+
 /**
- * 沉浸主题视频录制控制器（窗口精准捕获 + 纯净歌曲原声合流）：
- * - 不挑主题渲染方式，墨流、电车、雨夜、春泥棒、月步、胶片、451 均可直接录制；
- * - 支持「录制片段」与「从头录制整首（曲终留余韵自动停止保存）」两种模式。
+ * 沉浸主题视频录制控制器（纯净舞台区域裁剪 + 无鼠标 WebContents 采集 + 纯净歌曲原声合流）：
+ * - 通过 Electron WebFrameMain 内部渲染流采集，天然不包含系统鼠标指针与窗口外框；
+ * - 实时按舞台元素矩形精准裁剪并输出用户选择的 720p / 1080p / 2K 高画质视频；
+ * - 录制期间自动隐藏舞台内控件，仅在顶部正中红框外显示无胶囊系统字体「录制中」状态。
  */
 export class SceneRecorder {
   private recorder: MediaRecorder | null = null;
-  private videoStream: MediaStream | null = null;
+  private rawVideoStream: MediaStream | null = null;
+  private canvasStream: MediaStream | null = null;
   private audioStream: MediaStream | null = null;
+  private sourceVideo: HTMLVideoElement | null = null;
+  private cropCanvas: HTMLCanvasElement | null = null;
+  private drawRaf = 0;
   private chunks: Blob[] = [];
   private startedAt = 0;
   private timer = 0;
   private fullSongMode = false;
   private endTimeout = 0;
-  private badge: HTMLElement | null = null;
+  private statusEl: HTMLElement | null = null;
+  private dialogEl: HTMLDialogElement | null = null;
   private onEndedRef: (() => void) | null = null;
 
   constructor(
@@ -28,8 +94,115 @@ export class SceneRecorder {
     return this.recorder !== null && this.recorder.state !== 'inactive';
   }
 
-  /** 开始录制当前播放器窗口画面与纯净歌曲原声。 */
-  async start(fullSong = false): Promise<void> {
+  /** 录制前弹出轻巧的清晰度与帧率配置弹窗，确认后再正式开录。 */
+  openSetup(defaultFullSong = false): void {
+    if (this.active) {
+      this.stop();
+      return;
+    }
+    if (!window.sceneRecorder) {
+      this.notify(uiTextTW('当前环境不支持录制导出，请重启播放器后重试。'), 2600);
+      return;
+    }
+    if (!this.player.current) {
+      this.notify(uiTextTW('请先播放一首歌曲，再开始录制。'), 2200);
+      return;
+    }
+
+    this.dialogEl?.remove();
+    const preset = loadPreset();
+    let modeFull = defaultFullSong;
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'scene-recorder-dialog';
+    dialog.innerHTML = `
+      <form method="dialog" class="scene-recorder-form">
+        <h3>${uiTextTW('录制设置')}</h3>
+        <p class="scene-recorder-hint">${uiTextTW('仅录制当前主题舞台区域与歌曲纯净原声，不包含播放器外框与鼠标指针。')}</p>
+        <div class="scene-recorder-field">
+          <span>${uiTextTW('录制模式')}</span>
+          <div class="scene-recorder-seg" data-group="mode">
+            <button type="button" data-value="clip">${uiTextTW('录制当前片段')}</button>
+            <button type="button" data-value="full">${uiTextTW('从头录制整首')}</button>
+          </div>
+        </div>
+        <div class="scene-recorder-field">
+          <span>${uiTextTW('输出清晰度')}</span>
+          <div class="scene-recorder-seg" data-group="resolution">
+            <button type="button" data-value="720p">720p</button>
+            <button type="button" data-value="1080p">1080p</button>
+            <button type="button" data-value="1440p">2K</button>
+          </div>
+        </div>
+        <div class="scene-recorder-field">
+          <span>${uiTextTW('帧率')}</span>
+          <div class="scene-recorder-seg" data-group="fps">
+            <button type="button" data-value="30">30 fps</button>
+            <button type="button" data-value="60">60 fps</button>
+          </div>
+        </div>
+        <div class="scene-recorder-actions">
+          <button type="button" class="quiet" data-action="cancel">${uiTextTW('取消')}</button>
+          <button type="button" class="primary" data-action="start">${uiTextTW('开始录制')}</button>
+        </div>
+      </form>
+    `;
+
+    const syncButtons = () => {
+      dialog.querySelectorAll<HTMLButtonElement>('[data-group="mode"] button').forEach(btn => {
+        btn.setAttribute('aria-pressed', String((btn.dataset.value === 'full') === modeFull));
+      });
+      dialog.querySelectorAll<HTMLButtonElement>('[data-group="resolution"] button').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === preset.resolution));
+      });
+      dialog.querySelectorAll<HTMLButtonElement>('[data-group="fps"] button').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(Number(btn.dataset.value) === preset.fps));
+      });
+    };
+
+    dialog.querySelectorAll<HTMLButtonElement>('[data-group="mode"] button').forEach(btn => {
+      btn.onclick = () => {
+        modeFull = btn.dataset.value === 'full';
+        syncButtons();
+      };
+    });
+    dialog.querySelectorAll<HTMLButtonElement>('[data-group="resolution"] button').forEach(btn => {
+      btn.onclick = () => {
+        preset.resolution = btn.dataset.value as RecordingResolution;
+        syncButtons();
+      };
+    });
+    dialog.querySelectorAll<HTMLButtonElement>('[data-group="fps"] button').forEach(btn => {
+      btn.onclick = () => {
+        preset.fps = Number(btn.dataset.value) === 30 ? 30 : 60;
+        syncButtons();
+      };
+    });
+
+    const closeDialog = () => {
+      dialog.close();
+      dialog.remove();
+      if (this.dialogEl === dialog) this.dialogEl = null;
+    };
+
+    dialog.querySelector<HTMLButtonElement>('[data-action="cancel"]')!.onclick = closeDialog;
+    dialog.querySelector<HTMLButtonElement>('[data-action="start"]')!.onclick = () => {
+      savePreset(preset);
+      closeDialog();
+      void this.start(modeFull, preset);
+    };
+    dialog.addEventListener('click', e => {
+      if (e.target === dialog) closeDialog();
+    });
+
+    syncButtons();
+    document.body.append(dialog);
+    this.dialogEl = dialog;
+    dialog.showModal();
+  }
+
+  /** 开始录制当前主题舞台区域与纯净歌曲原声。 */
+  async start(fullSong = false, presetOverride?: RecordingPreset): Promise<void> {
     if (this.active) {
       this.stop();
       return;
@@ -44,24 +217,93 @@ export class SceneRecorder {
       return;
     }
 
-    try {
-      const sourceId = await window.sceneRecorder.windowSourceId();
-      const videoStream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          mandatory: {
-            chromeMediaSource: 'desktop',
-            chromeMediaSourceId: sourceId,
-            maxFrameRate: 60,
-            maxWidth: 1920,
-            maxHeight: 1080,
-          },
-        } as MediaTrackConstraints,
-      });
+    const preset = presetOverride ?? loadPreset();
+    const meta = RESOLUTION_META[preset.resolution];
 
+    try {
+      // 优先通过 WebFrameMain 内部渲染管线采集（完全不含系统鼠标指针与 OS 窗口外框）
+      let rawVideoStream: MediaStream;
+      try {
+        rawVideoStream = await navigator.mediaDevices.getDisplayMedia({
+          audio: false,
+          video: {
+            frameRate: { ideal: preset.fps, max: preset.fps },
+            width: { ideal: Math.max(window.innerWidth * window.devicePixelRatio, 2560) },
+            height: { ideal: Math.max(window.innerHeight * window.devicePixelRatio, 1440) },
+          },
+        });
+      } catch {
+        const sourceId = await window.sceneRecorder.windowSourceId();
+        rawVideoStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            mandatory: {
+              chromeMediaSource: 'desktop',
+              chromeMediaSourceId: sourceId,
+              maxFrameRate: preset.fps,
+              maxWidth: 3840,
+              maxHeight: 2160,
+            },
+          } as MediaTrackConstraints,
+        });
+      }
+
+      const sourceVideo = document.createElement('video');
+      sourceVideo.muted = true;
+      sourceVideo.playsInline = true;
+      sourceVideo.srcObject = rawVideoStream;
+      await sourceVideo.play();
+      if (!sourceVideo.videoWidth || !sourceVideo.videoHeight) {
+        await new Promise<void>(resolve => {
+          sourceVideo.addEventListener('loadedmetadata', () => resolve(), { once: true });
+          window.setTimeout(resolve, 600);
+        });
+      }
+
+      const stageEl = resolveStageElement();
+      const initialRect = stageEl.getBoundingClientRect();
+      const aspect = initialRect.width > 0 && initialRect.height > 0 ? initialRect.width / initialRect.height : 16 / 9;
+      const targetHeight = toEven(meta.height);
+      const targetWidth = toEven(targetHeight * aspect);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) throw new Error('无法创建录制画布');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      // 每帧精准裁剪舞台元素矩形，切掉播放器外框、标题栏与底部播放栏
+      const renderFrame = () => {
+        if (!this.sourceVideo || !this.cropCanvas) return;
+        const vw = this.sourceVideo.videoWidth;
+        const vh = this.sourceVideo.videoHeight;
+        const iw = window.innerWidth || 1;
+        const ih = window.innerHeight || 1;
+        if (vw > 0 && vh > 0) {
+          const activeStage = stageEl.isConnected ? stageEl : resolveStageElement();
+          const rect = activeStage.getBoundingClientRect();
+          const sx = Math.max(0, (rect.left / iw) * vw);
+          const sy = Math.max(0, (rect.top / ih) * vh);
+          const sw = Math.min(vw - sx, (rect.width / iw) * vw);
+          const sh = Math.min(vh - sy, (rect.height / ih) * vh);
+          if (sw > 4 && sh > 4) {
+            ctx.drawImage(this.sourceVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          }
+        }
+        this.drawRaf = requestAnimationFrame(renderFrame);
+      };
+
+      this.rawVideoStream = rawVideoStream;
+      this.sourceVideo = sourceVideo;
+      this.cropCanvas = canvas;
+      renderFrame();
+
+      const canvasStream = canvas.captureStream(preset.fps);
       const media = this.player.media as HTMLMediaElement & { captureStream?: () => MediaStream };
       const audioStream = media.captureStream ? media.captureStream() : null;
-      const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+      const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
       if (audioStream) tracks.push(...audioStream.getAudioTracks());
 
       const combined = new MediaStream(tracks);
@@ -70,11 +312,11 @@ export class SceneRecorder {
       );
       const recorder = new MediaRecorder(combined, {
         ...(mimeType ? { mimeType } : {}),
-        videoBitsPerSecond: 6_000_000,
-        audioBitsPerSecond: 192_000,
+        videoBitsPerSecond: meta.bps,
+        audioBitsPerSecond: 256_000,
       });
 
-      this.videoStream = videoStream;
+      this.canvasStream = canvasStream;
       this.audioStream = audioStream;
       this.recorder = recorder;
       this.chunks = [];
@@ -100,22 +342,18 @@ export class SceneRecorder {
         void this.player.media.play().catch(() => {});
       }
 
+      document.body.dataset.recording = 'true';
       recorder.start(500);
-      this.mountBadge();
+      this.mountStatus();
       window.dispatchEvent(new CustomEvent('scene-recorder-state', { detail: { active: true, fullSong } }));
-      this.notify(
-        fullSong
-          ? uiTextTW('已开始从头录制整首，歌曲结束后将自动保存。')
-          : uiTextTW('已开始录制当前画面与纯净原声，点击右上角红点即可停止并保存。'),
-        2800,
-      );
     } catch (error) {
       this.cleanupStreams();
+      delete document.body.dataset.recording;
       this.notify(uiTextTW('无法启动录制：') + ((error as Error)?.message || '权限或媒体源不可用'), 3000);
     }
   }
 
-  /** 停止当前录制并触发保存对话框。 */
+  /** 停止当前录制并触发自动保存。 */
   stop(): void {
     if (!this.recorder || this.recorder.state === 'inactive') return;
     clearTimeout(this.endTimeout);
@@ -128,6 +366,7 @@ export class SceneRecorder {
       this.recorder.stop();
     } catch {
       this.cleanupStreams();
+      delete document.body.dataset.recording;
     }
   }
 
@@ -135,11 +374,12 @@ export class SceneRecorder {
     const blob = new Blob(this.chunks, { type: this.recorder?.mimeType || 'video/webm' });
     this.chunks = [];
     this.cleanupStreams();
-    this.removeBadge();
+    this.removeStatus();
+    delete document.body.dataset.recording;
     window.dispatchEvent(new CustomEvent('scene-recorder-state', { detail: { active: false, fullSong: false } }));
 
     if (!blob.size || !window.sceneRecorder) return;
-    this.notify(uiTextTW('录制完成，正在准备保存视频…'), 2200);
+    this.notify(uiTextTW('录制完成，正在导出保存视频…'), 2200);
     try {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const res = await window.sceneRecorder.saveVideo(bytes, `${songName || 'yorushika'}-scene`);
@@ -147,7 +387,7 @@ export class SceneRecorder {
         const where = res.filePath ? `：${res.filePath}` : '';
         this.notify(
           (res.format === 'mp4' ? uiTextTW('已保存 MP4 视频') : uiTextTW('已保存 WebM 视频')) + where,
-          4500,
+          4800,
         );
       }
     } catch (error) {
@@ -156,24 +396,34 @@ export class SceneRecorder {
   }
 
   private cleanupStreams(): void {
+    cancelAnimationFrame(this.drawRaf);
+    this.drawRaf = 0;
     clearInterval(this.timer);
     this.timer = 0;
     clearTimeout(this.endTimeout);
     this.endTimeout = 0;
-    this.videoStream?.getTracks().forEach(track => track.stop());
+    if (this.sourceVideo) {
+      this.sourceVideo.pause();
+      this.sourceVideo.srcObject = null;
+      this.sourceVideo = null;
+    }
+    this.cropCanvas = null;
+    this.canvasStream?.getTracks().forEach(track => track.stop());
+    this.rawVideoStream?.getTracks().forEach(track => track.stop());
     this.audioStream?.getTracks().forEach(track => track.stop());
-    this.videoStream = null;
+    this.canvasStream = null;
+    this.rawVideoStream = null;
     this.audioStream = null;
     this.recorder = null;
   }
 
-  /** 录制期间在窗口角落显示极简半透明停录红点，尽量不遮挡沉浸画面。 */
-  private mountBadge(): void {
-    this.removeBadge();
-    const badge = document.createElement('button');
-    badge.type = 'button';
-    badge.className = 'scene-recorder-pill';
-    badge.title = uiTextTW('点击停止录制并保存视频');
+  /** 在正中间上方原按钮位置显示无胶囊、系统字体的「录制中」状态，点击即停止。 */
+  private mountStatus(): void {
+    this.removeStatus();
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scene-recorder-status';
+    btn.title = uiTextTW('点击停止录制并保存视频');
     const dot = document.createElement('span');
     dot.className = 'scene-recorder-dot';
     const text = document.createElement('span');
@@ -181,51 +431,29 @@ export class SceneRecorder {
       const sec = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
       const mm = String(Math.floor(sec / 60)).padStart(2, '0');
       const ss = String(sec % 60).padStart(2, '0');
-      text.textContent = `${this.fullSongMode ? t('录整首') : t('录制中')} ${mm}:${ss} · ${t('停止')}`;
+      text.textContent = `${t('录制中')} ${mm}:${ss}`;
     };
     updateClock();
     this.timer = window.setInterval(updateClock, 500);
-    badge.append(dot, text);
-    badge.onclick = () => this.stop();
-    document.body.append(badge);
-    this.badge = badge;
+    btn.append(dot, text);
+    btn.onclick = () => this.stop();
+    document.body.append(btn);
+    this.statusEl = btn;
   }
 
-  private removeBadge(): void {
-    this.badge?.remove();
-    this.badge = null;
+  private removeStatus(): void {
+    this.statusEl?.remove();
+    this.statusEl = null;
   }
 }
 
-/** 构造播放页顶部轻巧的「录制视频」下拉按钮（支持录制片段 / 从头录制整首）。 */
+/** 构造播放页顶部轻巧的「录制视频」入口（进入自带录制入口的墨流场景时自动隐藏，避免重复）。 */
 export function createRecorderMenu(recorder: SceneRecorder): HTMLElement {
-  const details = document.createElement('details');
-  details.className = 'scene-recorder-menu';
-  const summary = document.createElement('summary');
-  summary.className = 'quiet';
-  summary.textContent = uiTextTW('录制视频');
-  summary.title = uiTextTW('将当前主题与歌曲原声导出为视频');
-
-  const panel = document.createElement('div');
-  panel.className = 'scene-recorder-panel';
-
-  const clipBtn = document.createElement('button');
-  clipBtn.type = 'button';
-  clipBtn.textContent = uiTextTW('录制当前片段');
-  clipBtn.onclick = () => {
-    details.open = false;
-    void recorder.start(false);
-  };
-
-  const fullBtn = document.createElement('button');
-  fullBtn.type = 'button';
-  fullBtn.textContent = uiTextTW('从头录制整首');
-  fullBtn.onclick = () => {
-    details.open = false;
-    void recorder.start(true);
-  };
-
-  panel.append(clipBtn, fullBtn);
-  details.append(summary, panel);
-  return details;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'quiet scene-recorder-trigger';
+  button.textContent = uiTextTW('录制视频');
+  button.title = uiTextTW('设置清晰度并将当前主题画面导出为视频');
+  button.onclick = () => recorder.openSetup(false);
+  return button;
 }

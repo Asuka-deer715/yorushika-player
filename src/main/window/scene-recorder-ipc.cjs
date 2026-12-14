@@ -12,7 +12,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
-const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
 
 let cachedHasFfmpeg = null;
 async function hasFfmpeg() {
@@ -41,6 +41,17 @@ function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot) {
       throw new Error('不允许的调用来源');
     }
   };
+
+  // 使用 WebFrameMain 内部渲染管线授权 getDisplayMedia：天然不包含操作系统鼠标指针与窗口外框
+  if (mainWindow?.webContents?.session?.setDisplayMediaRequestHandler) {
+    mainWindow.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
+      if (mainWindow.isDestroyed() || request.frame !== mainWindow.webContents.mainFrame) {
+        callback({});
+        return;
+      }
+      callback({ video: mainWindow.webContents.mainFrame });
+    });
+  }
 
   const readSaveDir = () => {
     try {
@@ -111,8 +122,8 @@ function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot) {
       try {
         await execFileAsync(
           'ffmpeg',
-          ['-y', '-i', tmp, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target],
-          { timeout: 180000, windowsHide: true },
+          ['-y', '-i', tmp, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', target],
+          { timeout: 240000, windowsHide: true },
         );
         return { saved: true, format: 'mp4', filePath: target };
       } finally {

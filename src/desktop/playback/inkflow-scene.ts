@@ -1,4 +1,5 @@
 import {relativeInkTop,inkCamera,inkBandColumns,inkActiveIndex,shouldShowInkFinale} from './inkflow-layout.js';
+import { InkflowWashLayer } from './inkflow-wash.js';
 import type { Player } from './player.js';
 import type { Lyrics, LyricLine, LyricWord } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
@@ -209,12 +210,14 @@ export function mountInkflowScene(
   let viewportEl: HTMLElement | null = null;
   let finaleEl: HTMLElement | null = null;
   let finaleActive = false;
+  let washLayer: InkflowWashLayer | null = null;
   let resumeBtn: HTMLButtonElement | null = null;
   let activeIndex = -1;
   let currentTranslateY = 0;
   let targetTranslateY = 0;
   let lastTime=NaN,lastTrackId='',canvasWidth=0,colsPerBand=COLS_PER_BAND;
   let showGrid = localStorage.getItem('inkflow-show-grid') !== 'false';
+  let showWash = localStorage.getItem('inkflow-show-wash') !== 'false';
   // 手动拖拽/滚轮自由浏览长卷状态：无操作 4.5 秒后自动平滑回到当前播放进度
   const MANUAL_IDLE_MS = 4500;
   let manualBrowseUntil = 0;
@@ -250,6 +253,8 @@ export function mountInkflowScene(
     detachBrowse?.();
     detachBrowse = null;
     window.removeEventListener('playback-lyrics-ready', onLyricsReady);
+    washLayer?.destroy();
+    washLayer = null;
     scene?.remove();
     scene = null;
     scrollWall = null;
@@ -471,6 +476,7 @@ export function mountInkflowScene(
           item.unit.classList.remove('is-unborn','is-past');item.unit.classList.add('is-current','is-note-in');item.unit.style.opacity='1';
           if (!item.started) {
             item.started = true;
+            washLayer?.trigger(performance.now());
             // 若前一句较长已把画面向下推展，则同排新一句直接承接当前视野范围落笔，不再把镜头猛拉回顶部！
             const curBand = bandEls[item.bandIndex];
             if (curBand && i > 0 && renderedCols[i - 1].bandIndex === item.bandIndex) {
@@ -560,6 +566,7 @@ export function mountInkflowScene(
       scene.classList.remove('is-finale');
     }
 
+    washLayer?.render(performance.now(), !player.media.paused);
     rafId = requestAnimationFrame(syncFrame);
   };
 
@@ -729,6 +736,21 @@ export function mountInkflowScene(
       window.removeEventListener('pointercancel', onPointerUp);
     };
 
+    const washBtn = document.createElement('button');
+    washBtn.type = 'button';
+    washBtn.className = 'inkflow-ctrl';
+    const syncWashBtn = () => {
+      washBtn.textContent = showWash ? t('水墨：开') : t('水墨：关');
+      washBtn.setAttribute('aria-pressed', String(showWash));
+    };
+    syncWashBtn();
+    washBtn.onclick = () => {
+      showWash = !showWash;
+      localStorage.setItem('inkflow-show-wash', String(showWash));
+      washLayer?.setEnabled(showWash);
+      syncWashBtn();
+    };
+
     const recClipBtn = document.createElement('button');
     recClipBtn.type = 'button';
     recClipBtn.className = 'inkflow-ctrl';
@@ -747,8 +769,10 @@ export function mountInkflowScene(
       window.dispatchEvent(new CustomEvent('scene-recorder:start', { detail: { fullSong: true } }));
     };
 
-    controls.append(zhBtn, roBtn, gridBtn, recClipBtn, recFullBtn, resumeBtn);
-    scene.append(viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
+    washLayer = new InkflowWashLayer(scene);
+    washLayer.setEnabled(showWash);
+    controls.append(zhBtn, roBtn, gridBtn, washBtn, recClipBtn, recFullBtn, resumeBtn);
+    scene.append(washLayer.canvas, viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
     host.append(scene);
 
     button.setAttribute('aria-pressed', 'true');
@@ -756,6 +780,7 @@ export function mountInkflowScene(
 
     rebuildCanvas();
     window.addEventListener('playback-lyrics-ready', onLyricsReady);
+    washLayer?.render(performance.now(), !player.media.paused);
     rafId = requestAnimationFrame(syncFrame);
   };
 

@@ -1939,18 +1939,36 @@ body.tsuki-shell-active .player{background:#062573!important;color:#fef3d5!impor
 .lyric-line-nudge.is-adjusted button.lyric-line-nudge-val{color:var(--accent)}
 .lyric-line-nudge button:hover{color:var(--accent);border-color:var(--accent)}
 
-/* 沉浸主题视频录制入口与录制中极简红点胶囊 */
-.scene-recorder-menu{position:relative;margin-left:auto;display:inline-flex;align-items:center}
-.scene-recorder-menu>summary{list-style:none;cursor:pointer;padding:6px 14px;border:1px solid var(--line);border-radius:99px;font-size:12.5px;line-height:1.2;color:var(--muted)}
-.scene-recorder-menu>summary::-webkit-details-marker{display:none}
-.scene-recorder-menu>summary:hover,.scene-recorder-menu[open]>summary{color:var(--accent);border-color:var(--accent)}
-.scene-recorder-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:136px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 12px 32px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:2px}
-.scene-recorder-panel button{width:100%;padding:7px 10px;border:0;border-radius:5px;text-align:left;font-size:12.5px;color:var(--text);background:transparent}
-.scene-recorder-panel button:hover{color:var(--accent);background:var(--soft)}
-.scene-recorder-pill{position:fixed;right:24px;bottom:102px;z-index:9999;-webkit-app-region:no-drag;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(8px);color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+/* 沉浸主题视频录制入口、清晰度弹窗、录制中纯净状态与舞台控件隐藏 */
+.scene-recorder-trigger{margin-left:auto;font-size:12.5px}
+body:has(.inkflow-scene) .scene-recorder-trigger,
+body[data-recording="true"] .scene-recorder-trigger{display:none}
+.scene-recorder-status{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:9999;-webkit-app-region:no-drag;display:inline-flex;align-items:center;gap:7px;padding:4px 8px;border:0;border-radius:0;background:transparent;color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:.02em;cursor:pointer}
+.scene-recorder-status:hover{color:var(--accent)}
 .scene-recorder-dot{width:8px;height:8px;border-radius:50%;background:#d64545;animation:recPulse 1.2s ease-in-out infinite}
 @keyframes recPulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.scene-recorder-dot{animation:none}}
+.scene-recorder-dialog{width:min(380px,calc(100vw - 40px));padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:0 20px 60px rgba(0,0,0,.28)}
+.scene-recorder-dialog::backdrop{background:rgba(0,0,0,.38);backdrop-filter:blur(4px)}
+.scene-recorder-form{display:flex;flex-direction:column;gap:14px}
+.scene-recorder-form h3{margin:0;font-size:16px;font-weight:600;color:var(--text)}
+.scene-recorder-hint{margin:0;font-size:12px;line-height:1.55;color:var(--muted)}
+.scene-recorder-field{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text)}
+.scene-recorder-seg{display:inline-flex;gap:6px}
+.scene-recorder-seg button{padding:5px 11px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);font-size:12px;cursor:pointer}
+.scene-recorder-seg button[aria-pressed="true"]{border-color:var(--accent);background:var(--soft);color:var(--accent);font-weight:500}
+.scene-recorder-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+body[data-recording="true"] .inkflow-scene-close,
+body[data-recording="true"] .inkflow-scene-controls,
+body[data-recording="true"] .inkflow-scene-resume,
+body[data-recording="true"] .film-scene-close,
+body[data-recording="true"] .train-scene-close,
+body[data-recording="true"] .train-scene-controls,
+body[data-recording="true"] .tsuki-scene-close,
+body[data-recording="true"] .tsuki-controls,
+body[data-recording="true"] .fire451-scene-close,
+body[data-recording="true"] .fire451-controls{opacity:0!important;pointer-events:none!important}
+.inkflow-wash-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 
 /* 歌词工具栏「⋯」收拢弹出菜单（向上展开，保持一级入口仅常驻 译 / 音 / 词） */
 .lyric-more-menu{position:relative;display:inline-flex;align-items:center}

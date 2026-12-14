@@ -108,7 +108,7 @@ let stopOfficialPage:()=>void=()=>{};
 player.audio.addEventListener('playing',closeOnlinePlayer);player.video.addEventListener('playing',closeOnlinePlayer);
 const audioAnalysis=new SharedAudioAnalysis(player);
 const sceneRecorder=new SceneRecorder(player,notify);
-window.addEventListener('scene-recorder:start',(event:Event)=>{const fullSong=Boolean((event as CustomEvent<{fullSong?:boolean}>).detail?.fullSong);void sceneRecorder.start(fullSong);});
+window.addEventListener('scene-recorder:start',(event:Event)=>{const fullSong=Boolean((event as CustomEvent<{fullSong?:boolean}>).detail?.fullSong);sceneRecorder.openSetup(fullSong);});
 mountPlayerSpectrum(player,document.querySelector<HTMLElement>('.player')!,audioAnalysis);
 const videoSubtitles=new VideoSubtitles(player,window.library,notify,false);
 const catalogView=new CatalogView((item,queue)=>{if(item.kind==='mv'){mvOrigin=null;void player.play(item,queue);open('now');}else void player.play(item,queue);},window.collection,playCatalogOnline,playCatalogMv);
