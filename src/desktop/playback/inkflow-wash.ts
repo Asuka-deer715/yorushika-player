@@ -302,8 +302,8 @@ export class InkflowWashLayer {
 
     this.waves.push({
       angle,
-      // 随机推进覆盖比例（有的半幅留白，有的漫过近整张宣纸）
-      maxReach: 0.55 + Math.random() * 0.42,
+      // 最终前沿停在画布中线之前（距中线 12%~40% 半幅），保证单波覆盖不超过画面一半，留足纸面空白
+      maxReach: 0.12 + Math.random() * 0.28,
       rgb,
       seed: Math.random() * 100,
       bornAt: nowMs,
@@ -349,9 +349,10 @@ export class InkflowWashLayer {
         extraDrift = f * 0.14;
       }
 
+      // 从画布边缘外起步，最远只推进到中线之前；褪淡期仅极轻微余势前移
       const startPos = -halfSpan * 1.05;
-      const endPos = startPos + halfSpan * 2.15 * w.maxReach;
-      const frontPos = startPos + (endPos - startPos) * Math.min(1.15, spread + extraDrift);
+      const endPos = -halfSpan * w.maxReach;
+      const frontPos = startPos + (endPos - startPos) * spread + extraDrift * halfSpan * 0.06;
 
       const idx = alive.length;
       if (idx < MAX_WAVES) {
