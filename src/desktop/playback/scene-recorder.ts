@@ -227,10 +227,11 @@ export class SceneRecorder {
         rawVideoStream = await navigator.mediaDevices.getDisplayMedia({
           audio: false,
           video: {
+            cursor: 'never',
             frameRate: { ideal: preset.fps, max: preset.fps },
             width: { ideal: Math.max(window.innerWidth * window.devicePixelRatio, 2560) },
             height: { ideal: Math.max(window.innerHeight * window.devicePixelRatio, 1440) },
-          },
+          } as MediaTrackConstraints,
         });
       } catch {
         const sourceId = await window.sceneRecorder.windowSourceId();

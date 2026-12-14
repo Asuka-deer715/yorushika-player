@@ -1968,6 +1968,16 @@ body[data-recording="true"] .tsuki-scene-close,
 body[data-recording="true"] .tsuki-controls,
 body[data-recording="true"] .fire451-scene-close,
 body[data-recording="true"] .fire451-controls{opacity:0!important;pointer-events:none!important}
+body[data-recording="true"] .inkflow-scene,
+body[data-recording="true"] .inkflow-scene *,
+body[data-recording="true"] .film-scene,
+body[data-recording="true"] .film-scene *,
+body[data-recording="true"] .train-scene,
+body[data-recording="true"] .train-scene *,
+body[data-recording="true"] .tsuki-scene,
+body[data-recording="true"] .tsuki-scene *,
+body[data-recording="true"] .fire451-scene,
+body[data-recording="true"] .fire451-scene *{cursor:none!important}
 .inkflow-wash-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 
 /* 歌词工具栏「⋯」收拢弹出菜单（向上展开，保持一级入口仅常驻 译 / 音 / 词） */
