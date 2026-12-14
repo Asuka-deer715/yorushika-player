@@ -1,32 +1,85 @@
 /**
- * 墨流「蓝二乘」四面八方平铺式宣纸水墨渗透层（WebGL Shader + 2D Canvas 自动兜底）：
- * - 每一波水墨沿全向随机角度（360° 任意方向）像水潮平铺漫过纸面，而非单调圆形放射；
- * - 边缘采用「大部柔和晕开 + 局部细腻毛细绒边」的空间门控混合，告别满屏尖刺；
- * - 下一波平铺水墨开始漫延时，上一波自动进入缓慢减弱消融阶段，交叠处自然叠色。
+ * 墨流宣纸水墨实时渲染层（WebGL Shader + 2D Canvas 兜底）：
+ * 1. 音乐能量驱动：随音频响度动态调节浓度、扩散速度与覆盖范围（静音留白、主歌轻柔、副歌饱满）；
+ * 2. 留白与避让：单波覆盖不超过 1/2，同时最多 2 团主墨，自动避开当前书写歌词列（计白当黑）；
+ * 3. 水痕积累（Coffee-Ring）：墨体褪色后，前沿颜料沉积干痕在纸面多停留数倍时间，整首歌积淀出画稿历史；
+ * 4. 专辑/曲目色板：自动匹配《盗作》《春泥棒》《藍二乗/夏晴》《月夜/幻燈》专属配色；
+ * 5. 意象字微晕：高频意象字落笔时在字旁轻晕一小团水墨，字与纸墨统一语言；
+ * 6. 尾声晾干：进入曲终大标题时，主墨褪淡，仅留极淡宣纸水痕作画稿收尾。
  */
 
+type RGB = readonly [number, number, number];
+
 interface InkWave {
-  /** 推进方向角（弧度，全向随机） */
   angle: number;
-  /** 最大推进跨度（归一化画布坐标） */
   maxReach: number;
-  rgb: readonly [number, number, number];
+  rgb: RGB;
+  intensity: number;
   seed: number;
   bornAt: number;
   spreadMs: number;
   fadeStartAt: number | null;
-  fadeMs: number;
+  bodyFadeMs: number;
+  ringFadeMs: number;
 }
 
-const MAX_WAVES = 4;
+interface FocalRipple {
+  x: number;
+  y: number;
+  bornAt: number;
+  durationMs: number;
+  rgb: RGB;
+}
 
-/** 《藍二乗》层次水墨色板（归一化 0~1 RGB）：群青 / 亮钴蓝 / 靛紫 / 花浅葱 */
-const AINIJOU_PALETTE: ReadonlyArray<readonly [number, number, number]> = [
-  [0.10, 0.26, 0.66], // 深群青
-  [0.16, 0.38, 0.82], // 钴蓝
-  [0.24, 0.19, 0.54], // 靛紫墨
-  [0.14, 0.48, 0.72], // 花浅葱
-];
+/** 最多保留 4 层记录（最多 2 团活跃主墨 + 2 道往期干水痕历史） */
+const MAX_SLOTS = 4;
+const MAX_ACTIVE_BODY = 2;
+
+const PALETTES: Record<string, ReadonlyArray<RGB>> = {
+  /** 《盗作》系：品红 + 深靛紫 + 亮钴蓝 */
+  plagiarism: [
+    [0.72, 0.08, 0.28],
+    [0.24, 0.12, 0.52],
+    [0.14, 0.24, 0.78],
+    [0.46, 0.10, 0.42],
+  ],
+  /** 《春泥棒 / 樱花》系：樱灰粉 + 淡茶墨 + 浅花青 */
+  spring: [
+    [0.74, 0.34, 0.44],
+    [0.48, 0.34, 0.32],
+    [0.28, 0.44, 0.62],
+    [0.64, 0.42, 0.48],
+  ],
+  /** 《月夜 / 幻燈 / 艾尔玛》系：深月靛 + 灰青墨 + 暖灯赭 */
+  moon: [
+    [0.10, 0.20, 0.48],
+    [0.18, 0.30, 0.56],
+    [0.32, 0.36, 0.52],
+    [0.48, 0.36, 0.28],
+  ],
+  /** 默认《藍二乗 / 夏晴》系：群青 + 钴蓝 + 靛紫 + 花浅葱 */
+  ainijou: [
+    [0.10, 0.26, 0.66],
+    [0.16, 0.38, 0.80],
+    [0.24, 0.19, 0.54],
+    [0.14, 0.48, 0.72],
+  ],
+};
+
+/** 根据曲目名称自动匹配夜鹿作品色调 */
+function resolvePalette(trackTitle: string): ReadonlyArray<RGB> {
+  const s = trackTitle || '';
+  if (/盗作|花人局|思想犯|夜行|花に亡霊|花亡灵|爆弾魔|逃亡|昼鳶|春ひさぎ|レプリカント/.test(s)) {
+    return PALETTES.plagiarism;
+  }
+  if (/春泥棒|桜|花|風を食む|左右盲|晴る|春/.test(s)) {
+    return PALETTES.spring;
+  }
+  if (/月|エルマ|エイミー|心に穴|靴の花火|アルジャーノン|斜陽|アポリア|幻燈|451|都落ち/.test(s)) {
+    return PALETTES.moon;
+  }
+  return PALETTES.ainijou;
+}
 
 const VERTEX_SHADER = `
 attribute vec2 a_pos;
@@ -38,10 +91,10 @@ void main() {
 `;
 
 /**
- * 任意方向平铺式水墨渗透片元着色器：
- * - 以有向平面推进 coordinate = dot(p - center, dir) 为基础，叠加双层域扭曲 FBM 形成自然高低起伏的水墨浪头；
- * - 用低频空间门控区分「柔和晕染段（~70%）」与「局部细腻毛细纤维段（~30%）」，柔硬相间；
- * - 多波不同方向平铺交叠时自然加深混色，前波随新波入场缓慢褪淡。
+ * 宣纸水墨渗透 + 干水痕沉积（Coffee-Ring）+ 意象字微晕片元着色器：
+ * - 每层独立携带主体透明度（bodyAlpha）与前沿干水痕透明度（ringAlpha），
+ *   墨体褪去后干水痕仍淡淡留在纸上，积累整首歌的渲染历史；
+ * - 70% 柔和云雾水彩边缘 + 30% 局部细腻宣纸毛细丝，单波不过半幅。
  */
 const FRAGMENT_SHADER = `
 precision highp float;
@@ -51,8 +104,11 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform float u_dark;
 uniform int u_count;
-uniform vec4 u_waveGeo[${MAX_WAVES}];   // x: cos(angle), y: sin(angle), z: frontPos, w: seed
-uniform vec4 u_waveColor[${MAX_WAVES}]; // rgb: ink color, a: alpha (with fade)
+uniform vec4 u_waveGeo[${MAX_SLOTS}];   // x: cos(a), y: sin(a), z: frontPos, w: seed
+uniform vec4 u_waveColor[${MAX_SLOTS}]; // rgb: color, a: bodyAlpha
+uniform float u_waveRing[${MAX_SLOTS}]; // 干水痕残留强度（coffee-ring）
+uniform vec4 u_focal;                   // xy: 归一化字位, z: 扩散半径, w: alpha
+uniform vec3 u_focalColor;
 
 float hash(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -86,78 +142,84 @@ float fbm(vec2 p) {
 void main() {
   float aspect = u_res.x / max(1.0, u_res.y);
   vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
-  // 以画布中心为原点的等比坐标
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
   float halfSpan = length(vec2(aspect * 0.5, 0.5));
 
-  // 细微水彩纸底纹
   float paper = fbm(p * 28.0) * 0.65 + noise(p * 95.0) * 0.35;
 
   vec3 accumColor = vec3(0.0);
   float accumAlpha = 0.0;
 
-  for (int i = 0; i < ${MAX_WAVES}; i++) {
+  for (int i = 0; i < ${MAX_SLOTS}; i++) {
     if (i >= u_count) break;
     vec4 wg = u_waveGeo[i];
     vec4 wc = u_waveColor[i];
-    if (wc.a <= 0.002) continue;
+    float ringFade = u_waveRing[i];
+    if (wc.a <= 0.002 && ringFade <= 0.002) continue;
 
-    vec2 dir = wg.xy;                 // 水流平铺推进方向（单位向量）
-    vec2 perp = vec2(-dir.y, dir.x);  // 垂直于推进方向的浪宽轴
-    float front = wg.z;               // 当前推进前沿位置（从 -halfSpan 向 +halfSpan 延伸）
+    vec2 dir = wg.xy;
+    vec2 perp = vec2(-dir.y, dir.x);
+    float front = wg.z;
     float seed = wg.w;
 
-    // 沿推进方向与横向的局部坐标
     float along = dot(p, dir);
     float across = dot(p, perp);
 
-    // 1. 大尺度柔和山水浪头（随机高低起伏，完全非圆形）
-    vec2 q = vec2(across * 1.65 + seed * 3.1, along * 1.25 - u_time * 0.025 + seed * 1.9);
+    // 1. 大尺度柔和山水浪头
+    vec2 q = vec2(across * 1.65 + seed * 3.1, along * 1.25 - u_time * 0.02 + seed * 1.9);
     vec2 warp = vec2(fbm(q), fbm(q + vec2(5.2, 1.3))) - 0.5;
-    float billow = (fbm(q + warp * 0.95) - 0.48) * 0.62;
-    // 二次舒缓波浪，让不同区段推进速度有明显前后错落
-    float driftWave = sin(across * 2.4 + seed * 6.28) * 0.14 + cos(across * 4.3 - seed * 3.7) * 0.07;
+    float billow = (fbm(q + warp * 0.92) - 0.48) * 0.56;
+    float driftWave = sin(across * 2.4 + seed * 6.28) * 0.13 + cos(across * 4.3 - seed * 3.7) * 0.06;
 
-    // 2. 空间门控：约 70% 边缘保持柔和云雾晕开，仅约 30% 局部浪尖带细密短毛细丝
-    float bristleZone = smoothstep(0.54, 0.80, fbm(vec2(across * 2.8 + seed * 4.7, along * 1.8 + seed * 2.1)));
-    float fineStreak = fbm(vec2(across * 26.0 + seed * 11.3, along * 4.2 - front * 1.5)) - 0.5;
-    float microFiber = noise(vec2(across * 58.0 + seed * 17.0, along * 10.0)) - 0.5;
-    float capillary = bristleZone * (fineStreak * 0.13 + microFiber * 0.055);
+    // 2. 空间门控：约 70% 柔和云雾边缘，仅约 30% 局部浪尖带细短宣纸毛细绒边
+    float bristleZone = smoothstep(0.55, 0.80, fbm(vec2(across * 2.8 + seed * 4.7, along * 1.8 + seed * 2.1)));
+    float fineStreak = fbm(vec2(across * 24.0 + seed * 11.3, along * 4.0 - front * 1.3)) - 0.5;
+    float microFiber = noise(vec2(across * 54.0 + seed * 17.0, along * 9.5)) - 0.5;
+    float capillary = bristleZone * (fineStreak * 0.11 + microFiber * 0.048);
 
-    // 3. 合成当前像素相对推进前沿的偏移量（< 0 表示已被水墨浸润）
-    float edgeOffset = (along - front) - billow - driftWave - capillary - (paper - 0.5) * 0.04;
+    float edgeOffset = (along - front) - billow - driftWave - capillary - (paper - 0.5) * 0.038;
 
-    // 柔和段羽化宽（温润水彩过渡），毛细段边缘稍锐利（纸纤维拉丝感）
-    float softness = mix(0.16, 0.042, bristleZone);
+    float softness = mix(0.15, 0.04, bristleZone);
     float body = 1.0 - smoothstep(-softness * 0.4, softness, edgeOffset);
-    if (body <= 0.002) continue;
 
-    // 极淡的前导湿润水晕
-    float wetHalo = (1.0 - smoothstep(-0.02, softness * 1.85, edgeOffset)) * 0.24;
+    // 宣纸干水痕（coffee-ring）：只集中在前沿窄带，墨体褪去后仍淡淡留在纸面
+    float ringBand = exp(-pow((edgeOffset + 0.025) / mix(0.055, 0.028, bristleZone), 2.0));
+    float ringMask = ringBand * (0.55 + 0.45 * paper) * ringFade * 0.34;
 
-    // 轻微水彩边缘沉积色带（仅在局部略微加深，不僵硬）
-    float pigmentRim = smoothstep(-0.12, -0.01, edgeOffset) * body * (0.35 + 0.45 * bristleZone);
+    if (body <= 0.002 && ringMask <= 0.002) continue;
 
-    // 内部水墨流动浓淡（平铺水层有自然的浅深留白变化）
-    float washTone = 0.56 + 0.44 * fbm(vec2(across * 3.4, along * 2.6) + warp * 0.6 + seed * 2.7);
-    // 尾部略微渐淡，避免整面死板填满
+    float wetHalo = (1.0 - smoothstep(-0.02, softness * 1.8, edgeOffset)) * 0.22;
+    float washTone = 0.58 + 0.42 * fbm(vec2(across * 3.3, along * 2.5) + warp * 0.55 + seed * 2.7);
     float tailFade = smoothstep(-halfSpan * 1.55, -halfSpan * 0.35, along);
 
-    float localMask = clamp((body * washTone + wetHalo) * (0.86 + 0.24 * paper) * (0.45 + 0.55 * tailFade), 0.0, 1.0);
-    float layerAlpha = localMask * wc.a;
+    float bodyMask = clamp((body * washTone + wetHalo) * (0.86 + 0.24 * paper) * (0.45 + 0.55 * tailFade), 0.0, 1.0) * wc.a;
+    float layerAlpha = clamp(bodyMask + ringMask, 0.0, 0.9);
+    if (layerAlpha <= 0.002) continue;
 
-    vec3 layerCol = mix(wc.rgb * 1.1, wc.rgb * 0.68, pigmentRim * 0.65);
+    // 干水痕颜色比墨体略深沉，还原水彩颜料在边缘聚集沉淀的质感
+    float rimWeight = clamp(ringMask / max(0.001, layerAlpha), 0.0, 1.0);
+    vec3 layerCol = mix(wc.rgb * 1.08, wc.rgb * 0.62, rimWeight * 0.78);
 
-    // 多波平铺交叠处自然加深混色
     float overlap = accumAlpha * layerAlpha;
-    vec3 mixed = mix(layerCol, layerCol * accumColor * 1.38, clamp(overlap * 1.7, 0.0, 0.72));
+    vec3 mixed = mix(layerCol, layerCol * accumColor * 1.36, clamp(overlap * 1.65, 0.0, 0.7));
 
     float blend = layerAlpha * (1.0 - accumAlpha * 0.42);
     accumColor = (accumColor * accumAlpha + mixed * blend) / max(0.0001, accumAlpha + blend);
-    accumAlpha = clamp(accumAlpha + blend, 0.0, 0.82);
+    accumAlpha = clamp(accumAlpha + blend, 0.0, 0.80);
   }
 
-  float finalAlpha = accumAlpha * (u_dark > 0.5 ? 0.56 : 0.40);
+  // 意象字落笔轻晕：在字附近轻轻荡开一小团极柔和的水墨微澜
+  if (u_focal.w > 0.002) {
+    vec2 fp = vec2((u_focal.x - 0.5) * aspect, u_focal.y - 0.5);
+    float fd = length(p - fp);
+    float fNoise = (fbm(p * 9.0 + fp * 5.0) - 0.5) * 0.045;
+    float fMask = (1.0 - smoothstep(u_focal.z * 0.15, u_focal.z, fd + fNoise)) * u_focal.w * (0.75 + 0.25 * paper);
+    float fBlend = clamp(fMask, 0.0, 0.45) * (1.0 - accumAlpha * 0.35);
+    accumColor = (accumColor * accumAlpha + u_focalColor * fBlend) / max(0.0001, accumAlpha + fBlend);
+    accumAlpha = clamp(accumAlpha + fBlend, 0.0, 0.82);
+  }
+
+  float finalAlpha = accumAlpha * (u_dark > 0.5 ? 0.54 : 0.38);
   gl_FragColor = vec4(accumColor * finalAlpha, finalAlpha);
 }
 `;
@@ -182,12 +244,34 @@ function isDarkSurface(el: HTMLElement): boolean {
   return r * 0.299 + g * 0.587 + b * 0.114 < 120;
 }
 
-/** 生成一个与上次方向夹角至少 75° 的全向随机角度，实现真正的四面八方平铺漫延。 */
-function pickNextAngle(prevAngle: number | null): number {
-  if (prevAngle === null) return Math.random() * Math.PI * 2;
-  // 在 [75°, 285°] 区间内随机旋转，保证每次换一个明显不同的方向平铺
-  const delta = ((75 + Math.random() * 210) * Math.PI) / 180;
-  return (prevAngle + delta) % (Math.PI * 2);
+/**
+ * 避开当前书写歌词列选择平铺入场角度（计白当黑）：
+ * - avoidX > 0.52（字在右半侧）→ 优先从左侧 / 左上 / 左下渗入（推进方向偏右）；
+ * - avoidX < 0.48（字在左半侧）→ 优先从右侧 / 右上 / 右下渗入（推进方向偏左）；
+ * - 且与上一波保持至少 65° 夹角，富有自然随机变化。
+ */
+function pickSmartAngle(prevAngle: number | null, avoidX?: number): number {
+  for (let tries = 0; tries < 8; tries++) {
+    let angle: number;
+    if (typeof avoidX === 'number' && Number.isFinite(avoidX)) {
+      if (avoidX > 0.52) {
+        // 推进方向指向右侧 [-70°, +70°]，即从画布左侧/左上/左下渗入
+        angle = ((Math.random() * 140 - 70) * Math.PI) / 180;
+      } else if (avoidX < 0.48) {
+        // 推进方向指向左侧 [110°, 250°]，即从画布右侧/右上/右下渗入
+        angle = ((110 + Math.random() * 140) * Math.PI) / 180;
+      } else {
+        angle = Math.random() * Math.PI * 2;
+      }
+    } else {
+      angle = Math.random() * Math.PI * 2;
+    }
+    angle = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    if (prevAngle === null) return angle;
+    const diff = Math.abs(Math.atan2(Math.sin(angle - prevAngle), Math.cos(angle - prevAngle)));
+    if (diff >= (65 * Math.PI) / 180) return angle;
+  }
+  return ((prevAngle ?? 0) + (115 * Math.PI) / 180) % (Math.PI * 2);
 }
 
 export class InkflowWashLayer {
@@ -201,15 +285,28 @@ export class InkflowWashLayer {
   private uCount: WebGLUniformLocation | null = null;
   private uWaveGeo: WebGLUniformLocation | null = null;
   private uWaveColor: WebGLUniformLocation | null = null;
+  private uWaveRing: WebGLUniformLocation | null = null;
+  private uFocal: WebGLUniformLocation | null = null;
+  private uFocalColor: WebGLUniformLocation | null = null;
 
   private waves: InkWave[] = [];
+  private focal: FocalRipple | null = null;
+  private palette: ReadonlyArray<RGB> = PALETTES.ainijou;
+  private trackTitle = '';
   private lastAngle: number | null = null;
   private lastSpawnAt = 0;
   private paletteIndex = 0;
   private width = 0;
   private height = 0;
   private enabled = true;
+  private finaleMode = false;
   private reducedMotion = false;
+
+  // 实时音频能量平滑状态（自动适配歌曲整体响度）
+  private audioAvailable = false;
+  private smoothEnergy = 0;
+  private smoothLow = 0;
+  private baselineEnergy = 0.18;
 
   constructor(private host: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -256,6 +353,45 @@ export class InkflowWashLayer {
     this.uCount = gl.getUniformLocation(program, 'u_count');
     this.uWaveGeo = gl.getUniformLocation(program, 'u_waveGeo');
     this.uWaveColor = gl.getUniformLocation(program, 'u_waveColor');
+    this.uWaveRing = gl.getUniformLocation(program, 'u_waveRing');
+    this.uFocal = gl.getUniformLocation(program, 'u_focal');
+    this.uFocalColor = gl.getUniformLocation(program, 'u_focalColor');
+  }
+
+  /** 切歌时切换对应专辑色板并铺展新纸 */
+  setTrack(title: string): void {
+    if (title === this.trackTitle) return;
+    this.trackTitle = title;
+    this.palette = resolvePalette(title);
+    this.paletteIndex = 0;
+    this.waves = [];
+    this.focal = null;
+    this.finaleMode = false;
+    this.baselineEnergy = 0.18;
+    this.clear();
+  }
+
+  /** 接收来自 SharedAudioAnalysis 的实时音频能量 */
+  setAudio(energy: number, low: number, available: boolean): void {
+    this.audioAvailable = available;
+    if (!available) return;
+    this.smoothEnergy += (energy - this.smoothEnergy) * 0.22;
+    this.smoothLow += (low - this.smoothLow) * 0.25;
+    if (energy > 0.03) {
+      this.baselineEnergy += (energy - this.baselineEnergy) * 0.015;
+    }
+  }
+
+  /** 尾声大标题结算：停止出新墨，加速主墨褪色，仅留极淡干水痕像晾干画稿 */
+  setFinale(active: boolean, nowMs = performance.now()): void {
+    if (this.finaleMode === active) return;
+    this.finaleMode = active;
+    if (active) {
+      for (const w of this.waves) {
+        if (w.fadeStartAt === null) w.fadeStartAt = nowMs;
+        w.bodyFadeMs = Math.min(w.bodyFadeMs, 2600);
+      }
+    }
   }
 
   setEnabled(on: boolean): void {
@@ -263,8 +399,22 @@ export class InkflowWashLayer {
     this.canvas.hidden = !on;
     if (!on) {
       this.waves = [];
+      this.focal = null;
       this.clear();
     }
+  }
+
+  /** 意象字落笔时在字旁轻晕一小团柔和微墨 */
+  pulseFocal(normX: number, normY: number, nowMs = performance.now()): void {
+    if (!this.enabled || this.finaleMode) return;
+    const rgb = this.palette[this.paletteIndex % this.palette.length];
+    this.focal = {
+      x: Math.max(0.05, Math.min(0.95, normX)),
+      y: Math.max(0.05, Math.min(0.95, normY)),
+      bornAt: nowMs,
+      durationMs: this.reducedMotion ? 800 : 2100,
+      rgb,
+    };
   }
 
   resize(): void {
@@ -284,78 +434,113 @@ export class InkflowWashLayer {
     }
   }
 
-  /** 触发一波新的随机方向平铺水墨，同时让上一波进入缓慢减弱消融阶段。 */
-  trigger(nowMs = performance.now()): void {
-    if (!this.enabled) return;
-    if (nowMs - this.lastSpawnAt < 2000 && this.waves.length > 0) return;
+  /**
+   * 触发一波新的平铺水墨（受音乐能量与留白避让约束）：
+   * - 静音或尾声不触发；
+   * - 同一时刻最多保留 2 团主墨，更早的只保留干水痕历史；
+   * - 副歌能量高时墨更浓、推进更接近 1/2 线且节奏更灵动，主歌轻柔留白。
+   */
+  trigger(nowMs = performance.now(), avoidX?: number): void {
+    if (!this.enabled || this.finaleMode) return;
+    // 静音或极低响度间奏时留白，不再机械出墨
+    if (this.audioAvailable && this.smoothEnergy < 0.035) return;
+    if (nowMs - this.lastSpawnAt < 2200 && this.waves.length > 0) return;
     this.lastSpawnAt = nowMs;
 
-    for (const prev of this.waves) {
-      if (prev.fadeStartAt === null) prev.fadeStartAt = nowMs;
+    // 计算相对响度（0 = 安静主歌，1 = 饱满副歌）
+    const rel = this.audioAvailable
+      ? Math.max(0, Math.min(1, (this.smoothEnergy - this.baselineEnergy * 0.55) / Math.max(0.08, this.baselineEnergy * 0.85)))
+      : 0.45;
+    const isChorus = rel > 0.65;
+
+    // 限制活跃主墨最多 2 团：已有活跃主墨全部进入褪淡（墨体淡去，干水痕留下）
+    let activeCount = 0;
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const prev = this.waves[i];
+      if (prev.fadeStartAt === null) {
+        activeCount++;
+        // 副歌允许短暂两团呼应，否则新墨进来即让旧墨开始缓缓褪淡
+        if (!isChorus || activeCount >= MAX_ACTIVE_BODY) {
+          prev.fadeStartAt = nowMs;
+        }
+      }
     }
 
-    const angle = pickNextAngle(this.lastAngle);
+    const angle = pickSmartAngle(this.lastAngle, avoidX);
     this.lastAngle = angle;
-
-    const rgb = AINIJOU_PALETTE[this.paletteIndex % AINIJOU_PALETTE.length];
+    const rgb = this.palette[this.paletteIndex % this.palette.length];
     this.paletteIndex++;
+
+    // 主歌停在距中线 26%~42%（更留白），副歌可推进至距中线 10%~24%（仍严格不超过 1/2）
+    const maxReach = isChorus ? 0.10 + Math.random() * 0.14 : 0.24 + Math.random() * 0.18;
+    const spreadMs = this.reducedMotion ? 1100 : (isChorus ? 3400 : 4800) + Math.random() * 900;
+    const intensity = 0.68 + rel * 0.36;
 
     this.waves.push({
       angle,
-      // 最终前沿停在画布中线之前（距中线 12%~40% 半幅），保证单波覆盖不超过画面一半，留足纸面空白
-      maxReach: 0.12 + Math.random() * 0.28,
+      maxReach,
       rgb,
+      intensity,
       seed: Math.random() * 100,
       bornAt: nowMs,
-      spreadMs: this.reducedMotion ? 1100 : 4600 + Math.random() * 1200,
+      spreadMs,
       fadeStartAt: null,
-      fadeMs: 6400 + Math.random() * 1800,
+      bodyFadeMs: 5200 + Math.random() * 1400,
+      // 干水痕残留时间是主墨的 3.5 倍，让整首歌在纸上沉淀出淡雅历史
+      ringFadeMs: 18500 + Math.random() * 3500,
     });
 
-    if (this.waves.length > MAX_WAVES) {
-      this.waves.splice(0, this.waves.length - MAX_WAVES);
+    if (this.waves.length > MAX_SLOTS) {
+      this.waves.splice(0, this.waves.length - MAX_SLOTS);
     }
   }
 
-  /** 每帧推进并渲染所有活跃平铺水墨波。 */
-  render(nowMs: number, isPlaying: boolean): void {
+  /** 每帧推进并渲染所有水墨主体、干水痕历史与意象字微晕。 */
+  render(nowMs: number, isPlaying: boolean, avoidX?: number): void {
     if (!this.enabled) return;
     this.resize();
     if (!this.width || !this.height) return;
 
-    if (isPlaying && (this.waves.length === 0 || nowMs - this.lastSpawnAt > 5600)) {
-      this.trigger(nowMs);
+    // 播放且有声音时，若较长时间未换句（如前奏/高潮器乐段），随音乐能量自然生出一波
+    const hasSound = !this.audioAvailable || this.smoothEnergy >= 0.055;
+    const interval = this.audioAvailable && this.smoothLow > this.baselineEnergy * 1.15 ? 4200 : 6200;
+    if (isPlaying && !this.finaleMode && hasSound && (this.waves.length === 0 || nowMs - this.lastSpawnAt > interval)) {
+      this.trigger(nowMs, avoidX);
     }
 
     const aspect = this.width / Math.max(1, this.height);
     const halfSpan = Math.hypot(aspect * 0.5, 0.5);
 
-    const geoData = new Float32Array(MAX_WAVES * 4);
-    const colData = new Float32Array(MAX_WAVES * 4);
+    const geoData = new Float32Array(MAX_SLOTS * 4);
+    const colData = new Float32Array(MAX_SLOTS * 4);
+    const ringData = new Float32Array(MAX_SLOTS);
     const alive: InkWave[] = [];
 
     for (const w of this.waves) {
       const age = Math.max(0, nowMs - w.bornAt);
       const rawSpread = Math.min(1, age / w.spreadMs);
-      // 柔和的宣纸平铺漫延曲线
       const spread = 1 - Math.pow(1 - rawSpread, 2.4);
 
-      let fade = 1;
+      let bodyFade = 1;
+      let ringFade = Math.min(1, spread * 1.2);
       let extraDrift = 0;
+
       if (w.fadeStartAt !== null) {
-        const f = Math.min(1, Math.max(0, nowMs - w.fadeStartAt) / w.fadeMs);
-        if (f >= 1) continue;
-        fade = Math.pow(1 - f, 1.45);
-        extraDrift = f * 0.14;
+        const fadeAge = Math.max(0, nowMs - w.fadeStartAt);
+        const bf = Math.min(1, fadeAge / w.bodyFadeMs);
+        const rf = Math.min(1, fadeAge / w.ringFadeMs);
+        if (bf >= 1 && rf >= 1) continue;
+        bodyFade = Math.pow(1 - bf, 1.5);
+        ringFade = Math.pow(1 - rf, 1.25);
+        extraDrift = bf * 0.06;
       }
 
-      // 从画布边缘外起步，最远只推进到中线之前；褪淡期仅极轻微余势前移
       const startPos = -halfSpan * 1.05;
       const endPos = -halfSpan * w.maxReach;
-      const frontPos = startPos + (endPos - startPos) * spread + extraDrift * halfSpan * 0.06;
+      const frontPos = startPos + (endPos - startPos) * spread + extraDrift * halfSpan;
 
       const idx = alive.length;
-      if (idx < MAX_WAVES) {
+      if (idx < MAX_SLOTS) {
         geoData[idx * 4] = Math.cos(w.angle);
         geoData[idx * 4 + 1] = Math.sin(w.angle);
         geoData[idx * 4 + 2] = frontPos;
@@ -364,24 +549,48 @@ export class InkflowWashLayer {
         colData[idx * 4] = w.rgb[0];
         colData[idx * 4 + 1] = w.rgb[1];
         colData[idx * 4 + 2] = w.rgb[2];
-        colData[idx * 4 + 3] = (0.3 + 0.7 * spread) * fade;
+        colData[idx * 4 + 3] = (0.28 + 0.72 * spread) * bodyFade * w.intensity;
+        ringData[idx] = ringFade * w.intensity;
       }
       alive.push(w);
     }
     this.waves = alive;
 
+    // 意象字微晕状态计算
+    let fx = 0.5;
+    let fy = 0.5;
+    let fr = 0;
+    let fa = 0;
+    let fCol: RGB = this.palette[0];
+    if (this.focal) {
+      const t = (nowMs - this.focal.bornAt) / this.focal.durationMs;
+      if (t >= 1) {
+        this.focal = null;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 2.5);
+        fx = this.focal.x;
+        fy = this.focal.y;
+        fr = 0.04 + 0.16 * ease;
+        fa = Math.sin(t * Math.PI) * 0.55;
+        fCol = this.focal.rgb;
+      }
+    }
+
     if (this.gl && this.program) {
       const gl = this.gl;
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!alive.length) return;
+      if (!alive.length && fa <= 0.002) return;
       gl.useProgram(this.program);
       gl.uniform2f(this.uRes, this.canvas.width, this.canvas.height);
       gl.uniform1f(this.uTime, nowMs * 0.001);
       gl.uniform1f(this.uDark, isDarkSurface(this.host) ? 1 : 0);
-      gl.uniform1i(this.uCount, Math.min(alive.length, MAX_WAVES));
+      gl.uniform1i(this.uCount, Math.min(alive.length, MAX_SLOTS));
       gl.uniform4fv(this.uWaveGeo, geoData);
       gl.uniform4fv(this.uWaveColor, colData);
+      gl.uniform1fv(this.uWaveRing, ringData);
+      gl.uniform4f(this.uFocal, fx, fy, fr, fa);
+      gl.uniform3f(this.uFocalColor, fCol[0], fCol[1], fCol[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     } else if (this.fallbackCtx) {
       this.renderFallback(geoData, colData, alive.length);
@@ -398,11 +607,11 @@ export class InkflowWashLayer {
       const red = Math.round(colData[i * 4] * 255);
       const green = Math.round(colData[i * 4 + 1] * 255);
       const blue = Math.round(colData[i * 4 + 2] * 255);
-      const alpha = colData[i * 4 + 3] * 0.22;
+      const alpha = colData[i * 4 + 3] * 0.2;
       const x0 = this.width * (0.5 - dx * 0.6);
       const y0 = this.height * (0.5 - dy * 0.6);
-      const x1 = this.width * (0.5 + dx * 0.6);
-      const y1 = this.height * (0.5 + dy * 0.6);
+      const x1 = this.width * (0.5 + dx * 0.2);
+      const y1 = this.height * (0.5 + dy * 0.2);
       const grad = ctx.createLinearGradient(x0, y0, x1, y1);
       grad.addColorStop(0, `rgba(${red},${green},${blue},${alpha.toFixed(3)})`);
       grad.addColorStop(1, `rgba(${red},${green},${blue},0)`);
@@ -422,6 +631,7 @@ export class InkflowWashLayer {
 
   destroy(): void {
     this.waves = [];
+    this.focal = null;
     this.clear();
     this.canvas.remove();
   }
