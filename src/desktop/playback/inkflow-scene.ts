@@ -282,7 +282,9 @@ export function mountInkflowScene(
     verses = buildTimedVerses(data);
     lastTime=NaN;lastTrackId=player.current?.id??'';
     const cleanTitle = cleanSongTitle(player.current?.name ?? '');
-    washLayer?.setTrack(cleanTitle);
+    washLayer?.setTrack(player.current?.id ?? cleanTitle);
+    const coverImg = document.querySelector<HTMLImageElement>('#visual img, .mini-art img');
+    washLayer?.setCoverImage(coverImg);
     const title=scene.querySelector('.inkflow-title-pillar span');if(title)title.textContent=cleanTitle;
     // 同步重建尾声横排大字标题（切歌/重载歌词时重置结算态）
     finaleActive = false;
@@ -597,6 +599,8 @@ export function mountInkflowScene(
       const cRect = renderedCols[activeIndex].col.getBoundingClientRect();
       if (sRect.width > 0) activeAvoidX = (cRect.left + cRect.width * 0.5 - sRect.left) / sRect.width;
     }
+    const coverImg = document.querySelector<HTMLImageElement>('#visual img, .mini-art img');
+    washLayer?.setCoverImage(coverImg);
     washLayer?.render(performance.now(), !player.media.paused, activeAvoidX);
     rafId = requestAnimationFrame(syncFrame);
   };
@@ -801,7 +805,8 @@ export function mountInkflowScene(
     };
 
     washLayer = new InkflowWashLayer(scene);
-    washLayer.setTrack(cleanSongTitle(item.name));
+    washLayer.setTrack(item.id);
+    washLayer.setCoverImage(document.querySelector<HTMLImageElement>('#visual img, .mini-art img'));
     washLayer.setEnabled(showWash);
     if (audioAnalysis) {
       unsubscribeAudio = audioAnalysis.subscribe(frame => {

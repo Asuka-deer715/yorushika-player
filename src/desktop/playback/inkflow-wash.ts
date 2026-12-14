@@ -8,6 +8,8 @@
  * 6. 尾声晾干：进入曲终大标题时，主墨褪淡，仅留极淡宣纸水痕作画稿收尾。
  */
 
+import { analyzeCover, FALLBACK_SEED, hexToRgb, makeScheme } from '../lyrics/card-generator/color.js';
+
 type RGB = readonly [number, number, number];
 
 interface InkWave {
@@ -35,50 +37,53 @@ interface FocalRipple {
 const MAX_SLOTS = 4;
 const MAX_ACTIVE_BODY = 2;
 
-const PALETTES: Record<string, ReadonlyArray<RGB>> = {
-  /** 《盗作》系：品红 + 深靛紫 + 亮钴蓝 */
-  plagiarism: [
-    [0.72, 0.08, 0.28],
-    [0.24, 0.12, 0.52],
-    [0.14, 0.24, 0.78],
-    [0.46, 0.10, 0.42],
-  ],
-  /** 《春泥棒 / 樱花》系：樱灰粉 + 淡茶墨 + 浅花青 */
-  spring: [
-    [0.74, 0.34, 0.44],
-    [0.48, 0.34, 0.32],
-    [0.28, 0.44, 0.62],
-    [0.64, 0.42, 0.48],
-  ],
-  /** 《月夜 / 幻燈 / 艾尔玛》系：深月靛 + 灰青墨 + 暖灯赭 */
-  moon: [
-    [0.10, 0.20, 0.48],
-    [0.18, 0.30, 0.56],
-    [0.32, 0.36, 0.52],
-    [0.48, 0.36, 0.28],
-  ],
-  /** 默认《藍二乗 / 夏晴》系：群青 + 钴蓝 + 靛紫 + 花浅葱 */
-  ainijou: [
-    [0.10, 0.26, 0.66],
-    [0.16, 0.38, 0.80],
-    [0.24, 0.19, 0.54],
-    [0.14, 0.48, 0.72],
-  ],
-};
+const DEFAULT_PALETTE: ReadonlyArray<RGB> = [
+  [0.10, 0.26, 0.66],
+  [0.16, 0.38, 0.80],
+  [0.24, 0.19, 0.54],
+  [0.14, 0.48, 0.72],
+];
 
-/** 根据曲目名称自动匹配夜鹿作品色调 */
-function resolvePalette(trackTitle: string): ReadonlyArray<RGB> {
-  const s = trackTitle || '';
-  if (/盗作|花人局|思想犯|夜行|花に亡霊|花亡灵|爆弾魔|逃亡|昼鳶|春ひさぎ|レプリカント/.test(s)) {
-    return PALETTES.plagiarism;
+function hexToNormRgb(hex: string): RGB {
+  const [r, g, b] = hexToRgb(hex);
+  return [r / 255, g / 255, b / 255];
+}
+
+/** 根据封面分析结果（复用歌词卡片的 OKLCH 取色引擎）派生 4 阶和谐宣纸水墨色板。 */
+function buildInkPaletteFromAnalysis(analysis: ReturnType<typeof analyzeCover>): ReadonlyArray<RGB> | null {
+  const swatches = analysis?.swatches;
+  if (!swatches?.length) return null;
+  const primary = swatches[analysis.defaultIndex] ?? swatches[0];
+  if (!primary?.hex || primary.hex.toLowerCase() === FALLBACK_SEED.toLowerCase()) return null;
+
+  const mainScheme = makeScheme(primary.hex, 'content');
+  const secondaryHex =
+    (analysis.accent && analysis.accent !== primary.hex ? analysis.accent : null) ??
+    swatches.find(s => s.hex !== primary.hex)?.hex ??
+    null;
+  const subScheme = secondaryHex ? makeScheme(secondaryHex, 'content') : null;
+
+  return [
+    hexToNormRgb(mainScheme.p(38)),
+    hexToNormRgb(mainScheme.p(50)),
+    hexToNormRgb(subScheme ? subScheme.p(44) : mainScheme.t(44)),
+    hexToNormRgb(mainScheme.s(46)),
+  ];
+}
+
+/** 无可用封面时，从当前界面主题强调色 --accent 派生柔和兜底水墨色板。 */
+function buildFallbackAccentPalette(host: HTMLElement): ReadonlyArray<RGB> {
+  const raw = getComputedStyle(host).getPropertyValue('--accent').trim();
+  if (/^#[0-9a-f]{6}$/i.test(raw)) {
+    const scheme = makeScheme(raw, 'content');
+    return [
+      hexToNormRgb(scheme.p(38)),
+      hexToNormRgb(scheme.p(50)),
+      hexToNormRgb(scheme.t(44)),
+      hexToNormRgb(scheme.s(46)),
+    ];
   }
-  if (/春泥棒|桜|花|風を食む|左右盲|晴る|春/.test(s)) {
-    return PALETTES.spring;
-  }
-  if (/月|エルマ|エイミー|心に穴|靴の花火|アルジャーノン|斜陽|アポリア|幻燈|451|都落ち/.test(s)) {
-    return PALETTES.moon;
-  }
-  return PALETTES.ainijou;
+  return DEFAULT_PALETTE;
 }
 
 const VERTEX_SHADER = `
@@ -291,8 +296,10 @@ export class InkflowWashLayer {
 
   private waves: InkWave[] = [];
   private focal: FocalRipple | null = null;
-  private palette: ReadonlyArray<RGB> = PALETTES.ainijou;
-  private trackTitle = '';
+  private palette: ReadonlyArray<RGB> = DEFAULT_PALETTE;
+  private trackId = '';
+  private coverSrc = '';
+  private coverSeq = 0;
   private lastAngle: number | null = null;
   private lastSpawnAt = 0;
   private paletteIndex = 0;
@@ -358,17 +365,71 @@ export class InkflowWashLayer {
     this.uFocalColor = gl.getUniformLocation(program, 'u_focalColor');
   }
 
-  /** 切歌时切换对应专辑色板并铺展新纸 */
-  setTrack(title: string): void {
-    if (title === this.trackTitle) return;
-    this.trackTitle = title;
-    this.palette = resolvePalette(title);
+  /** 切歌时铺展新纸，色板默认先对齐主题强调色，待封面就绪后自动切为封面动态色板。 */
+  setTrack(trackId: string): void {
+    if (trackId === this.trackId) return;
+    this.trackId = trackId;
+    this.coverSrc = '';
+    this.coverSeq++;
+    this.palette = buildFallbackAccentPalette(this.host);
     this.paletteIndex = 0;
     this.waves = [];
     this.focal = null;
     this.finaleMode = false;
     this.baselineEnergy = 0.18;
     this.clear();
+  }
+
+  /**
+   * 复用歌词卡片的封面取色引擎（analyzeCover + OKLCH makeScheme）动态提取当前歌曲封面色调：
+   * - 任意专辑、单曲、在线曲目均自动贴合封面色彩，无需手工硬编码专辑配色；
+   * - 若外链封面未带 CORS 头，自动用匿名跨域 Image 尝试一次，失败则安全回退主题强调色。
+   */
+  setCoverImage(imgEl: HTMLImageElement | null): void {
+    const src = imgEl?.currentSrc || imgEl?.src || '';
+    if (!src || src === this.coverSrc) return;
+    // 跳过内置默认占位图标（SVG 标志）
+    if (src.startsWith('data:image/svg+xml')) {
+      this.coverSrc = src;
+      this.palette = buildFallbackAccentPalette(this.host);
+      return;
+    }
+    this.coverSrc = src;
+    const seq = ++this.coverSeq;
+
+    const applyFromSource = (source: HTMLImageElement): boolean => {
+      if (seq !== this.coverSeq) return true;
+      const derived = buildInkPaletteFromAnalysis(analyzeCover(source));
+      if (!derived) return false;
+      this.palette = derived;
+      this.paletteIndex = 0;
+      return true;
+    };
+
+    const run = () => {
+      if (seq !== this.coverSeq || !imgEl) return;
+      if (applyFromSource(imgEl)) return;
+      // 跨域外链图片未带 crossOrigin 时，用匿名 Image 尝试提取像素
+      if (/^https?:\/\//i.test(src)) {
+        const probe = new Image();
+        probe.crossOrigin = 'anonymous';
+        probe.onload = () => {
+          if (!applyFromSource(probe) && seq === this.coverSeq) {
+            this.palette = buildFallbackAccentPalette(this.host);
+          }
+        };
+        probe.onerror = () => {
+          if (seq === this.coverSeq) this.palette = buildFallbackAccentPalette(this.host);
+        };
+        probe.src = src;
+      }
+    };
+
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      run();
+    } else if (imgEl) {
+      imgEl.addEventListener('load', run, { once: true });
+    }
   }
 
   /** 接收来自 SharedAudioAnalysis 的实时音频能量 */
