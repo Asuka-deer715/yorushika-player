@@ -2,6 +2,7 @@ export type ProjectLinkKey = 'repo' | 'issues' | 'releases' | 'lyricCardPartner'
 export interface ProjectLinksApi {
   list(): Promise<Record<ProjectLinkKey, string>>;
   open(key: ProjectLinkKey): Promise<void>;
+  openDiagnosticIssue(): Promise<void>;
 }
 export interface LyricCardAssetsApi {
   /** Returns an untainted raster DataURL. Only approved CDN/bundled assets/data URLs. */

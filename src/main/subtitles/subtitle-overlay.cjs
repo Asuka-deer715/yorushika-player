@@ -19,7 +19,11 @@ function registerSubtitleOverlay(root,entryUrl,store){
  const run=(job,binary,args,cwd,onProgress)=>new Promise((resolve,reject)=>{
   if(job.cancelled){reject(new Error('字幕准备已取消'));return;}
   const child=spawn(binary,args,{cwd,windowsHide:true,stdio:['ignore','ignore','pipe']});job.child=child;let log='',pending='';child.stderr.on('data',data=>{const chunk=data.toString();log=(log+chunk).slice(-5000);if(onProgress){pending+=chunk;const lines=pending.split(/\r?\n/);pending=lines.pop();for(const line of lines){const match=/^out_time_us=(\d+)$/.exec(line);if(match)onProgress(Number(match[1])/1000000);}}});
-  child.on('error',reject);child.on('close',code=>{job.child=null;if(job.cancelled)reject(new Error('字幕准备已取消'));else if(code===0)resolve();else reject(new Error('字幕渲染失败：'+log.trim()));});
+  child.on('error',error=>{
+   // 系统缺少 ffmpeg 时返回明确提示，方便 Linux 用户安装依赖
+   if(error&&error.code==='ENOENT'){reject(new Error('未找到 FFmpeg，无法渲染特效字幕。请先安装系统 ffmpeg 或通过 YORUSHIKA_FFMPEG 指定路径。'));return;}
+   reject(error);
+  });child.on('close',code=>{job.child=null;if(job.cancelled)reject(new Error('字幕准备已取消'));else if(code===0)resolve();else reject(new Error('字幕渲染失败：'+log.trim()));});
  });
  ipcMain.handle('subtitle-overlay:cancel',event=>{authorize(event);cancel();});
  ipcMain.handle('subtitle-overlay:prepare',async(event,id,index,jobId)=>{
