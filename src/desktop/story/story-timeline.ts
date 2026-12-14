@@ -1,3 +1,5 @@
+import { songEchoes } from './song-echoes.js';
+import { sunflowerBookmark } from './atlas-sunflower.js';
 import { trackLinks } from './atlas-reading.js';
 import { displayCatalogTitle } from '../../shared/song-aliases.js';
 import { atlasNote, trackReferences } from './atlas-notes.js';
@@ -69,7 +71,7 @@ export function timelineEntries(pages: readonly AtlasPage[], origin: AtlasPage) 
 interface TimelineActions {
   pages: readonly AtlasPage[];
   origin: AtlasPage;
-  plate(page: AtlasPage, layer: 'scene' | 'stop'): HTMLElement;
+  plate(page: AtlasPage, layer: 'scene' | 'stop' | 'echo'): HTMLElement;
   listen(page: AtlasPage): HTMLButtonElement;
   syncAudio(): void;
   isPreviewing(): boolean;
@@ -207,7 +209,9 @@ export function mountStoryTimeline(
   prev.setAttribute('aria-label', t('向左浏览时间线'));
   next.setAttribute('aria-label', t('向右浏览时间线'));
   const spines = node('div', 'spines');
-  navigation.append(spines, prev, axis, next);
+  const threads = node('div', 'threads');
+  const flower = sunflowerBookmark();
+  navigation.append(spines, prev, axis, next, threads, flower);
   host.replaceChildren(stage, navigation);
   signal.addEventListener('abort', () => railEvents.abort(), { once: true });
 
@@ -234,7 +238,53 @@ export function mountStoryTimeline(
     mountRail();
   }
 
+  // Keep the reading position local to this dialog. In particular, following
+  // an echo never plays the other recording or writes discovery progress.
+  const illuminated = new Map<number, AtlasPage>();
+  let followed: AtlasPage | undefined;
+  function selectSong(song: AtlasPage, from?: AtlasPage) {
+    const index = arcs[current].entries.findIndex(e => e.songs.includes(song));
+    if (index < 0) return;
+    followed = from;
+    arcs[current].entries[index].scene = song;
+    if (index !== position[current]) {
+      go(index, true);
+    } else {
+      render('turn');
+      stage.querySelector<HTMLElement>('.atlas-song')?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderThreads(pages: AtlasPage[]) {
+    illuminated.clear();
+    threads.replaceChildren();
+    const { entries } = arcs[current];
+    const scene = selected().scene;
+    const links = songEchoes(scene, pages);
+    for (const { target, forward, label, source } of links) {
+      const dest = entries.findIndex(e => e.songs.includes(target));
+      if (!outer && dest !== cursor()) illuminated.set(dest, target);
+      const thread = node('div', forward ? 'thread-next' : 'thread-prev');
+      const title = displayCatalogTitle(target.track);
+      const turn = control('echo', '', () => selectSong(target, scene));
+      turn.setAttribute('aria-label', [displayCatalogTitle(scene.track), label, title].join(' · '));
+      const name = node('span', 'echo-title', title);
+      name.lang = 'ja';
+      turn.append(node('span', 'echo-curve'), actions.plate(target, 'echo'), name);
+      const ref = control('echo-source', label + ' ↗', async () => {
+        try { await window.storySources.open(source); }
+        catch { actions.notify(t('暂时无法打开资料。')); }
+      });
+      ref.title = t('本曲出处');
+      thread.append(turn, ref);
+      threads.append(thread);
+    }
+    threads.hidden = !threads.childElementCount;
+    return links.find(link => link.target === followed)?.passage;
+  }
+
   function mountRail(initial = false) {
+    followed = undefined;
     railEvents?.abort();
     railEvents = new AbortController();
     const entries = arcs[current].entries;
@@ -268,12 +318,10 @@ export function mountStoryTimeline(
         stop.append(sleeves(albums), node('span', 'tick'), node('span', 'year', dates(albums, true)));
         option.textContent = dates(albums, true) + '　' + albums.map(a => a.name).join(' / ');
       } else {
-        const { scene, chapter } = entries[i];
+        const { chapter } = entries[i];
         stop.dataset.chapter = chapter.key;
         if (i && entries[i - 1].chapter.heading !== chapter.heading) stop.classList.add('volume-start');
-        const picture = actions.plate(scene, 'stop');
-        picture.setAttribute('aria-hidden', 'true');
-        stop.append(picture, node('span', 'tick'));
+        stop.append(node('span', 'tick'));
       }
       chooser.append(option);
       rail.append(stop);
@@ -281,8 +329,13 @@ export function mountStoryTimeline(
     });
     render(initial ? 'enter' : 'turn');
     go = mountStoryAxis(axis, cursor(), index => {
+      followed = illuminated.has(index) ? selected().scene : undefined;
       if (outer) current = index;
-      else position[current] = index;
+      else {
+        const linked = illuminated.get(index);
+        if (linked) entries[index].scene = linked;
+        position[current] = index;
+      }
       render('turn');
       if (navigation.getBoundingClientRect().top < dialog.getBoundingClientRect().top + 60) dialog.scrollTop = 0;
     }, railEvents.signal, outer ? enter : undefined);
@@ -302,17 +355,31 @@ export function mountStoryTimeline(
       .filter(c => c.key !== 'appendix' && state.chapters[c.key]).length;
     progress.textContent = formatText('已拾得 {1} / {2}', String(count), String(outer ? chapters.length : entries.length));
     reset.disabled = !Object.keys(state.chapters).length && !Object.keys(state.keepsakes).length;
+    flower.hidden = !outer;
+    const passage = renderThreads(outer && entries.length > 1 ? [] : entries.flatMap(e => {
+      const key = e.chapter.key;
+      return key !== 'appendix' && (preview || canReadChapter(state, key)) ? e.songs : [];
+    }));
     markers.forEach((marker, i) => {
       const parts = outer ? arcs[i].entries : [entries[i]];
       const found = parts.some(e => e.chapter.key !== 'appendix' && state.chapters[e.chapter.key]);
       marker.classList.toggle('found', found);
       if (!outer) {
+        const linked = illuminated.get(i);
+        const illustrated = linked ?? entries[i].scene;
+        marker.classList.toggle('echo-lit', !!linked);
+        if (marker.dataset.track !== illustrated.track) {
+          marker.querySelector('.atlas-plate')?.remove();
+          marker.prepend(actions.plate(illustrated, 'stop'));
+          marker.dataset.track = illustrated.track;
+        }
         const item = entries[i].chapter;
         const visible = preview || item.key === 'appendix' || canReadChapter(state, item.key);
         const name = item.id === '30' ? item.label.replace('幻燈', item.heading) : item.label;
         chooser.options[i].textContent = name + (visible && item.title !== item.heading ? '　' + item.title : '');
       }
-      marker.title = chooser.options[i].textContent ?? '';
+      marker.title = (chooser.options[i].textContent ?? '') +
+        (illuminated.has(i) ? ' · ' + displayCatalogTitle(illuminated.get(i)!.track) : '');
       marker.setAttribute('aria-label', marker.title);
     });
     for (const spine of spines.querySelectorAll<HTMLButtonElement>('button')) {
@@ -362,6 +429,7 @@ export function mountStoryTimeline(
     copy.append(node('h3', 'chapter', readable ? chapter.title : t('故事藏在旋律里')));
     const hint = t('听一会儿这首歌，就能读到这一页。');
     copy.append(node('p', 'excerpt', readable ? chapter.text : hint));
+    if (passage) copy.append(node('p', 'echo-note', passage));
     if (chapterKey === 'appendix') copy.append(trackLinks(album.id, scene.index));
     if (readable && chapter.key !== 'appendix') {
       if (trackReferences(album.id, scene.index)?.tieIn) copy.append(trackLinks(album.id, scene.index, true));
@@ -384,7 +452,8 @@ export function mountStoryTimeline(
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', t('同章曲目'));
       for (const song of songs) {
-        const link = control('relative', displayCatalogTitle(song.track), () => actions.turn(song));
+        const link = control('relative', displayCatalogTitle(song.track), () =>
+          song === scene || chapterKey === 'appendix' ? actions.turn(song) : selectSong(song));
         link.lang = 'ja';
         if (song === scene) link.setAttribute('aria-current', 'true');
         row.append(link);

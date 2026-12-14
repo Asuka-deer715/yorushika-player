@@ -2,245 +2,245 @@
 export const collabNLines: Record<string, readonly (readonly [string, string, string, string])[]> = {
   'collab-n-hana-yuukei': [
     // 花に夕景
-    ['暮色把终点站的月台染成了朱红。等到花从眼前飞过，n-buna 偏偏把它写成了无色。',
-      '夕暮れが終点のホームを朱に染める。対照的に、n-bunaの詞の中で目の前を舞う花には色がない。',
-      'The last stop glows vermilion in the evening light. Yet the flowers drifting past in n-buna’s lyrics have no colour at all.',
+    ['还记得终点站那片朱红。再想想，从眼前飘过的花，怎么一点颜色也没有？',
+      '終点のホームの朱色は、こんなにはっきり覚えている。目の前を舞った花にだけ、どうして色がなかったんだろう。',
+      'I remember exactly how red the platform was at the last stop. How could the flowers drifting past have had no colour at all?',
       'https://www.uta-net.com/song/208819/'],
   ],
   'collab-n-seishun': [
     // 青春なんていらないわ
-    ['开头两次，只听说远处响了一声。唱到副歌才知道是烟花，正好可以借它装作没听见。',
-      '遠くで何かが鳴る、その描写が二度続く。サビでようやく、聞こえないふりをする口実にした花火の音だとわかる。',
-      'Twice the song mentions a sound in the distance. The chorus finally names it as fireworks, a perfect excuse to pretend she didn’t hear.',
+    ['那么远的烟花，哪盖得住身边人的声音？可有了这一声，就能再看一会儿你的侧脸。',
+      'あんなに遠い花火に、隣の声が消せるだろうか。その一発に甘えて、もう少しだけ横顔を見ていられる。',
+      'Could fireworks that far away really drown out a voice beside me? One burst buys me a little longer to look at your profile.',
       'https://www.uta-net.com/song/264364/'],
   ],
   'collab-n-eien': [
     // 永遠はきらい
-    ['YUKI 笔下的女孩，早把学生会长送的情书扔了。她想听他亲口说喜欢，哪怕只在这一刻。',
-      'YUKIの詞に登場する女の子は、生徒会長にもらったラブレターをもう捨てている。今この瞬間だけでも、好きだと口にしてほしい。',
-      'The girl in YUKI’s lyrics has already thrown out the student council president’s love letter. She wants to hear him say it, even if he only means it for a moment.',
+    ['学生会长的情书，早让她扔了。纸上那几个字，她还等着听他念出声来。',
+      '生徒会長のラブレターはとっくに捨てた。紙に書かれたあの一言を、今も本人の声で待っている。',
+      'She threw out the student council president’s love letter ages ago. She’s still waiting to hear the words in his own voice.',
       'https://www.uta-net.com/song/269102/'],
   ],
   'collab-n-unravel': [
     // unravel (n-buna from ヨルシカ Remix Exhibition edit)
-    ['走进福冈的石田スイ展，先迎来的是 17 块屏幕。710 幅画剪成一段影像，配乐是 n-buna 重混的《unravel》。',
-      '石田スイ展の福岡会場では、まず17台のモニターが出迎えた。石田スイの絵710点をつないだ映像に、n-bunaがリミックスした「unravel」が流れる。',
-      'Seventeen screens greeted visitors to Sui Ishida’s exhibition in Fukuoka. The opening film brought together 710 illustrations to the sound of n-buna’s remix of “unravel”.',
+    ['在福冈的石田スイ展，第一眼先看哪儿好？十七块屏幕，七百一十幅画，耳边却是同一首《unravel》。',
+      '福岡の石田スイ展では、どの画面から見ようか迷う。十七面に七百十点の絵。耳に届くのは、ひとつの「unravel」。',
+      'Where do you look first at Sui Ishida’s exhibition in Fukuoka? Seventeen screens, 710 pictures, and one “unravel” playing across them all.',
       'https://l-tike.com/event/mevent/?mid=570199'],
   ],
   'collab-n-ao-minasoko': [
     // 青に水底
-    ['从水库底下往上看，水面映着你的身影。歌里几次回到同一个梦，梦里明天还能见面。',
-      'ダムの底から見上げると、水面に君の姿が映る。歌の中で何度も見るのは、明日また会える夢。',
-      'From the bottom of the reservoir, the singer looks up at a reflection of you. One dream keeps returning, of seeing you again tomorrow.',
+    ['在水库底下抬头，还看得见你。这个梦做了好几遍，见面的日子一直是明天。',
+      'ダムの底から見上げると、まだ君が見える。何度この夢を見ても、会える日は明日のままだ。',
+      'From the bottom of the reservoir I can still see you. However often the dream comes back, the day we meet is always tomorrow.',
       'https://www.uta-net.com/song/225549/'],
   ],
   'collab-n-koi-otosu': [
     // 恋を落とす
-    ['教室里的花在微微发亮。n-buna 把想给你的东西写成了分数，人生给四分之三，寂寞给五分之二，爱却给足了十分之十。',
-      '教室の花が光るころ、君にあげたいものをn-bunaは分数で数える。人生は四分の三、寂しさは五分の二、愛情だけは十分の十。',
-      'Flowers catch the light in a classroom. In n-buna’s little arithmetic of giving, three quarters of a life and two fifths of the loneliness go to you, but all ten tenths of the love.',
+    ['教室里还摆着花。要分给你的那一份，连寂寞都算到了五分之二。算完了，你却不在。',
+      '教室にはまだ花が飾ってある。君の取り分は、寂しさまで五分の二と決めた。計算が済んでも、渡す相手がいない。',
+      'The flowers are still up in the classroom. I’ve worked out your share down to two fifths of my loneliness. Who do I give it to now?',
       'https://www.uta-net.com/song/258898/'],
   ],
   'collab-n-gairo': [
     // 街路、ライトの灯りだけ
-    ['路灯太暗，光凭肉眼连你的表情都看不清。偏偏你装哭装得有多差，倒看得一清二楚。',
-      '街灯は暗くて、裸眼では君の顔もよく見えない。それでも、君の泣きまねが下手なことだけはわかる。',
-      'The streetlights are too dim to make out your expression without glasses. It’s still easy to tell how badly you fake those tears.',
+    ['路灯这么暗，连脸都看不清。奇怪，怎么一眼就知道你在装哭？',
+      '街灯が暗くて顔もよく見えない。不思議だな、泣きまねだけはひと目でわかる。',
+      'In the dim streetlight I can barely make out your face. Funny how easily I can tell those tears are for show.',
       'https://www.uta-net.com/song/264360/'],
   ],
   'collab-n-kemuri': [
     // 煙
-    ['起初只看见唇边的一缕白烟。唱到第二段，才发觉冬夜里呵出的白气也像极了烟。',
-      '初めは唇のあたりに白い煙が見えるだけ。冬の夜まで聴き進めると、吐く息も煙草の煙に見えてくる。',
-      'At first there’s a wisp of white smoke on someone’s lips. By the winter night in the next verse, even a breath looks like cigarette smoke.',
+    ['冬夜里呵了口气，忽然认得唇边这一缕白。可那一晚，嘴里怎么还留着苦味？',
+      '冬の夜、ひと息吐いて、唇の白い煙に見覚えがあると思った。あの晩、口に残った苦さは何だったんだろう。',
+      'In winter even a breath looks like cigarette smoke. What was it that left that bitter taste the other night?',
       'https://www.uta-net.com/song/291563/'],
   ],
   'collab-n-kimi-janai': [
     // 君じゃない誰かと
-    ['上野优华写到第一次牵手时，两个人之间的距离仿佛一下归了零。再往后，地上拉长的影子只剩一道。',
-      '初めて手を握ったとき、二人の距離がゼロになった気がしたと上野優華は歌う。やがて長く伸びる影は一つだけになる。',
-      'Yuuka Ueno sings of the first time they held hands, when the distance between them seemed to shrink to zero. Later, only one long shadow stretches out.',
+    ['换个人牵手也可以吧。明明是想说服自己，想起来的偏偏是第一次牵你的手。',
+      '手をつなぐなら、ほかの人でもいい。そう言い聞かせるたびに、初めて君の手を握った日のことが浮かぶ。',
+      'Surely someone else’s hand would do. Every time I try to believe it, I remember the first time I held yours.',
       'https://www.uta-net.com/song/228314/'],
   ],
   'collab-n-cake': [
     // ケーキを焼く
-    ['那些怎么也咽不下去的心情，该往哪里放？さユり问完，话锋一转，说起了烤蛋糕要先把糖拌进鸡蛋里。',
-      '飲み込めない思いはどこへ行くのかと問いかけるさユり。そこから始まるのは、卵に砂糖を混ぜるお菓子作りの話だ。',
-      'Sayuri wonders what happens to feelings too hard to swallow. Her next thought is how to start a cake, beating sugar into eggs.',
+    ['有些话咽不下去，又找不到人说。好在手上还有件会做的事，往鸡蛋里加糖。',
+      '飲み込めないし、誰にも話せない。こんな日にも手を動かせることがひとつある。卵に砂糖を混ぜること。',
+      'Some things won’t go down and there’s no one to tell. At least my hands know where to start. Stir sugar into the eggs.',
       'https://j-lyric.net/artist/a05a585/l03ff75.html'],
   ],
   'collab-n-rinne': [
     // 輪廻
-    ['みゆはん写的「轮回」，从想要报复的那一刻开始。试着把受过的伤换成对另一个人的温柔，爱就会换个模样回来。',
-      'みゆはんが描く輪廻の始まりは、仕返しをしたくなる瞬間。痛みを誰かへの優しさに変えると、愛は形を変えて自分に戻ってくる。',
-      'Mewhan’s cycle begins with the urge to get even. Turn that hurt into kindness for someone else, and love finds its way back in another form.',
+    ['委屈绕了一圈，又到了自己手里。这一回，能不能让下一个人接到一点好意？',
+      '悔しさがひと回りして、自分の手に戻ってきた。今度は、次の人に優しさを渡せるだろうか。',
+      'The hurt has come full circle, back into my hands. Could the next person in line receive a little kindness instead?',
       'https://www.uta-net.com/song/251923/'],
   ],
   'collab-n-fantasic': [
     // ファンタジック
-    ['n-buna 最初想象井上苑子站在晴空下的草地上唱歌。第一段主歌里却有她说的另一幅画面，冬天独处的昏暗房间里，透进一点光。',
-      'n-bunaが思い浮かべたのは青空の下、草原で歌う井上苑子。最初のAメロには、彼女が話した冬の暗い部屋にわずかな光が差す情景が映っている。',
-      'n-buna pictured Sonoko Inoue singing in a meadow under a clear sky. The first verse draws on her own image of being alone in a dark room in winter, with just a sliver of light coming in.',
+    ['n-buna 想象井上苑子在晴空下的草地上唱歌。她一开口，光却只有一点点，刚够照进冬天的房间。',
+      'n-bunaが思い描いたのは、晴れた草原で歌う井上苑子。歌い出しの光はずっと小さく、冬の部屋にひと筋だけ差し込む。',
+      'n-buna pictured Sonoko Inoue singing in a field under a clear sky. When she starts to sing, there’s just a sliver of light in a winter room.',
       'https://www.universal-music.co.jp/inoue-sonoko/news/2018-10-29/'],
   ],
   'collab-n-concerto': [
     // 可能性のコンチェルト
-    ['为了和同学合拍，连问号都换成了休止符。等到几条旋律叠在一起，歌里却说，一个音也不多余。',
-      '教室で周りに合わせて、疑問符を休符に変える。やがていくつもの旋律が重なると、余計な音は一つもないと歌う。',
-      'To fit in at school, the narrator turns a question mark into a musical rest. By the time the melodies overlap, the song insists that every note belongs.',
+    ['怕跟大家合不上拍，连疑问都咽了回去。可真到了合奏的时候，少了你那一声，听得出来。',
+      'みんなと拍を合わせたくて、疑問まで飲み込んだ。いざ合奏になると、君の音がひとつ抜けただけでわかる。',
+      'To keep time with everyone else, you swallow your questions. Once the ensemble starts, we can tell if even one note of yours goes missing.',
       'https://www.uta-net.com/song/258750/'],
   ],
   'collab-n-ash-remix': [
     // ASH feat. Vaundy (n-buna from ヨルシカ Remix)
-    ['JQ 在洛杉矶，Vaundy 在日本，两人隔着太平洋写成了《ASH》。n-buna 做重混时，想让电子节拍带着原曲的那股慵懒劲儿。',
-      'ロサンゼルスのJQと日本のVaundyがオンラインで仕上げた「ASH」。n-bunaはリミックスで原曲の気だるさを残しつつ、デジタルな音でグルーヴを追った。',
-      'JQ in Los Angeles and Vaundy in Japan wrote “ASH” together online. For the remix, n-buna wanted a digital groove that would keep the languor of the original.',
+    ['听着听着，肩膀跟着鼓点晃了起来。n-buna 换上了电子节拍，没舍得动《ASH》里那一点慵懒。',
+      '聴いているうちに、肩がビートに合わせて揺れだす。n-bunaが電子の音に着替えさせても、「ASH」の気だるさはそのまま。',
+      'My shoulders start to sway. n-buna gave “ASH” an electronic pulse and left its languid air intact.',
       'https://lp.p.pia.jp/article/news/140308/index.html'],
   ],
   'collab-n-hikari-are': [
     // 光あれ
-    ['n-buna 为动画《七大罪 愤怒的审判》写片头曲的词，把相逢又分开的两个人比作钟摆。月亮再度升起，他们等的是天亮。',
-      '『七つの大罪 憤怒の審判』のオープニングで、n-bunaは出会っては離れる二人を振り子にたとえた。月がまた昇り、二人は夜明けを待つ。',
-      'In these lyrics for The Seven Deadly Sins, n-buna likens two people meeting and parting to a pendulum. The moon rises again as they wait for dawn.',
+    ['两个人像钟摆一样，一碰面就要分开。离天亮，还得这样来回多少次？',
+      '振り子みたいに、会えたと思ったらまた離れていくふたり。夜明けまで、あと何往復だろう。',
+      'They meet and swing apart like a pendulum. How many more swings until dawn?',
       'https://www.uta-net.com/song/296818/'],
   ],
   'collab-n-instant': [
     // インスタント
-    ['开头和结尾，映出来的都是「我」。起先在你乌黑澄澈的眼睛里，最后在你举起的那台拍立得里。',
-      '最初と最後、どちらにも「僕」が映る。初めはあなたの黒く澄んだ瞳に、最後はあなたが構えたインスタントカメラに。',
-      'The song opens and closes with the same face. First it’s reflected in your clear, dark eyes, then framed in the instant camera you hold up.',
+    ['拍立得举起来之前，已经有一张我的相片了。再凑近一点，在你的眼睛里。',
+      'インスタントカメラを構える前に、もう一枚、僕は写っていた。近づくとわかる。君の瞳の中に。',
+      'You had a picture of me before you even lifted the camera. Lean closer. There I am, in your eyes.',
       'https://www.uta-net.com/song/342208/'],
   ],
   'collab-n-diamonds': [
     // Diamonds
-    ['上白石萌音唱的那些「钻石」，是赤脚浸在凉水里仰望摩天楼的一刻，也是唱针落下时，胸口那几下心跳。',
-      '上白石萌音が歌うダイアモンドは、冷たい泉に足を浸して高層ビルを仰ぐひとときや、レコードに針を落とす瞬間の胸の高鳴り。',
-      'The diamonds Mone Kamishiraishi sings of are moments worth keeping. Bare feet in cold water beneath a skyscraper, a heart racing as the needle drops on a record.',
+    ['要是能把那一刻也收进唱片就好了。唱针刚落下，音乐还没响，心已经抢了第一拍。',
+      'あの一瞬までレコードに入っていたらいいのに。針が下りて、音楽より先に胸が一拍鳴る。',
+      'I wish the record could hold that instant too. The needle drops and my heart gets the first beat in before the music starts.',
       'https://www.uta-net.com/song/303584/'],
   ],
   'collab-n-hatsukoi': [
     // 初恋
-    ['弹珠汽水已经不凉了，气也跑光了。隔着瓶子看过去，你还是那么耀眼，只好拿收音机里的闲聊掩饰害羞。',
-      'ラムネはもうぬるくて、炭酸も抜けている。瓶越しにも君がまぶしくて、ラジオの何気ない会話で照れを隠す。',
-      'The ramune has gone warm and flat. You’re dazzling even through the bottle, and the singer hides his embarrassment behind idle chatter on the radio.',
+    ['弹珠汽水早就跑光了气，还是舍不得放下瓶子。隔着玻璃看你，多少能藏住一点害羞。',
+      'ラムネの気はとっくに抜けたのに、まだ瓶を下ろせない。ガラス越しなら、照れた顔を少し隠していられる。',
+      'The ramune went flat ages ago. I keep the bottle up a little longer. The glass between us gives me somewhere to hide my blush.',
       'https://www.uta-net.com/song/304389/'],
   ],
   'collab-n-dinosaur': [
     // 真夏のダイナソー
-    ['日食なつこ眼里的恐龙，是盛夏的积雨云。n-buna 想给它添一点异乎寻常的气息，便在副歌背后藏了一把西塔琴。',
-      '日食なつこが恐竜に見立てたのは真夏の積乱雲。n-bunaはその非日常感を音にしようと、サビの後ろにシタールを重ねた。',
-      'The dinosaur Natsuko Nisshoku had in mind was a towering summer thundercloud. Listen behind the chorus for the sitar n-buna layered in to bring out that sense of the extraordinary.',
+    ['夏天巡演，日食なつこ从器材车里往外看，高速公路那头立着一只恐龙。再看，是一大团积雨云。',
+      '夏のツアー中、日食なつこが機材車の窓から見つけた恐竜。高速道路の向こうに立ち上がる、大きな積乱雲だった。',
+      'On a summer tour, Natsuko Nisshoku spotted a dinosaur through the window of the gear van. A thundercloud was towering over the far side of the motorway.',
       'https://qetic.jp/interview/nisshoku-natsuko-nbuna/402029/'],
   ],
   'collab-n-chiharu': [
     // ちはる
-    ['キタニタツヤ想写的是低云下盛开的樱花，和散落在湿柏油路上的花瓣。整首歌里，却一次也没唱出「桜」。',
-      'キタニタツヤが描きたかったのは、低い雲の下で咲く桜や、濡れたアスファルトに散った花びら。歌詞には一度も「桜」が出てこない。',
-      'Tatsuya Kitani wanted to evoke cherry blossoms under low clouds and petals scattered on wet asphalt. The word for cherry blossom never appears in the lyrics.',
+    ['低低的云，湿漉漉的柏油路。キタニタツヤ连花落在什么地方都想好了，整首歌却没说一个「樱」字。',
+      '低い雲と、濡れたアスファルト。キタニタツヤは花びらが散った先まで思い描いて、歌の中では一度も「桜」と言わなかった。',
+      'Low clouds and wet asphalt. Tatsuya Kitani knew just where the petals would land, yet he never once sang the word “sakura”.',
       'https://www.thefirsttimes.jp/interview/0000264858/'],
   ],
   'collab-n-your-trip': [
     // your trip
-    ['站台上，等车的人沿着黄色盲道排开。出门只带喜欢的东西，唱到最后，这首歌也想在行李箱里占个小角落。',
-      '駅のホームに黄色い点字ブロックと等間隔に並ぶ人たち。好きなものだけを詰めたトランクの隅に、最後にはこの曲も入れてほしいと歌う。',
-      'Travellers line up beside the yellow paving on the platform. By the last verse the song is asking for a little space in a suitcase packed with only your favourite things.',
+    ['临出发才来讨个位置的，是这首歌。行李箱的角落就好，哪天路上想起来，再把它翻出来。',
+      '出がけに乗せてほしいと名乗り出たのは、この曲だ。トランクの隅でいい。旅の途中でふと思い出して、引っぱり出せるように。',
+      'One last passenger wants to come along. This song will fit in a corner of the suitcase, ready for the day you go rummaging for it.',
       'https://utaten.com/lyric/mi22030405/'],
   ],
   'collab-n-ex-darling': [
     // ex ダーリン
-    ['你送的手机挂件掉了，只剩一截细绳。再唱到月亮时，「綺麗」（好美）只换了一个音，就成了「嫌い」（讨厌）。',
-      'もらった携帯ストラップは紐だけが残った。もう一度月のことを歌うとき、「きれい」の一音が変わって「きらい」になる。',
-      'Only the cord is left of a phone charm given by a lover. The next time the moon comes round in the chorus, a single vowel turns kirei (beautiful) into kirai (I hate it).',
+    ['你送的手机挂件只剩一截绳。月亮倒是好好的，怎么只差一个音，就从「好美」唱成了「讨厌」？',
+      '君にもらったストラップは紐だけになった。月は変わらないのに、「綺麗」と「嫌い」の間はたった一音。',
+      'Only the cord of your phone charm is left. The moon hasn’t changed, yet a single vowel takes it from kirei, beautiful, to kirai, I hate it.',
       'https://utaten.com/lyric/xa15021006/'],
   ],
   'collab-n-kiken-remix': [
     // キケンナアソビ (n-buna from ヨルシカ Remix)
-    ['七寸唱片封套上，漫画家小岛功画的四只猫都有些寂寞。听完原曲，把唱片翻过来，B 面是 n-buna 的混音。',
-      '七インチ盤のジャケットには、漫画家の小島功が描いたどこか寂しげな四匹の猫。原曲を聴いて盤を裏返すと、B面はn-bunaのリミックス。',
-      'Four rather lonely cats drawn by manga artist Kojima appear on the sleeve of the seven-inch single. Flip the record after the original for n-buna’s remix on side B.',
+    ['四只猫挤在一张七寸唱片的封套上，怎么还显得那么寂寞？把唱片翻个面，听听 n-buna 的版本。',
+      '七インチのジャケットに四匹もいるのに、どこか寂しそうな猫たち。盤を裏返すと、今度はn-bunaの音がする。',
+      'How can four cats on one little record sleeve look so lonely? Turn the seven-inch over and listen to n-buna’s side.',
       'https://www.creephyp.com/news/detail/101800'],
   ],
   'collab-n-shinzo': [
     // 心臓
-    ['n-buna 为《刀剑神域》剧场版《冥き夕闇のスケルツォ》写下这首主题歌。蓝井艾露初听时，在动静交替之间，听出了惆怅，也听出了自由。',
-      '劇場版『ソードアート・オンライン -プログレッシブ- 冥き夕闇のスケルツォ』にn-bunaが書いた主題歌。藍井エイルは初めて聴いたとき、静と動の中に切なさと自由を感じたという。',
-      'For the Sword Art Online film Scherzo of Deep Night, n-buna wrote a theme of sharp contrasts. On first hearing it, Eir Aoi sensed both melancholy and freedom in its shifts between stillness and motion.',
-      'https://sao-p.net/music/'],
+    ['躺着看了那么久的天，原来也能飞过去。听到第二颗心和自己一起跳，才发现身边多了一个人。',
+      '寝転んで見飽きた空を、今度は飛んでいく。隣に誰かがいると教えてくれたのは、もうひとつの鼓動だった。',
+      'That sky we knew by heart from lying on our backs is ours to fly through. A second heartbeat gives away the person at my side.',
+      'https://www.uta-net.com/song/326498/'],
   ],
   'collab-n-tono': [
     // 遠野
-    ['n-buna 在家把话筒架到 Supro 音箱前录吉他。结尾和键盘交锋的那一段，平畑彻也嫌他弹得太客气，又让他放开了弹。',
-      'n-bunaは自宅でスプロのアンプにマイクを立てて録音した。終盤の鍵盤との掛け合いは最初は控えめで、平畑徹也がさらに弾きまくってほしいと頼んだそう。',
-      'n-buna set up a mic in front of his Supro amp at home. His first pass at the closing exchange with the keyboards was so restrained that Tetsuya Hirahata asked him to let loose.',
+    ['结尾那段，吉他和键盘像挤在一间小屋里抢着说话。谁听得出，录音时他们根本不在一起？',
+      '終盤、狭い部屋で我先にとしゃべるようなギターと鍵盤。平畑徹也によれば、録音は全員、別々の場所だった。',
+      'At the end, guitar and keys talk over each other as if crowded into one little room. Tetsuya Hirahata says they all recorded apart.',
       'https://barks.jp/news/966101/4/'],
   ],
   'collab-n-haru-no-yume': [
     // 春の夢
-    ['短篇动画《冬のおくりもの》里，小女孩家的冰箱住着一只雪怪。JUNNA 为这段冬日相遇唱起的主题歌，名字却是《春の夢》。',
-      '短編アニメ『冬のおくりもの』で、ひなの家の冷蔵庫にはイエティが住んでいる。冬の出会いにJUNNAが歌う主題歌の名は「春の夢」。',
-      'In the animated short Winter’s Gift, a yeti lives in Hina’s fridge. JUNNA sings the theme for this winter encounter, a song called “A Dream of Spring”.',
+    ['拉开冰箱门，里面住着一只雪怪。家里有这么个朋友，梦见春天会是什么心情呢？',
+      '冷蔵庫を開けると、そこにはイエティが住んでいる。そんな女の子は、どんな気持ちで春の夢を見るんだろう。',
+      'Open the fridge and there’s a yeti living inside. What might it feel like for a little girl with a friend like that to dream of spring?',
       'https://anitrendz.net/news/2023/03/18/wit-studio-produced-short-film-about-girl-and-yeti-released/'],
   ],
   'collab-n-balk': [
     // B∀LK
-    ['泽野弘之和 n-buna 曾分别为冈野昭仁的一首歌作曲、作词。这回泽野请来 suis 演唱，他说，n-buna 的放克吉他让人更想跟着跳舞了。',
-      '岡野昭仁への提供曲で、作曲と作詞をそれぞれ手がけた澤野弘之とn-buna。今回、suisを歌に迎えた澤野は、n-bunaのファンキーなギターで一段と踊れる曲になったと語る。',
-      'Hiroyuki Sawano first crossed paths with n-buna as composer and lyricist on a song for Akihito Okano. This time he invited suis to sing and credits n-buna’s funky guitar with making the track more danceable.',
+    ['耳朵跟着 suis 走，脚底下却另有主意，早跟上了 n-buna 那把放克吉他。',
+      '耳はsuisの声を追っていたのに、足はとっくにn-bunaのファンキーなギターに合わせていた。',
+      'My ears are following suis. My feet have other ideas. They’ve been keeping time with n-buna’s funk guitar all along.',
       'https://www.thefirsttimes.jp/interview/0000234493/'],
   ],
   'collab-n-hello': [
     // ハローハロー
-    ['宇宙还没诞生，孩子们已经在跳舞。等到第二段，n-buna 才揭晓他们一直在找的那个「你」名叫「未来」。',
-      '宇宙が生まれる前から、もう踊っていた子どもたち。二番でようやく、ずっと探していた「あなた」の名前が「未来」だとわかる。',
-      'The children have been dancing since before the universe began. Only in the second verse do we learn that the one they have been searching for is called the Future.',
+    ['宇宙还没来得及诞生，孩子们就跳起了舞。他们要找的舞伴，到第二段才有了名字，叫「未来」。',
+      '宇宙が生まれるより早く踊り始めた子どもたち。探していた相手の名前が二番でわかる。「未来」だ。',
+      'The children get a head start on the universe and dance before it even exists. Only in the second verse do we learn who they’re looking for. The future.',
       'https://utaten.com/lyric/qk21064018/'],
     // また明日
-    ['春末一场骤雨过去，田埂上已经闻得到夏天，蝉也叫起来了。孩子们望着晚霞，约好明天再见。',
-      '春の終わり、夕立のあとのあぜ道にもう夏の匂いがして、蝉の声まで聞こえる。子どもたちは夕焼けを見上げ、また明日と別れる。',
-      'A shower passes at the end of spring. There’s already summer in the air and a chorus of cicadas by the rice fields as the children say their goodbyes under a red sky.',
+    ['雨停了，夕阳也落了。长大还早，光是商量明天去哪儿玩，就又舍不得回家了。',
+      '雨もやんで、日も暮れた。大人になるのはまだ先だ。明日の行き先を相談していたら、また帰りが惜しくなる。',
+      'The rain has stopped and the sun has set. Growing up can wait. Just planning where to go tomorrow makes it hard to go home tonight.',
       'https://utaten.com/lyric/qk21064019/'],
   ],
   'collab-n-star-night-snow': [
     // スターナイトスノウ
-    ['Orangestar 和 n-buna 曾说笑，要合作就偏要写首冬天的歌。n-buna 回忆，弹这首雪初音主题曲的结尾那段吉他独奏时，自己大概几个月都没那么神采奕奕过。',
-      'Orangestarとn-bunaは、組むならあえて冬の曲にしようと冗談半分で話していた。雪ミクのこの曲で、アウトロのソロを弾く自分はここ数か月でいちばん生き生きしていたはず、とn-bunaは振り返る。',
-      'Orangestar and n-buna once half-joked that if they teamed up, it had to be a winter song. Playing the closing guitar solo for Snow Miku, n-buna reckons he looked more alive than he had in months.',
+    ['画里有雪初音和雪兔。听到最后的吉他独奏，倒想看看画外的 n-buna。他说自己好几个月没这么神采飞扬了。',
+      '雪原には雪ミクとユキネ。最後のギターを聴くと、画面の外のn-bunaの顔も見たくなる。ここ数か月でいちばん生き生きしていたそうだ。',
+      'Snow Miku and Yukine are out on the snowfield. That last guitar solo makes me wish we could see n-buna too. He reckons he hadn’t looked so alive in months.',
       'https://snowmiku.com/2017/info_yukimiku.html'],
   ],
   'collab-n-natsu-no-kyokai': [
     // 夏の境界
-    ['《Project LUX》里，大多数人都已用上电子脑，少女露克丝仍以血肉之躯生活。为她配音的田中爱美，也唱了 n-buna 为这部 VR 动画写的主题歌。',
-      '人類の大半が電脳化した世界で、生身の体を持つ少女ルクス。彼女の声を演じた田中あいみが、n-bunaの作曲した『Project LUX』の主題歌も歌っている。',
-      'In Project LUX, most people have digitised their minds. Aimi Tanaka voices Lux, a girl who still has a physical body, and sings the theme composed by n-buna.',
+    ['要知道少女露克丝身上发生了什么，得走进另一个人的记忆。可主题歌一响，就认出了露克丝的声音。',
+      '少女ルクスに何が起きたかを知るには、ほかの人の記憶をたどる。ところが歌い出すのは、聞き覚えのあるルクスの声だ。',
+      'To find out what happened to Lux, you have to walk through someone else’s memories. Then the singing starts, and it’s her voice you recognise.',
       'https://www.moguravr.com/?p=31655'],
   ],
   'collab-n-gunjou': [
     // その群青が愛しかったようだった
-    ['隔着弯弯的水岸，仿佛望见了你的影子。第二段把上学的街道、游鱼和海岸线连在一起，一路跑得像在水面上。',
-      '湾曲した対岸の向こうに、君の影が見えた気がする。二番では通学路と泳ぐ魚と海岸線がひと続きになり、水の上を行くように駆けていく。',
-      'A familiar figure seems to appear beyond the curving bank. In the second verse the route to school, swimming fish and coastline flash by as the singer runs as if on water.',
+    ['上学路上，连鱼也游了进来。跑得再快一点，能不能追上对岸那道像你的影子？',
+      '通学路に魚まで泳ぎ込んでくる。もう少し速く走れば、向こう岸の君に似た影に追いつけるだろうか。',
+      'Even the fish have found their way onto the road to school. Could I catch that familiar outline on the far bank if I ran a little faster?',
       'https://utaten.com/lyric/iz17051103/'],
   ],
   'collab-n-suisogaku': [
     // 水奏楽
-    ['n-buna 最先想到的是清亮、安静的钢琴，最后选中的却是一段像水花跃起般轻快的旋律。Cornelius 又叠上了在白州实地录下的水声。',
-      'n-bunaが最初に思い描いたのは澄んだ静かなピアノ。いくつかのデモから水が勢いよく跳ねるような一曲が選ばれ、Corneliusが白州で録音された水音を重ねた。',
-      'n-buna first imagined a quiet, clear piano line. One of his livelier demos, with a melody that leaps like spray, was chosen and Cornelius layered in water sounds recorded in Hakushu.',
+    ['刚才那一滴，是弹出来的吗？n-buna 把水花写进旋律，Cornelius 又把白州的水声放了进去。',
+      '今の一滴は、弾いた音だろうか、本物の水だろうか。n-bunaが書いた水しぶきのような旋律に、Corneliusが白州の水音を重ねた。',
+      'Was that drop played or did it fall? n-buna wrote the splash into the tune. Cornelius added the sound of water recorded in Hakushu.',
       'https://lp.p.pia.jp/article/news/171679/index.html'],
   ],
   'collab-n-ポップス': [
-    // ポップス · Jeremy Quartus 回忆三人饭局与制作经过
-    ['自《ASH》结缘后，Jeremy Quartus、Vaundy 和 n-buna 常一起吃饭。《ポップス》就从一次饭桌闲聊开始，由 n-buna 在 Vaundy 的录音室牵头写成。',
-      '「ASH」以来、飯会を続けてきたJeremy Quartus、Vaundy、n-bunaの三人。食卓で持ち上がった企画の一曲目が、Vaundyのスタジオでn-bunaが指揮をとった「ポップス」だった。',
-      'Jeremy Quartus, Vaundy and n-buna have been meeting for dinner since working on “ASH”. One meal sparked a new project, and in Vaundy’s studio n-buna took the lead on its first song, “ポップス”.',
+    // ポップス · Jeremy Quartus 谈录音室里的那首歌
+    ['Jeremy 就在 n-buna 身后，看着他写这首轻快的歌。词里那些难以说清的纠结，他却再熟悉不过了。',
+      'n-bunaの真後ろで、軽快なポップスが出来ていくのを見ていたジェレミー。歌詞には、身に覚えのある葛藤がいくつもあった。',
+      'Jeremy watched from right behind n-buna as a breezy pop tune took shape. The words caught the very doubts he knew so well.',
       'https://eyescream.jp/music/169240/'],
   ],
   'collab-n-Silence feat. Sarah Furukawa': [
-    // Silence · 主题曲 MV 公告中的共同作词署名
-    ['Sarah Furukawa 既唱了《Silence》，也和 n-buna 一起写了词。作曲和编曲都由 n-buna 担当。',
-      '「Silence」を歌うSarah Furukawaは、n-bunaと一緒に作詞も手がけた。作曲と編曲はn-buna。',
-      'Sarah Furukawa both sang “Silence” and wrote the lyrics with n-buna. He also composed and arranged the music.',
-      'https://yorushika.com/news/detail/10595'],
+    // Silence · 《狼与香辛料 VR》中的雨宿
+    ['赶路的人遇上了雨。赫萝和罗伦斯在旧水车房里烤火。忽然有点盼着，这场雨下得再久一些。',
+      '旅の途中で雨に降られ、ホロとロレンスは使われなくなった水車小屋で火を囲む。もう少し降っていてほしくなる。',
+      'Rain drives Holo and Lawrence into an abandoned watermill. Once they settle around the fire, I find myself hoping it won’t clear up just yet.',
+      'https://store.steampowered.com/app/1065970?l=japanese'],
   ],
 };

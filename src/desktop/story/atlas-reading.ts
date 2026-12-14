@@ -1,3 +1,5 @@
+import { readerSources } from './notes-books.js';
+import { storyText } from './story-volumes.js';
 import { trackReferences } from './atlas-notes.js';
 import { atlasText } from './atlas-text.js';
 import { interfaceLanguage, t } from '../localization/i18n.js';
@@ -161,7 +163,9 @@ export function trackLinks(release: string, index: number, tieOnly = false) {
     row.append(status);
     return row;
   }
-  link(t('本曲出处'), refs.source);
+  link(readerSources.has(refs.source)
+    ? storyText(['听众笔记', 'リスナーの記録', 'Listener notes'])
+    : t('本曲出处'), refs.source);
   if (refs.image) link(t('画面参考'), refs.image);
   if (refs.live) link('Live · ' + refs.live.show, refs.live.url);
   row.append(status);

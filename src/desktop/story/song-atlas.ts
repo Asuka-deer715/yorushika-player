@@ -172,7 +172,7 @@ export function atlasPlate(album: Release, position?: number, layer: PrintLayer 
     art.onload = () => scene.querySelector('svg')?.replaceWith(art);
     art.src = 'story/art/' + file;
   }
-  if (position !== undefined && layer !== 'stop' && layer !== 'zoom') {
+  if (position !== undefined && (layer === 'page' || layer === 'scene')) {
     const credit = paired ? (diary ? 'エルマの日記' : 'エイミーの手紙') : atlasArtist(album);
     const margin = element('span', 'margin');
     margin.append(element('span', 'signature', credit));
@@ -434,10 +434,12 @@ export function openSongAtlas(releaseId: string, track: string, actions: AtlasAc
   }
 
   contents.addEventListener('focusout', event => {
-    if (event.relatedTarget && !contents.contains(event.relatedTarget as Node)) contents.open = false;
+    if (event.relatedTarget instanceof Element && !event.relatedTarget.closest('.atlas-sunflower') &&
+        !contents.contains(event.relatedTarget)) contents.open = false;
   });
   dialog.addEventListener('click', event => {
-    if (!contents.contains(event.target as Node)) contents.open = false;
+    if (event.target instanceof Element && !event.target.closest('.atlas-sunflower') &&
+        !contents.contains(event.target)) contents.open = false;
   });
   dialog.addEventListener('keydown', event => {
     event.stopPropagation();

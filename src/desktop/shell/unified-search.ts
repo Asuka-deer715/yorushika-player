@@ -1,3 +1,4 @@
+import { matchesSunflower, openSunflower } from '../story/atlas-sunflower.js';
 import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { t } from '../localization/i18n.js';
 import { loadSourceOrder, type SourceId } from '../online/source-routing.js';
@@ -196,7 +197,8 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     results.append(localBlock);
     // Keep the offline catalogue available even when the library is empty.
     const matches = searchCatalog(raw);
-    if (matches.length) {
+    const insert = matchesSunflower(raw);
+    if (matches.length || insert) {
       const section = document.createElement('div');
       section.className = 'search-group';
       section.append(renderSectionHead(t('专辑与作品')));
@@ -224,6 +226,18 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
         };
         row.append(button);
         (index < 6 ? section : extra).append(row);
+      }
+      if (insert) {
+        const row = document.createElement('div');
+        row.className = 'search-online-row';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'search-online-main';
+        button.dataset.insert = 'sunflower';
+        button.textContent = '向日葵　·　n-buna';
+        button.onclick = () => { close(); openSunflower(toggle); };
+        row.append(button);
+        section.append(row);
       }
       if (matches.length > 6) section.append(extra);
       results.append(section);

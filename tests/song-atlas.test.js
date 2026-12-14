@@ -813,3 +813,53 @@ test('曲名与出处指向同一首歌，画集和书信的延伸材料不互�
   }
   assert.ok(refs['second-person'].some(r => r.url === 'https://ototoy.jp/feature/2026030402/1'));
 });
+
+test('曲间呼应在同一故事内双向可达，只指向可读版本，每侧最多一条', async context => {
+  const values = storage(context);
+  const { echoes, songEchoes } = await import('../dist/browser/desktop/story/song-echoes.js');
+  const { storyArcs, timelineEntries } = await import('../dist/browser/desktop/story/story-timeline.js');
+  const pages = exhibition();
+  const arcs = storyArcs(timelineEntries(pages, pages.find(p => p.chapterKey)));
+  const id = p => p.album.id + ':' + (p.index + 1);
+  const pairs = new Set();
+  for (const locale of ['zh-CN', 'zh-TW', 'ja', 'en']) {
+    values.set('desktop-language', locale);
+    for (const arc of arcs) {
+      const group = arc.entries.flatMap(e => e.songs);
+      for (const here of group) {
+        const links = songEchoes(here, group);
+        assert.equal(new Set(links.map(e => e.forward)).size, links.length, here.track);
+        for (const { target, source, label, forward, passage } of links) {
+          assert.ok(label.trim() && passage.trim() && isTrackReference(source), here.track + source);
+          assert.notEqual(target, here);
+          assert.ok(songEchoes(target, group).some(e => e.target === here && e.forward !== forward));
+          assert.deepEqual(songEchoes(here, [target]), []);
+          assert.deepEqual(songEchoes(here, [here]), []);
+          pairs.add(id(here) + '>' + id(target));
+        }
+      }
+    }
+  }
+  assert.equal(pairs.size, echoes.length * 2);
+  for (const expected of ['6:4>2:4','6:11>2:11','70:11>70:20','70:20>70:21','15:7>18:2','8:3>8:7']) {
+    assert.ok(pairs.has(expected), expected);
+  }
+  assert.ok(!pairs.has('7:3>15:4'));
+  assert.equal(trackReferences('15', 3).source, 'https://yorushika.com/lyrics/detail/34/');
+  assert.equal(trackReferences('15', 10).source, 'https://yorushika.com/lyrics/detail/39/');
+  assert.deepEqual([...values.keys()], ['desktop-language']);
+});
+
+test('向日葵是可搜索的独立插页，不虚构唱片或将下划线当作歌名', async () => {
+  const { matchesSunflower } = await import('../dist/browser/desktop/story/atlas-sunflower.js');
+  const { sunflowerVideo } = await import('../dist/browser/desktop/story/atlas-evidence.js');
+  for (const input of ['向日葵', 'ひまわり', 'ヒマワリ', 'Sunflower', 'n-buna 向日葵', 'Himawari']) {
+    assert.equal(matchesSunflower(input), true, input);
+  }
+  for (const input of ['_', '  ', '向日葵 ヨルシカ', '向日葵 LIVE']) assert.equal(matchesSunflower(input), false, input);
+  assert.ok(!exhibition().some(p => p.track === '向日葵'));
+  assert.equal(sunflowerVideo, 'https://www.youtube.com/watch?v=sh-_Arc_Rh0');
+  assert.ok(isTrackReference(sunflowerVideo));
+  assert.ok(!isTrackReference(sunflowerVideo + '&list=extra'));
+  assert.ok(!isTrackReference(sunflowerVideo.replace('sh-_Arc_Rh0', 'unknown')));
+});

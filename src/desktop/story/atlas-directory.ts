@@ -1,3 +1,4 @@
+import { matchesSunflower, sunflowerBookmark } from './atlas-sunflower.js';
 import { t } from '../localization/i18n.js';
 import { catalogEntry, matchesWords, searchWords } from '../search/catalog-index.js';
 import { atlasDate, type AtlasPage } from './atlas-editions.js';
@@ -115,6 +116,15 @@ export function mountDirectory(
         return { id, group, selector, rows };
       });
     });
+    // An unnumbered insert, outside every album, including the singles.
+    const insert = sunflowerBookmark();
+    insert.classList.add('atlas-volume');
+    insert.append(make('span', 'volume-name', '向日葵'), make('span', 'volume-year', 'n-buna'));
+    shelf.lastElementChild!.append(insert);
+    const special = sunflowerBookmark();
+    special.classList.add('atlas-insert');
+    special.append(make('span', 'jump-title', '向日葵'), make('span', 'jump-credit', 'n-buna'));
+    list.append(special);
     titles.classList.add('atlas-directory');
     titles.replaceChildren(bar, shelf, list);
 
@@ -134,8 +144,10 @@ export function mountDirectory(
         group.hidden = !found;
         selector.classList.toggle('no-match', !found);
       }
+      special.hidden = !matchesSunflower(search.value);
+      if (!special.hidden) { first ??= special; count++; }
       empty.hidden = count > 0;
-      tally.textContent = words.length ? count + ' / ' + pages.length : String(count);
+      tally.textContent = words.length ? String(count) : String(pages.length) + ' + 1';
       list.scrollTop = 0;
       return count === 1 ? first : undefined;
     }

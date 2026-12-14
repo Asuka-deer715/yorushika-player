@@ -310,7 +310,7 @@ const palettes = [
   ['#558ba7', '#f1e7cc', '#43838e', '#ffe3b4'],
 ];
 
-export type PrintLayer = 'page' | 'stop' | 'scene' | 'zoom';
+export type PrintLayer = 'page' | 'stop' | 'scene' | 'echo' | 'zoom';
 export function printMarkup(trackNumber: number, elma: boolean, cover = false, layer: PrintLayer = 'page') {
   const colors = palettes[trackNumber - 1];
   if (!Number.isInteger(trackNumber) || !colors) return '';
