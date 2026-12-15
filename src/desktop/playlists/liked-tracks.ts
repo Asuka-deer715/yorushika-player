@@ -3,6 +3,21 @@ import type {CollectionApi} from '../../shared/collection.js';
 import type {MediaRecord} from '../../shared/library.js';
 import type {Player} from '../playback/player.js';
 
+/** 只有列表里出现同名的不同录音时才补充专辑。找源时的发行提示不能替代实播署名。 */
+export function savedTrackLabel(queue: readonly MediaRecord[]) {
+  const albums = new Map<string, Set<string>>();
+  for (const item of queue) {
+    const name = item.name.normalize('NFKC').trim();
+    if (!albums.has(name)) albums.set(name, new Set());
+    albums.get(name)!.add(item.actualTrack?.album?.trim() ?? '');
+  }
+  return (item: MediaRecord, display = item.name) => {
+    const album = item.actualTrack?.album?.trim();
+    const count = albums.get(item.name.normalize('NFKC').trim())?.size ?? 0;
+    return album && count > 1 ? display + ' · ' + album : display;
+  };
+}
+
 const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.4l-1.35-1.23C5.4 14.36 2 11.28 2 7.5 2 4.42 4.42 2 7.5 2c1.74 0 3.41.81 4.5 2.09C13.09 2.81 14.76 2 16.5 2 19.58 2 22 4.42 22 7.5c0 3.78-3.4 6.86-8.65 11.68L12 20.4z"/></svg>';
 
 /** 根据曲目 ID 返回简短来源标签，用于首页与我的主页的「我喜欢」列表。 */
@@ -191,6 +206,7 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
   }
   const list=document.createElement('div');
   list.className='pl-liked-list';
+  const label = savedTrackLabel(cachedQueue);
   cachedQueue.forEach((item,idx)=>{
    const row=document.createElement('div');
    row.className='pl-liked-row';
@@ -203,7 +219,8 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
    no.textContent=String(idx+1).padStart(2,'0');
    const name=document.createElement('span');
    name.className='pl-liked-name';
-   name.textContent=item.name;
+   name.textContent=label(item);
+   name.title=name.textContent;
    const src=document.createElement('span');
    src.className='pl-liked-src';
    src.textContent=likedSourceLabel(item.id);
@@ -215,7 +232,7 @@ export function mountLikedTracks(host:HTMLElement,api:CollectionApi,records:Medi
    unlike.className='pl-liked-unlike';
    unlike.textContent='♥';
    unlike.title=uiTextTW('取消喜欢');
-   unlike.setAttribute('aria-label',`${uiTextTW("取消喜欢 ")}${item.name}`);
+   unlike.setAttribute('aria-label',uiTextTW('取消喜欢 ')+name.textContent);
    unlike.onclick=async()=>{
     if(!api.setLikedTrack)return;
     unlike.disabled=true;

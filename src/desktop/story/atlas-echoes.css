@@ -1,0 +1,101 @@
+/* One small print per documented connection, beside the song it answers. */
+.atlas-echoes {
+  width: 100%;
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.atlas-echo-heading {
+  margin: 0;
+  color: var(--muted);
+  font: 500 13px/1.5 var(--atlas-serif);
+  letter-spacing: .14em;
+}
+.atlas-echo-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 14px;
+  align-items: center;
+  margin-top: 10px;
+}
+.song-atlas .atlas-echo {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+  color: var(--atlas-ink);
+  font: 500 17px/1.5 var(--atlas-serif);
+}
+.atlas-echo .atlas-plate {
+  width: 58px;
+  flex: none;
+  padding: 3px;
+  background: #fffef6;
+  transform: rotate(-2deg);
+  box-shadow: 1px 2px 6px #15252d26;
+}
+.song-atlas .atlas-echo-source { color: var(--muted); font-size: 12px; }
+.atlas-echo-status:empty { display: none; }
+.atlas-echo-status, .atlas-echo-note { grid-column: 1 / -1; }
+.atlas-echo-row .atlas-echo-note {
+  margin: 0;
+  color: var(--text);
+  font: 15px/1.75 var(--atlas-serif);
+  text-wrap: pretty;
+}
+@container (max-width: 840px) {
+  .atlas-echo-row { grid-template-columns: 1fr; }
+  .atlas-echo-source { justify-self: start; grid-row: 3; }
+}
+.atlas-sun svg { display: block; width: 21px; flex: none; }
+.song-atlas .atlas-header > .atlas-sun { padding: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-header .atlas-sun { transition: transform .32s ease; }
+  .atlas-header .atlas-sun:is(:hover,:focus-visible) { transform: rotate(8deg) scale(1.12); }
+}
+.atlas-directory .atlas-sun { align-items: center; justify-content: start; }
+.atlas-sun .atlas-volume-year { margin-left: auto; }
+.atlas-directory .atlas-insert {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 7px;
+  font: 16px/1.5 var(--atlas-serif);
+}
+
+dialog.atlas-sunflower {
+  --sun-ink: color-mix(in srgb, var(--text) 74%, #315753);
+  --sun-font: "Hiragino Mincho ProN", "Songti SC", "Yu Mincho", "Noto Serif CJK JP", serif;
+  width: min(824px, 89vw);
+  max-height: 84vh;
+  margin: auto;
+  padding: clamp(10px, 1.6vw, 18px);
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--surface) 91%, #efd694);
+  color: var(--sun-ink);
+  box-shadow: 0 15px 60px #15252d46;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-app-region: no-drag;
+}
+.atlas-sunflower::backdrop { background: #132a38a6; backdrop-filter: blur(6px); }
+.atlas-sunflower article { display: grid; grid-template-columns: 56% auto; align-items: center; }
+.atlas-sunflower svg { width: 100%; display: block; }
+.atlas-sunflower section { text-align: center; padding: 30px 8px 12px; }
+.atlas-sunflower small { font: 13px/1.8 Georgia, serif; letter-spacing: .13em; }
+.atlas-sunflower h2 { margin: 9px 0 36px; font: 500 clamp(27px, 4vw, 42px)/1.3 var(--sun-font); letter-spacing: .22em; text-indent: .22em; }
+.atlas-sunflower p { font: 14px/1.6 var(--sun-font); margin: 0 0 7px; }
+.atlas-sunflower blockquote { margin: 0 0 40px; font: 500 18px/1.6 var(--sun-font); letter-spacing: .06em; }
+.atlas-sunflower button { cursor: pointer; color: var(--sun-ink); }
+.atlas-sunflower .atlas-video-links { justify-content: center; font: 14px/1.4 var(--sun-font); }
+.atlas-sunflower .sun-original { border-bottom: 1px solid #cc9c45; padding: 3px 0; font: 14px/1.4 var(--sun-font); }
+.atlas-sunflower .sun-close { position: absolute; top: 2px; right: 6px; width: 40px; height: 40px; font: 23px/1 Georgia, serif; }
+.atlas-sunflower [role="status"] { display: block; font-size: 12px; }
+@media (max-width: 700px) {
+  .atlas-sunflower article { display: block; }
+  .atlas-sunflower svg { max-height: 39vh; }
+  .atlas-sunflower section { padding: 14px 0; }
+  .atlas-sunflower h2, .atlas-sunflower blockquote { margin-bottom: 16px; }
+  .atlas-sunflower .sun-close { color: #193641; background: #fff9e7; right: 0; top: 0; }
+}

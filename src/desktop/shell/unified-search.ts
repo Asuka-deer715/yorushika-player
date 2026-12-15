@@ -1,6 +1,8 @@
+import { matchesSunflower, openSunflower } from '../story/atlas-sunflower.js';
 import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { t } from '../localization/i18n.js';
 import { loadSourceOrder, type SourceId } from '../online/source-routing.js';
+import { searchCatalog, searchLocalSongs } from '../search/catalog-index.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
@@ -31,6 +33,7 @@ export interface UnifiedSearchOptions {
   collection: CollectionApi;
   sourcesApi: OnlineSourcesApi;
   onPlayLocal: (item: MediaRecord, queue: MediaRecord[]) => void;
+  onOpenRelease: (releaseId: string) => void;
   onPlayOnline: (platform: SourceId, tracks: NeteaseTrack[], index: number) => void;
   onNotify: (message: string) => void;
 }
@@ -113,7 +116,7 @@ export async function searchOnlineByPriority(
   return { platform: null, tracks: [], skipped, skippedReasons, order };
 }
 
-/** 挂载顶部一体化搜索栏：实时搜索本地歌曲 + 按用户音源优先级搜索在线歌曲。 */
+/** 本地歌曲和专辑即时检索。在线平台仍按用户的顺位查询原始关键词。 */
 export function mountUnifiedSearch(options: UnifiedSearchOptions) {
   const { container, toggle, field, closeButton, results } = options;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -166,9 +169,7 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
 
     // 1. 本地歌曲区（零延迟实时过滤）
     const records = options.getRecords();
-    const localMatches = records.filter(
-      item => item.kind === 'audio' && item.name.normalize('NFKC').toLocaleLowerCase().includes(term)
-    );
+    const localMatches = searchLocalSongs(records, raw);
     const localBlock = document.createElement('div');
     localBlock.className = 'search-group';
     localBlock.append(renderSectionHead(t('本地歌曲'), localMatches.length ? `${localMatches.length} 首` : undefined));
@@ -193,7 +194,56 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
       }
     }
 
-    // 2. 在线歌曲区（遵循用户在「我的主页」设定的音源优先级）
+    results.append(localBlock);
+    // Keep the offline catalogue available even when the library is empty.
+    const matches = searchCatalog(raw);
+    const insert = matchesSunflower(raw);
+    if (matches.length || insert) {
+      const section = document.createElement('div');
+      section.className = 'search-group';
+      section.append(renderSectionHead(t('专辑与作品')));
+      const extra = document.createElement('details');
+      if (matches.length > 6) {
+        const summary = document.createElement('summary');
+        summary.textContent = t('更多') + ' (' + (matches.length - 6) + ')';
+        extra.append(summary);
+      }
+      for (const [index, { page, heading, detail }] of matches.entries()) {
+        const row = document.createElement('div');
+        row.className = 'search-online-row';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'search-online-main';
+        button.dataset.release = page.album.id;
+        const name = document.createElement('strong');
+        const meta = document.createElement('small');
+        name.textContent = heading;
+        meta.textContent = detail;
+        button.append(name, meta);
+        button.onclick = () => {
+          close();
+          options.onOpenRelease(page.album.id);
+        };
+        row.append(button);
+        (index < 6 ? section : extra).append(row);
+      }
+      if (insert) {
+        const row = document.createElement('div');
+        row.className = 'search-online-row';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'search-online-main';
+        button.dataset.insert = 'sunflower';
+        button.textContent = '向日葵　·　n-buna';
+        button.onclick = () => { close(); openSunflower(toggle); };
+        row.append(button);
+        section.append(row);
+      }
+      if (matches.length > 6) section.append(extra);
+      results.append(section);
+    }
+
+    // 在线歌曲区（遵循用户在「我的主页」设定的音源优先级）
     const order = loadSourceOrder();
     const onlineBlock = document.createElement('div');
     onlineBlock.className = 'search-group';
@@ -204,7 +254,7 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     statusLine.className = 'search-empty';
     statusLine.textContent = uiTextTW('按顺位查找在线歌曲…');
     onlineBlock.append(statusLine);
-    results.append(localBlock, onlineBlock);
+    results.append(onlineBlock);
 
     const fetchOnline = async () => {
       try {

@@ -1,25 +1,20 @@
-import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
-import {scatterStoryCards} from './story-reset-motion.js';
-import {resetStoryUnlockState} from './story-unlock.js';
-import { translateMarkup, t } from '../localization/i18n.js';
+import { formatText, translateMarkup, t } from '../localization/i18n.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
 import { releases } from '../catalog/catalog-data.js';
-import { animateStoryTimeline } from './story-animation.js';
+import { OFFICIAL_MARK_DATA_URL } from '../shell/official-mark.js';
+import { atlasTranslate } from './atlas-text.js';
+import { animateStoryTimeline } from './classic-animation.js';
+import { openInterviewReader } from './classic-interviews.js';
+import { loadStoryUnlockState, resetStoryUnlockState, type StoryChapterKey } from './classic-progress.js';
+import { countUnlockedStoryChapters } from './story-unlock.js';
 import { mountStoryDetails } from './story-details.js';
-import { openInterviewReader } from './story-interviews.js';
-import { mountStoryMaterials } from './story-materials.js';
-import type { StoryGroup } from './story-material-groups.js';
-import {
-  KEEPSAKE_TITLES,
-  loadStoryUnlockState,
-  type StoryChapterKey,
-} from './story-unlock.js';
+import { scatterStoryCards } from './story-reset-motion.js';
 
 type Source = { label: string; url: string };
 type Chapter = { key: StoryChapterKey; label: string; title: string; text: string; note?: string; sources: Source[]; id: string };
 
-const official = (url: string): Source => ({ label: t('官方资料'), url });
-const interview = (url: string): Source => ({ label: t('创作者访谈'), url });
+const official = (url: string): Source => ({ label: '官方资料', url });
+const interview = (url: string): Source => ({ label: '创作者访谈', url });
 const amy = 'https://music.fanplus.co.jp/news/20190413321e430f7';
 const elma = 'https://sp.universal-music.co.jp/yorushika/elma/';
 
@@ -27,84 +22,84 @@ const chapters: Chapter[] = [
   {
     key: 'prologue',
     id: '6',
-    label: t('序章 · 寄往艾尔玛的木箱'),
-    title: t('两张专辑，一段彼此回应的故事'),
-    text: t('《だから僕は音楽を辞めた》与《エルマ》围绕艾米和艾尔玛展开。一只寄到艾尔玛手中的木箱装着离开音乐的青年写下的歌、词稿与书信，两张唱片由此以倒叙的方式形成前后呼应。'),
+    label: '序章 · 寄往艾尔玛的木箱',
+    title: '两张专辑，一段彼此回应的故事',
+    text: '《だから僕は音楽を辞めた》与《エルマ》围绕艾米和艾尔玛展开。一只寄到艾尔玛手中的木箱装着离开音乐的青年写下的歌、词稿与书信，两张唱片由此以倒叙的方式形成前后呼应。',
     sources: [interview(amy), official(elma)],
   },
   {
     key: 'meeting',
     id: '6',
-    label: t('第一章 · 东京街角、咖啡与夏夜'),
-    title: t('艾米与艾尔玛的相遇'),
-    text: t('在东京靠打工维生却始终不被世俗认可的创作岁月里，艾米与艾尔玛在街角与咖啡馆之间因音乐结缘。关于写诗、咖啡与夏夜月光的曲目，记下了两人共同度过的时光。'),
-    note: t('人物关系与相遇细节有不同读法；这里保留作品的开放性。'),
+    label: '第一章 · 东京街角、咖啡与夏夜',
+    title: '艾米与艾尔玛的相遇',
+    text: '在东京靠打工维生却始终不被世俗认可的创作岁月里，艾米与艾尔玛在街角与咖啡馆之间因音乐结缘。关于写诗、咖啡与夏夜月光的曲目，记下了两人共同度过的时光。',
+    note: '人物关系与相遇细节有不同读法；这里保留作品的开放性。',
     sources: [interview(amy)],
   },
   {
     key: 'amy-departure',
     id: '6',
-    label: t('第二章 · 雨后的街与告别之意'),
-    title: t('五月与六月的游行'),
-    text: t('告别前的五月与六月——窗边的花绿青、雨后写下的街景、白昼般的夜色与喧闹游行。艾米逐渐感到自己与世界的格格不入，萌生了抛下一切、离开音乐的念头。'),
+    label: '第二章 · 雨后的街与告别之意',
+    title: '五月与六月的游行',
+    text: '告别前的五月与六月——窗边的花绿青、雨后写下的街景、白昼般的夜色与喧闹游行。艾米逐渐感到自己与世界的格格不入，萌生了抛下一切、离开音乐的念头。',
     sources: [interview(amy)],
   },
   {
     key: 'amy-journey',
     id: '6',
-    label: t('第三章 · 瑞典尽头的最后一封信'),
-    title: t('离开、远行与写给她的歌'),
-    text: t('踏上北欧瑞典旅途的艾米，在人生最后一段时光里把旅途风景与对过去的回望写成歌与书信寄给艾尔玛，最终以《エルマ》与《だから僕は音楽を辞めた》留下告别与回音。'),
+    label: '第三章 · 瑞典尽头的最后一封信',
+    title: '离开、远行与写给她的歌',
+    text: '踏上北欧瑞典旅途的艾米，在人生最后一段时光里把旅途风景与对过去的回望写成歌与书信寄给艾尔玛，最终以《エルマ》与《だから僕は音楽を辞めた》留下告别与回音。',
     sources: [interview(amy), official(elma)],
   },
   {
     key: 'elma-journey',
     id: '2',
-    label: t('第四章 · 沿着足迹启程的艾尔玛'),
-    title: t('车窗、雨天与森林教堂'),
-    text: t('视角切换至收到木箱的艾尔玛。她搭上列车穿过车窗外的风景，在雨天、街景与森林教堂之间追寻艾米曾经驻足的地方，把对“不在之人”的思念写进日记与旋律。'),
-    note: t('旅途中的地点与场景可以结合日记和歌曲阅读。'),
+    label: '第四章 · 沿着足迹启程的艾尔玛',
+    title: '车窗、雨天与森林教堂',
+    text: '视角切换至收到木箱的艾尔玛。她搭上列车穿过车窗外的风景，在雨天、街景与森林教堂之间追寻艾米曾经驻足的地方，把对“不在之人”的思念写进日记与旋律。',
+    note: '旅途中的地点与场景可以结合日记和歌曲阅读。',
     sources: [official(elma)],
   },
   {
     key: 'echo',
     id: '2',
-    label: t('第五章 · 湖畔、鹦鹉螺与回声'),
-    title: t('从《エルマ》到《エイミー》'),
-    text: t('旅途走到湖畔与海边，艾尔玛不再只是追忆者，而是在模仿与追寻之中写下了属于自己的歌——以《エイミー》遥遥回应《エルマ》，最终沉入《ノーチラス》的深海与月光。'),
-    note: t('“回应”和人物内心的具体解释属于听众视角，并非唯一答案。'),
+    label: '第五章 · 湖畔、鹦鹉螺与回声',
+    title: '从《エルマ》到《エイミー》',
+    text: '旅途走到湖畔与海边，艾尔玛不再只是追忆者，而是在模仿与追寻之中写下了属于自己的歌——以《エイミー》遥遥回应《エルマ》，最终沉入《ノーチラス》的深海与月光。',
+    note: '“回应”和人物内心的具体解释属于听众视角，并非唯一答案。',
     sources: [official(elma)],
   },
   {
     key: 'plagiarism',
     id: '15',
-    label: t('第六章 · 2020.07.29'),
-    title: t('盗作 · 音乐窃贼的自白'),
-    text: t('故事转向一名盗用音乐的男子。随盘附带约 130 页独白小说与专辑曲目共同描绘他对古典与流行旋律的痴迷、窃取、自白，以及近乎毁灭一切的创作冲动。'),
+    label: '第六章 · 2020.07.29',
+    title: '盗作 · 音乐窃贼的自白',
+    text: '故事转向一名盗用音乐的男子。随盘附带约 130 页独白小说与专辑曲目共同描绘他对古典与流行旋律的痴迷、窃取、自白，以及近乎毁灭一切的创作冲动。',
     sources: [official('https://yorushika.com/news/detail/11127')],
   },
   {
     key: 'plagiarism-boy',
     id: '15',
-    label: t('第七章 · 2020.07.29'),
-    title: t('少年、夏夜与逃亡'),
-    text: t('音乐窃贼与一位少年的相遇、关于幼年与朱夏的记忆碎片、在夜行与逃亡中挥之不去的夏日亡灵——在焦躁与暗影之下，藏着反复浮现的前世般的既视感与思念。'),
+    label: '第七章 · 2020.07.29',
+    title: '少年、夏夜与逃亡',
+    text: '音乐窃贼与一位少年的相遇、关于幼年与朱夏的记忆碎片、在夜行与逃亡中挥之不去的夏日亡灵——在焦躁与暗影之下，藏着反复浮现的前世般的既视感与思念。',
     sources: [official('https://yorushika.com/news/detail/11127')],
   },
   {
     key: 'creation',
     id: '18',
-    label: t('第八章 · 2021.01.27'),
-    title: t('創作 · 强盗、花束与春泥棒'),
-    text: t('与《盗作》同期孕育的春季五曲 EP。从盛夏的焦躁转向樱花吹散的春天，“窃贼”的意象化作吹走春光的《春泥棒》，在花瓣落尽前凝视时光流逝。'),
+    label: '第八章 · 2021.01.27',
+    title: '創作 · 强盗、花束与春泥棒',
+    text: '与《盗作》同期孕育的春季五曲 EP。从盛夏的焦躁转向樱花吹散的春天，“窃贼”的意象化作吹走春光的《春泥棒》，在花瓣落尽前凝视时光流逝。',
     sources: [official('https://sp.universal-music.co.jp/yorushika/sousaku/')],
   },
   {
     key: 'creation-moon',
     id: '18',
-    label: t('第九章 · 2021.01.27'),
-    title: t('创作与谎言之月'),
-    text: t('以无词器乐《創作》与静谧夜曲《嘘月》收束整段旅程——从“盗取”回到“创造”，所有未曾说尽的温柔、告别与余韵，最终沉淀在月色之下。'),
+    label: '第九章 · 2021.01.27',
+    title: '创作与谎言之月',
+    text: '以无词器乐《創作》与静谧夜曲《嘘月》收束整段旅程——从“盗取”回到“创造”，所有未曾说尽的温柔、告别与余韵，最终沉淀在月色之下。',
     sources: [official('https://sp.universal-music.co.jp/yorushika/sousaku/')],
   },
 ];
@@ -122,35 +117,42 @@ const storyAdditions: Record<StoryChapterKey, string> = {
   'creation-moon': '当《嘘月》的月光落下，关于艾米、艾尔玛与盗作之人的记忆回声，也留给每一位听众在旋律里继续回味。',
 };
 
-const ALL_KEEPSAKES: StoryGroup[] = [];
-
 function sourceButton(source: Source, index: number, count: number) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'quiet';
-  button.textContent = source.label + (count > 1 ? ' ' + (index + 1) : '');
+  button.textContent = t(source.label) + (count > 1 ? ' ' + (index + 1) : '');
   button.onclick = () => void window.storySources.open(source.url);
   return button;
 }
 
-let showAllChapters = false;
-
-/** 挂载故事时间线：默认按「听歌解锁」方式逐步显影篇章与小特典，并保留全部预览入口。 */
-export function mountStoryTimeline(
+// Keep the original ten-chapter reading order separate from the album atlas.
+export function mountClassicTimeline(
   host: HTMLElement,
   open: (id: string) => void,
-  animate = false,
-  current?: () => { id: string; name: string } | null,
-  changes?: EventTarget
+  animate: boolean,
+  signal: AbortSignal,
 ) {
-  let activeKeepsake: StoryGroup | null = null;
-  let resetting=false;
+  let showAllChapters = false;
+  let resetting = false;
+  let pending = false;
+  let cards: AbortController | undefined;
+  signal.addEventListener('abort', () => cards?.abort(), { once: true });
 
   const renderTimeline = (runEntrance: boolean) => {
-    if (!host.isConnected) return;
+    if (signal.aborted || !host.isConnected) return;
+    // Keep the writer and open interviews undisturbed until the cards are visible again.
+    if (host.hidden || host.querySelector('.story-detail-page')) {
+      pending = true;
+      return;
+    }
+    pending = false;
+    const scrollLeft = host.querySelector('.story-viewport')?.scrollLeft ?? 0;
+    cards?.abort();
+    cards = new AbortController();
+    const events = { signal: cards.signal };
     const unlockState = loadStoryUnlockState();
     const unlockedChapters = chapters.filter(c => Boolean(unlockState.chapters[c.key]));
-    const unlockedKeepsakes = ALL_KEEPSAKES.filter(g => Boolean(unlockState.keepsakes[g]));
     const visibleChapters = showAllChapters ? chapters : unlockedChapters;
 
     host.innerHTML = translateMarkup(
@@ -160,23 +162,47 @@ export function mountStoryTimeline(
     const progressBar = document.createElement('div');
     progressBar.className = 'story-controls story-unlock-bar';
     const progressText = document.createElement('span');
-    progressText.textContent = `已拾得 ${unlockedChapters.length} / ${chapters.length} 篇章`;
+    progressText.textContent = formatText('已拾得 {1} / {2}', unlockedChapters.length, chapters.length);
 
     const actionGroup = document.createElement('div');
     const toggleAll = document.createElement('button');
     toggleAll.type = 'button';
     toggleAll.className = 'quiet story-preview-toggle';
-    toggleAll.textContent = showAllChapters ? uiTextTW('仅看已拾得篇章') : uiTextTW('预览全部篇章');
+    toggleAll.textContent = showAllChapters ? t('仅看已拾得篇章') : t('预览全部篇章');
     toggleAll.onclick = () => {
       showAllChapters = !showAllChapters;
       renderTimeline(false);
     };
-    const options=document.createElement('details');options.className='story-options';
-    const summary=document.createElement('summary');summary.textContent='···';summary.title=uiTextTW('故事阅读选项');summary.setAttribute('aria-label',uiTextTW('故事阅读选项'));
-    options.append(summary,toggleAll);actionGroup.append(options);
-    const reset=document.createElement('button');reset.type='button';reset.className='icon-button story-reset';reset.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>';reset.title=uiTextTW('重置探索进度，让卡片随风散去');reset.setAttribute('aria-label',reset.title);
-    reset.disabled=!unlockedChapters.length&&!unlockedKeepsakes.length;
-    reset.onclick=async()=>{if(resetting)return;resetting=true;reset.disabled=true;try{await scatterStoryCards(host);showAllChapters=false;activeKeepsake=null;resetStoryUnlockState();}finally{resetting=false;if(host.isConnected)renderTimeline(false);}};
+    const options = document.createElement('details');
+    options.className = 'story-options';
+    const summary = document.createElement('summary');
+    summary.textContent = '···';
+    summary.title = t('故事阅读选项');
+    summary.setAttribute('aria-label', summary.title);
+    options.append(summary, toggleAll);
+    actionGroup.append(options);
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'icon-button story-reset';
+    reset.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>';
+    reset.title = t('重置探索进度，让卡片随风散去');
+    reset.setAttribute('aria-label', reset.title);
+    // Some records (e.g. 二人称) only contribute to the atlas, but reset is shared.
+    reset.disabled = !unlockedChapters.length && !countUnlockedStoryChapters();
+    reset.onclick = async () => {
+      if (resetting || !window.confirm(t('重置会同时清空「故事时间线」和「作品图录」的听歌进度，确定继续吗？'))) return;
+      resetting = true;
+      reset.disabled = true;
+      try {
+        await scatterStoryCards(host);
+        if (signal.aborted || !host.isConnected) return;
+        showAllChapters = false;
+        resetStoryUnlockState();
+      } finally {
+        resetting = false;
+        renderTimeline(false);
+      }
+    };
     actionGroup.append(reset);
 
     if (visibleChapters.length) {
@@ -189,13 +215,13 @@ export function mountStoryTimeline(
       prevBtn.type = 'button';
       prevBtn.className = 'quiet';
       prevBtn.dataset.direction = 'previous';
-      prevBtn.setAttribute('aria-label', uiTextTW('向左浏览时间线'));
+      prevBtn.setAttribute('aria-label', t('向左浏览时间线'));
       prevBtn.textContent = '←';
       const nextBtn = document.createElement('button');
       nextBtn.type = 'button';
       nextBtn.className = 'quiet';
       nextBtn.dataset.direction = 'next';
-      nextBtn.setAttribute('aria-label', uiTextTW('向右浏览时间线'));
+      nextBtn.setAttribute('aria-label', t('向右浏览时间线'));
       nextBtn.textContent = '→';
       actionGroup.append(focusButton, prevBtn, nextBtn);
     }
@@ -207,18 +233,18 @@ export function mountStoryTimeline(
       const emptyBox = document.createElement('section');
       emptyBox.className = 'story-unopened';
       emptyBox.innerHTML =
-        '<span class="story-unopened-eyebrow">UNOPENED LETTERS</span><h2>' + uiTextTW('故事藏在旋律里') + '</h2><p>' + uiTextTW('此刻这本手账仍是空白。去播放一首属于') + '《だから僕は音楽を辞めた》《エルマ》《盗作》' + uiTextTW('或') + '《創作》' + uiTextTW('的歌曲，静静听上一小段，对应的故事篇章与小特典便会在这里缓缓显影。') + '</p>';
+        '<span class="story-unopened-eyebrow">UNOPENED LETTERS</span><h2>' + t('故事藏在旋律里') + '</h2><p>' + t('此刻这本手账仍是空白。去播放一首属于') + '《だから僕は音楽を辞めた》《エルマ》《盗作》' + t('或') + '《創作》' + t('的歌曲，静静听上一小段，对应的故事篇章便会在这里缓缓显影。') + '</p>';
       const emptyActions = document.createElement('div');
       emptyActions.className = 'story-unopened-actions';
       const goListen = document.createElement('button');
       goListen.type = 'button';
       goListen.className = 'primary';
-      goListen.textContent = uiTextTW('去专辑挑一首歌');
+      goListen.textContent = t('去专辑挑一首歌');
       goListen.onclick = () => open('6');
       const peekAll = document.createElement('button');
       peekAll.type = 'button';
       peekAll.className = 'quiet';
-      peekAll.textContent = uiTextTW('先预览全部篇章');
+      peekAll.textContent = t('先预览全部篇章');
       peekAll.onclick = () => {
         showAllChapters = true;
         renderTimeline(true);
@@ -231,7 +257,7 @@ export function mountStoryTimeline(
       const viewport = document.createElement('div');
       viewport.className = 'story-viewport';
       viewport.tabIndex = 0;
-      viewport.setAttribute('aria-label', uiTextTW('故事时间线，可左右滚动'));
+      viewport.setAttribute('aria-label', t('故事时间线，可左右滚动'));
       const track = document.createElement('div');
       track.className = 'story-track';
       viewport.append(track);
@@ -240,7 +266,7 @@ export function mountStoryTimeline(
       const focusBtn = host.querySelector<HTMLButtonElement>('[data-story-focus]');
       if (focusBtn) {
         focusBtn.onclick = () => {
-          const main = host.closest('main');
+          const main = host.closest('.atlas-page, main');
           if (!main) return;
           const target =
             main.scrollTop +
@@ -254,9 +280,17 @@ export function mountStoryTimeline(
         };
       }
 
-      for (const [index, node] of visibleChapters.entries()) {
+      for (const [index, chapter] of visibleChapters.entries()) {
+        const node = {
+          ...chapter,
+          label: atlasTranslate(chapter.label),
+          title: atlasTranslate(chapter.title),
+          text: atlasTranslate(chapter.text),
+          note: chapter.note && atlasTranslate(chapter.note),
+        };
         const record = unlockState.chapters[node.key];
         const article = document.createElement('article');
+        article.dataset.chapter = node.key;
         article.className = 'story-node ' + (index % 2 ? 'below' : 'above') + (record ? ' unlocked' : ' preview-only');
         const marker = document.createElement('span');
         marker.className = 'story-marker';
@@ -272,13 +306,18 @@ export function mountStoryTimeline(
         artwork.className = 'story-artwork';
         const image = document.createElement('img');
         image.draggable = false;
-        image.src = '../renderer/yorushika-official-mark.svg';
+        image.src = OFFICIAL_MARK_DATA_URL;
         image.alt = '';
         artwork.append(image);
         const release = releases.find(item => item.id === node.id);
         if (release) {
           void releaseCover(window.collection, release).then(url => {
-            if (url && image.isConnected) {
+            if (url && !events.signal.aborted && image.isConnected) {
+              image.onerror = () => {
+                image.onerror = null;
+                image.classList.remove('has-artwork');
+                image.src = OFFICIAL_MARK_DATA_URL;
+              };
               image.src = url;
               image.classList.add('has-artwork');
             }
@@ -300,7 +339,7 @@ export function mountStoryTimeline(
         paragraph.textContent = node.text;
         copy.append(paragraph);
         const extra = document.createElement('p');
-        extra.textContent = t(storyAdditions[node.key]);
+        extra.textContent = atlasTranslate(storyAdditions[node.key]);
         copy.append(extra);
         if (node.note) {
           const note = document.createElement('p');
@@ -312,8 +351,8 @@ export function mountStoryTimeline(
         const stamp = document.createElement('p');
         stamp.className = 'story-unlock-stamp';
         stamp.textContent = record
-          ? `${uiTextTW("听《")}${record.songTitle}${uiTextTW("》时拾得 · ")}${record.unlockedAt}`
-          : uiTextTW('预览模式 · 聆听该专辑曲目即可正式点亮');
+          ? formatText('听《{1}》时拾得 · {2}', record.songTitle, record.unlockedAt)
+          : t('预览模式 · 聆听该专辑曲目即可正式点亮');
         copy.append(stamp);
 
         const actions = document.createElement('div');
@@ -325,7 +364,6 @@ export function mountStoryTimeline(
         browse.disabled = !release;
         browse.onclick = () => open(node.id);
         actions.append(browse);
-        // 内嵌创作者访谈实录入口，支持在应用内直接通读完整问答
         const readInterview = document.createElement('button');
         readInterview.type = 'button';
         readInterview.className = 'quiet story-interview-trigger';
@@ -345,8 +383,9 @@ export function mountStoryTimeline(
         track.append(article);
       }
 
-      if (runEntrance) animateStoryTimeline(viewport, track);
-      viewport.addEventListener('dragstart', event => event.preventDefault());
+      viewport.scrollLeft = scrollLeft;
+      if (runEntrance) animateStoryTimeline(viewport, track, events.signal);
+      viewport.addEventListener('dragstart', event => event.preventDefault(), events);
       let pointer: number | null = null;
       let startX = 0;
       let startScroll = 0;
@@ -357,7 +396,7 @@ export function mountStoryTimeline(
         startX = event.clientX;
         startScroll = viewport.scrollLeft;
         dragging = false;
-      });
+      }, events);
       viewport.addEventListener('pointermove', event => {
         if (pointer !== event.pointerId) return;
         const distance = event.clientX - startX;
@@ -370,14 +409,14 @@ export function mountStoryTimeline(
           event.preventDefault();
           viewport.scrollLeft = startScroll - distance;
         }
-      });
+      }, events);
       const finish = (event: PointerEvent) => {
         if (pointer !== event.pointerId) return;
         pointer = null;
         viewport.classList.remove('dragging');
       };
-      viewport.addEventListener('pointerup', finish);
-      viewport.addEventListener('pointercancel', finish);
+      viewport.addEventListener('pointerup', finish, events);
+      viewport.addEventListener('pointercancel', finish, events);
       for (const button of host.querySelectorAll<HTMLButtonElement>('[data-direction]')) {
         button.onclick = () =>
           viewport.scrollBy({
@@ -386,63 +425,24 @@ export function mountStoryTimeline(
           });
       }
     }
-
-    // 3. 拾得的小特典陈列柜（点击已拾得的特典可直接展开照片与手记）
-    const keepsakeSection = document.createElement('section');
-    keepsakeSection.className = 'story-keepsakes';
-    const ksHeading = document.createElement('div');
-    ksHeading.className = 'story-keepsakes-head';
-    ksHeading.innerHTML = ("<h2>拾得的小特典</h2><p>" + uiTextTW("在听歌的途中偶然留下的信笺、手稿与旅途照片。") + "</p>");
-    const ksGrid = document.createElement('div');
-    ksGrid.className = 'story-keepsake-grid';
-    const ksReader = document.createElement('div');
-    ksReader.className = 'story-keepsake-reader';
-
-    for (const group of ALL_KEEPSAKES) {
-      const meta = KEEPSAKE_TITLES[group];
-      const record = unlockState.keepsakes[group];
-      const unlocked = Boolean(record) || showAllChapters;
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'story-keepsake-card' + (unlocked ? ' unlocked' : ' locked');
-      card.setAttribute('aria-pressed', String(activeKeepsake === group));
-      card.disabled = !unlocked;
-      const dateSpan = document.createElement('span');
-      dateSpan.className = 'story-keepsake-date';
-      dateSpan.textContent = unlocked ? meta.date : '未拆封';
-      const titleEl = document.createElement('strong');
-      titleEl.textContent = unlocked ? meta.title : uiTextTW('待从旋律中拾起');
-      const sub = document.createElement('small');
-      sub.textContent = record
-        ? `${uiTextTW("听《")}${record.songTitle}${uiTextTW("》时拾得 · ")}${record.unlockedAt}`
-        : unlocked
-          ? uiTextTW('预览模式 · 点击翻阅')
-          : meta.hint;
-      card.append(dateSpan, titleEl, sub);
-      card.onclick = () => {
-        activeKeepsake = activeKeepsake === group ? null : group;
-        renderTimeline(false);
-      };
-      ksGrid.append(card);
-    }
-
-    if (activeKeepsake && (unlockState.keepsakes[activeKeepsake] || showAllChapters)) {
-      mountStoryMaterials(ksReader, current, changes, false, activeKeepsake);
-    }
-
-    keepsakeSection.append(ksHeading, ksGrid, ksReader);
-    if (ALL_KEEPSAKES.length) host.append(keepsakeSection);
   };
 
   renderTimeline(animate);
 
-  // 若用户停留在故事时间线页面听歌，解锁瞬间自动显影更新
-  const onUnlocked = () => {
-    if (!host.isConnected) {
-      window.removeEventListener('story-unlock-updated', onUnlocked);
-      return;
-    }
-    if(!resetting)renderTimeline(false);
-  };
-  window.addEventListener('story-unlock-updated', onUnlocked);
+  window.addEventListener('story-unlock-updated', () => {
+    if (!resetting) renderTimeline(false);
+  }, { signal });
+  host.addEventListener('story-visible', () => {
+    if (pending && !resetting) renderTimeline(false);
+  }, { signal });
+  host.addEventListener('click', event => {
+    if (!pending || !(event.target as Element).closest('.story-detail-back')) return;
+    const chapter = document.activeElement?.closest<HTMLElement>('.story-node')?.dataset.chapter;
+    const local = !document.activeElement?.classList.contains('story-interview-trigger');
+    renderTimeline(false);
+    if (!chapter) return;
+    const card = host.querySelector<HTMLElement>(`[data-chapter="${chapter}"]`);
+    card?.querySelector<HTMLButtonElement>(local ? '.story-actions button' : '.story-interview-trigger')
+      ?.focus({ preventScroll: true });
+  }, { signal });
 }

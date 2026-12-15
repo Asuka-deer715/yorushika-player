@@ -1,7 +1,8 @@
 import type { CollectionApi } from '../../shared/collection.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
-import { sameSongTitle } from '../../shared/song-aliases.js';
-import { normalize, releases } from '../catalog/catalog-data.js';
+import type { MediaRecord } from '../../shared/library.js';
+import { recordingName, uniqueEdition } from '../story/atlas-editions.js';
+import { canonicalArtist } from './track-editions.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
 import {trackIdentity} from './track-identity.js';
 
@@ -11,10 +12,9 @@ const pending = new Map<string, Promise<string>>();
 /** 书签的旧本地 ID 不一定能找到媒体文件；只对明确属于夜鹿的目录曲目查专辑封面。 */
 export async function catalogCoverForName(api: CollectionApi, name: string): Promise<string> {
   const identity = trackIdentity(name);
-  if (!identity || !['ヨルシカ', 'yorushika', '夜鹿'].includes(normalize(identity.artist))) return '';
-  const matches = releases.filter(release => release.category === 'band' && release.tracks.some(title => sameSongTitle(title, identity.title)));
-  if (!matches.length) return '';
-  return releaseCover(api, matches[0]);
+  if (!identity || canonicalArtist(identity.artist) !== 'ヨルシカ') return '';
+  const release = uniqueEdition(identity)?.album;
+  return release ? releaseCover(api, release) : '';
 }
 
 /** 记住当前在线队列中的曲目元信息（含专辑名），供播放页与封面匹配即时复用。 */
@@ -28,9 +28,11 @@ export function onlineCover(
   api: CollectionApi,
   id: string,
   name: string,
-  platform: 'netease' | 'qq' | 'kugou' = 'netease'
+  platform: 'netease' | 'qq' | 'kugou' = 'netease',
+  actualTrack?: MediaRecord['actualTrack'],
 ): Promise<string> {
-  const pendingKey = `${platform}:${id}`;
+  const trackKey = `${platform}:${id}`;
+  const pendingKey = JSON.stringify([trackKey, actualTrack]);
   const existing = pending.get(pendingKey);
   if (existing) return existing;
   const task = (async () => {
@@ -39,13 +41,18 @@ export function onlineCover(
     if (saved) return saved;
     const parts = name.split(' - ');
     // 老书签可能只有曲名；使用已核对的目录识别歌手，避免把曲名误当歌手。
-    const identity = trackIdentity(name);
-    let track = known.get(pendingKey) ?? (identity ? {id,...identity} : { id, artist: parts.length > 1 ? parts.shift()! : '', title: parts.join(' - ') });
+    const identity = actualTrack ?? trackIdentity(name);
+    const cached = known.get(trackKey);
+    let track = cached ?? (identity ? {id,...identity} : { id, artist: parts.length > 1 ? parts.shift()! : '', title: parts.join(' - ') });
+    let credit = actualTrack ?? cached;
     {
       if (!track.cover) {
         const results = await (platform === 'netease' ? api.searchPlatformLyrics('netease', track.title, track.artist) : window.platformAccounts.search(platform, [track.title, track.artist].filter(Boolean).join(' '))).catch(() => []);
         const exact = results.find(item => item.id === id);
-        if (exact) track = exact;
+        if (exact) {
+          track = exact;
+          credit = actualTrack ?? exact;
+        }
       }
       if (track.cover) {
         try {
@@ -59,20 +66,11 @@ export function onlineCover(
         }
       }
     }
-    const isBand = track.artist
-      .split(/\s*[\/／、&,，×]\s*/u)
-      .some(artist => ['ヨルシカ', 'yorushika', '夜鹿'].includes(normalize(artist)));
-    if (isBand) {
-      const matches = releases.filter(
-        release => release.category === 'band' && release.tracks.some(title => sameSongTitle(title, track.title))
-      );
-      const byAlbum = matches.find(
-        release => track.album && normalize(release.album ?? release.name) === normalize(track.album)
-      );
-      const release = byAlbum ?? (matches.length === 1 ? matches[0] : matches[0]);
-      if (release) return releaseCover(api, release);
-    }
-    return '';
+    // 平台无图时与图录共用发行判定。只有同名、缺歌手或现场版均不能借用原版封面。
+    const recording = credit ?? recordingName(name);
+    if (!recording.artist || !canonicalArtist(recording.artist)) return '';
+    const release = uniqueEdition(recording)?.album;
+    return release ? releaseCover(api, release) : '';
   })().catch(() => '');
   pending.set(pendingKey, task);
   void task.then(() => pending.delete(pendingKey));

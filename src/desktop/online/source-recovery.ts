@@ -13,6 +13,16 @@ export interface RecoverySources {
  mv:(p:SourceId,track:NeteaseTrack)=>Promise<string|null>;
  prefetch:(p:SourceId,track:NeteaseTrack)=>void;
 }
+/** 直连和换源都保留平台实际返回的署名，不从原始找源提示补齐缺失的专辑。 */
+export function onlineAudioRecord(platform: SourceId, track: NeteaseTrack, displayTitle = track.title): MediaRecord {
+  const { id, title, artist, album } = track;
+  return {
+    id: platform + ':' + id, name: artist + ' - ' + displayTitle, kind: 'audio',
+    url: 'local-media://' + platform + '/' + id, missing: false,
+    actualTrack: { title, artist, album },
+  };
+}
+
 /** 所有入口共用源选择：每次故障排除已尝试 ID；仅使用已登录平台和同歌手曲目。 */
 export async function recoverSource(item:MediaRecord,deps:RecoverySources,excluded=new Set<string>()):Promise<MediaRecord|null>{
  // 双重防线：有效的用户选择不查登录、不搜索、不替换；失败调用必须明确排除原ID。
@@ -35,7 +45,7 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
   const valid=platform==='netease'?/^\d{1,20}$/.test(track.id):platform==='qq'?/^[a-z0-9]{1,80}$/i.test(track.id):/^[a-f0-9]{32}$/i.test(track.id);
   const id=platform+':'+track.id;if(!valid||excluded.has(id))return null;
   // 保留目标原名 title，避免 QQ 音乐将 8/31 改写为 8I31 污染播放页标题
-  return {id,name:`${track.artist} - ${title}`,kind:'audio',url:`local-media://${platform}/${track.id}`,missing:false};
+  return onlineAudioRecord(platform, track, title);
  };
  // 每轮重新读取用户顺位；音频找到候选即返回，不等待低优先平台的状态/搜索。
  for(const platform of [...new Set(deps.order())]){

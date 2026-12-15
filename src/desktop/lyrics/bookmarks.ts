@@ -1,5 +1,13 @@
 import { formatText, t, traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
-export interface Bookmark { id:string; time:number|null; text:string; title:string; audioId?:string }
+import type {onlineSessionRecord} from '../playback/playback-session.js';
+export interface Bookmark {
+ id:string;
+ time:number|null;
+ text:string;
+ title:string;
+ audioId?:string;
+ online?:ReturnType<typeof onlineSessionRecord>;
+}
 const key='lyric-bookmarks';
 export function bookmarks():Bookmark[]{try{const data=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(data)?data:[];}catch{return [];}}
 export function toggleBookmark(item:Bookmark){const list=bookmarks();const index=list.findIndex(b=>b.id===item.id&&b.time===item.time&&b.text===item.text);if(index<0)list.unshift(item);else list.splice(index,1);localStorage.setItem(key,JSON.stringify(list));window.dispatchEvent(new Event('bookmarks-changed'));return index<0;}
