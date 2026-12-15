@@ -57,13 +57,13 @@ const DEFAULT_PALETTE: ReadonlyArray<RGB> = [
 /** 夜鹿代表作/专辑专属水墨色板（命中时优先采用，保留标志性视觉情绪） */
 const SIGNATURE_PALETTES: ReadonlyArray<{ pattern: RegExp; colors: ReadonlyArray<RGB> }> = [
   {
-    // 《盗作》系：深绯红 + 深靛紫 + 深钴蓝 + 暗酒红紫（仅限风格契合的盗作/思想犯/花人局/昼鸢）
+    // 《盗作》系：高饱和鲜绯红 + 电光靛紫 + 纯赤红 + 亮钴蓝（贴近《盗作》MV 0:01–0:20 鲜红/蓝紫湿画质感）
     pattern: /盗作|思想犯|花人局|昼鳶|昼鸢/,
     colors: [
-      [0.56, 0.04, 0.18],
-      [0.20, 0.09, 0.48],
-      [0.11, 0.20, 0.72],
-      [0.38, 0.05, 0.28],
+      [0.94, 0.05, 0.24],
+      [0.26, 0.08, 0.88],
+      [0.84, 0.04, 0.16],
+      [0.16, 0.18, 0.90],
     ],
   },
   {
@@ -300,7 +300,7 @@ void main() {
     accumAlpha = clamp(accumAlpha + fBlend, 0.0, 0.86);
   }
 
-  float finalAlpha = accumAlpha * (u_dark > 0.5 ? 0.60 : 0.45);
+  float finalAlpha = accumAlpha * (u_dark > 0.5 ? 0.66 : 0.54);
   gl_FragColor = vec4(accumColor * finalAlpha, finalAlpha);
 }
 `;
