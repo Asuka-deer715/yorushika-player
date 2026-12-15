@@ -6,6 +6,7 @@ import { atlasTranslate } from './atlas-text.js';
 import { animateStoryTimeline } from './classic-animation.js';
 import { openInterviewReader } from './classic-interviews.js';
 import { loadStoryUnlockState, resetStoryUnlockState, type StoryChapterKey } from './classic-progress.js';
+import { countUnlockedStoryChapters } from './story-unlock.js';
 import { mountStoryDetails } from './story-details.js';
 import { scatterStoryCards } from './story-reset-motion.js';
 
@@ -140,6 +141,12 @@ export function mountClassicTimeline(
 
   const renderTimeline = (runEntrance: boolean) => {
     if (signal.aborted || !host.isConnected) return;
+    // Keep the writer and open interviews undisturbed until the cards are visible again.
+    if (host.hidden || host.querySelector('.story-detail-page')) {
+      pending = true;
+      return;
+    }
+    pending = false;
     const scrollLeft = host.querySelector('.story-viewport')?.scrollLeft ?? 0;
     cards?.abort();
     cards = new AbortController();
@@ -180,9 +187,10 @@ export function mountClassicTimeline(
     reset.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>';
     reset.title = t('重置探索进度，让卡片随风散去');
     reset.setAttribute('aria-label', reset.title);
-    reset.disabled = !unlockedChapters.length;
+    // Some records (e.g. 二人称) only contribute to the atlas, but reset is shared.
+    reset.disabled = !unlockedChapters.length && !countUnlockedStoryChapters();
     reset.onclick = async () => {
-      if (resetting || !window.confirm(t('重置会同时清空「故事时间线」和「循歌而行」的听歌进度，确定继续吗？'))) return;
+      if (resetting || !window.confirm(t('重置会同时清空「故事时间线」和「作品图录」的听歌进度，确定继续吗？'))) return;
       resetting = true;
       reset.disabled = true;
       try {
@@ -258,7 +266,7 @@ export function mountClassicTimeline(
       const focusBtn = host.querySelector<HTMLButtonElement>('[data-story-focus]');
       if (focusBtn) {
         focusBtn.onclick = () => {
-          const main = host.closest('main');
+          const main = host.closest('.atlas-page, main');
           if (!main) return;
           const target =
             main.scrollTop +
@@ -421,15 +429,14 @@ export function mountClassicTimeline(
 
   renderTimeline(animate);
 
-  // An unlock must not interrupt a reader or discard their place in the interview.
   window.addEventListener('story-unlock-updated', () => {
-    if (resetting) return;
-    if (host.querySelector('.story-detail-page')) pending = true;
-    else renderTimeline(false);
+    if (!resetting) renderTimeline(false);
+  }, { signal });
+  host.addEventListener('story-visible', () => {
+    if (pending && !resetting) renderTimeline(false);
   }, { signal });
   host.addEventListener('click', event => {
     if (!pending || !(event.target as Element).closest('.story-detail-back')) return;
-    pending = false;
     const chapter = document.activeElement?.closest<HTMLElement>('.story-node')?.dataset.chapter;
     const local = !document.activeElement?.classList.contains('story-interview-trigger');
     renderTimeline(false);

@@ -129,6 +129,10 @@ function atlasActions(): AtlasActions {
     document.querySelector('main')!.scrollTop = 0;
    } else open('catalog');
   },
+  mountStory(host, signal) {
+   mountClassicTimeline(host, id => { catalogView.openRelease(id); open('catalog'); }, true, signal);
+  },
+  mountWriting(host) { mountPersonalStory(host, records, player, notify); },
   showFilms: (id, title) => openAtlasScreen(player, records, id, title),
  };
 }
@@ -242,7 +246,6 @@ async function playBookmark(item:Bookmark){
 let officialSource:import('../shared/online-sources.js').OnlineSource|null=null;
 player.addEventListener('play-session',()=>{const hadOfficial=officialSource;officialSource=null;if(hadOfficial&&route==='now')render();});
 let route='home';
-let storyMenuExpanded = false;
 let readingView: AbortController | undefined;
 let atlasLocation: StoryLocation | undefined;
 const playbackStats=new PlaybackStatistics(player,()=>{if(route==='home')render();});
@@ -251,7 +254,7 @@ let query='';
 let browseState={route:'home',query:'',scroll:0};
 let noticeTimer:ReturnType<typeof setTimeout>;
 const videosView=new VideosView(window.library,(item,queue)=>{clearMvOrigin();void player.play(item,queue);open('now');},items=>{if(player.current?.kind==='mv'&&!items.some(item=>item.id===player.current?.id)){player.media.pause();player.current=null;player.queue=[];player.dispatchEvent(new Event('change'));}else player.queue=player.queue.filter(item=>items.some(record=>record.id===item.id));updateRecords(items);render();},notify,()=>void importFiles('mv'),window.collection);
-const routes=[['home','home','首页'],['catalog','disc','专辑'],['atlas','atlas','作品图录'],['videos','video','MV 与现场'],['playlists','folder','我的歌单'],['imports','import','导入与整理'],['online','music','在线链接'],['story','book','故事时间线'],['bookshelf','bookshelf','n-buna 的书架'],['gallery','gallery','画廊']];
+const routes=[['home','home','首页'],['catalog','disc','专辑'],['atlas','atlas','作品图录'],['videos','video','MV 与现场'],['playlists','folder','我的歌单'],['imports','import','导入与整理'],['online','music','在线链接'],['bookshelf','bookshelf','n-buna 的书架'],['gallery','gallery','画廊']];
 document.addEventListener('toggle',event=>{const menu=event.target;if(!(menu instanceof HTMLDetailsElement)||!menu.open||!menu.classList.contains('catalog-more'))return;document.querySelectorAll<HTMLDetailsElement>('details.catalog-more[open]').forEach(other=>{if(other!==menu&&!other.contains(menu)&&!menu.contains(other))other.open=false;});},true);
 document.addEventListener('pointerdown',event=>{const target=event.target as Node;document.querySelectorAll<HTMLDetailsElement>('details.catalog-more[open]').forEach(menu=>{if(!menu.contains(target))menu.open=false;});});
 function songDisplayName(name:string){let language=localStorage.getItem('song-title-language')??'ja';if(language==='interface')language=interfaceLanguage();return localizedSongName(name,language.startsWith('zh-')?'zh':language as 'ja'|'en'|'zh');}
@@ -262,7 +265,6 @@ function open(next:string){
  if(next===route){if(next==='catalog'){catalogView.reset();render();document.querySelector('main')!.scrollTop=0;}return;}
  const update=()=>{
   if(next==='now')browseState={route,query,scroll:document.querySelector('main')!.scrollTop};
-  storyMenuExpanded = next === 'story' || next === 'personal-story';
   route=next;query='';render();document.querySelector('main')!.scrollTop=0;
  };
  if(next==='now')void playbackTransition.run('open',update);
@@ -286,7 +288,6 @@ function animateHome(){
 function closePlayer(){
  void playbackTransition.run('close',()=>{
   route=browseState.route;query=browseState.query;
-  storyMenuExpanded = route === 'story' || route === 'personal-story';
   render();
   document.querySelector('main')!.scrollTop=browseState.scroll;element('open-player').focus();
  });
@@ -304,16 +305,9 @@ function render(){
  element('navigation').innerHTML = routes.map(([id, symbol, title]) => {
   const current = route === id ? ' aria-current="page"' : '';
   const entry = id === 'atlas' ? ' class="open-atlas"' : '';
-  const story = id === 'story';
-  const expanded = story ? ' aria-expanded="' + storyMenuExpanded + '"' : '';
-  const badge = story ? '<span class="story-beta">Beta</span>' : '';
-  const button = `<button data-route="${id}"${entry}${current}${expanded}>${icon(symbol)}${t(title)}${badge}</button>`;
-  if (!story) return button;
-  return button + `<div class="story-submenu ${storyMenuExpanded ? 'is-open' : ''}" ${storyMenuExpanded ? '' : 'hidden inert'}>
-   <button data-route="personal-story" ${route === 'personal-story' ? 'aria-current="page"' : ''}>${t('书写你的故事')}</button>
-  </div>`;
+  return `<button data-route="${id}"${entry}${current}>${icon(symbol)}${t(title)}</button>`;
  }).join('');
- element('breadcrumb').textContent=route==='catalog'?t('专辑与作品'):t(routes.find(item=>item[0]===route)?.[2]??(route==='now'?'正在播放':route==='bookmarks'?'歌词书签':route==='personal-story'?'书写你的故事':route==='profile'?'我的主页':'设置'));element('breadcrumb').classList.toggle('catalog-breadcrumb',route==='catalog');
+ element('breadcrumb').textContent=route==='catalog'?t('专辑与作品'):t(routes.find(item=>item[0]===route)?.[2]??(route==='now'?'正在播放':route==='bookmarks'?'歌词书签':route==='profile'?'我的主页':'设置'));element('breadcrumb').classList.toggle('catalog-breadcrumb',route==='catalog');
  // 视频元素始终由播放器持有，页面重绘只移动挂载位置。
  element('media-host').append(player.video);
  const page=element('page');page.classList.remove('profile-page');page.classList.toggle('home-page',route==='home');
@@ -340,13 +334,7 @@ function render(){
   void mountAtlasPage(page, atlasActions(), readingView.signal, !bilibiliState?.active && !officialSource, atlasLocation);
   atlasLocation = undefined;
  }
- else if (route === 'story') {
-  readingView = new AbortController();
-  page.innerHTML = '<div id="story-page"></div>';
-  mountClassicTimeline(element('story-page'), id => { catalogView.openRelease(id); open('catalog'); }, true, readingView.signal);
- }
  else if(route==='bookshelf'){page.innerHTML='<div id="bookshelf-page"></div>';mountNbunaBookshelf(element('bookshelf-page'),window.collection,(title,artist,album)=>{void playCatalogOnline(title,artist,album);},id=>{catalogView.openRelease(id);open('catalog');});}
- else if(route==='personal-story'){page.innerHTML='<div id="personal-story"></div>';mountPersonalStory(element('personal-story'),records,player,notify);}
  else if(route==='gallery'){page.innerHTML='<div id="gallery-page"></div>';void mountGallery(element('gallery-page'),galleryPlayback.play);}
  else if(route==='catalog'){page.innerHTML='<div id="catalog-page"></div>';catalogView.mount(element('catalog-page'),records);}
  else if(route==='videos'){page.innerHTML='<div id="videos-page"></div>';videosView.mount(element('videos-page'),records);}
@@ -409,14 +397,6 @@ function render(){
   if (button.hasAttribute('data-audio-source')) importKind = 'audio';
   const next = button.dataset.route!;
   if (next === 'catalog' && route !== 'catalog' && button.closest('#navigation')) catalogView.reset();
-  if (next === 'story' && route === 'story') {
-   const submenu = element('navigation').querySelector<HTMLElement>('.story-submenu')!;
-   storyMenuExpanded = !storyMenuExpanded;
-   button.setAttribute('aria-expanded', String(storyMenuExpanded));
-   submenu.hidden = submenu.inert = !storyMenuExpanded;
-   submenu.classList.toggle('is-open', storyMenuExpanded);
-   return;
-  }
   open(next);
  });
  if(route!=='imports'){

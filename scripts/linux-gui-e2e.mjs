@@ -144,62 +144,60 @@ async function waitForUi(cdp, expression, description) {
   throw new Error(`等待界面超时：${description}`);
 }
 
-// 侧栏有两个独立页面。只有播放页和专辑页的快捷入口使用弹窗。
+// 侧栏共用作品图录入口，故事时间线及个人手账从页内进入。
 async function checkStoryAtlas(cdp, file) {
   const atlas = '#page > .atlas-page';
-  const timeline = atlas + ' .atlas-timeline:not([hidden])';
-  await cdp.eval(`document.querySelector('#navigation .open-atlas[data-route="atlas"]').click()`);
-  await waitForUi(cdp, `!!document.querySelector('${atlas} .atlas-book:not([hidden]) .atlas-track')`, '作品图录');
+  const visible = (selector, description) => waitForUi(cdp,
+    `!!document.querySelector('${selector}')?.getClientRects().length`, description);
+  const click = selector => cdp.eval(`document.querySelector('${selector}').click()`);
+  const oneEntry = await cdp.eval(`
+    document.querySelectorAll('#navigation [data-route="atlas"]').length === 1 &&
+    !document.querySelector('#navigation [data-route="story"], #navigation [data-route="personal-story"]')
+  `);
+  if (!oneEntry) throw new Error('图录侧栏入口缺失或重复');
+  await click('#navigation [data-route="atlas"]');
+  await visible(`${atlas} .atlas-book .atlas-track`, '作品图录');
   const track = await cdp.eval(`document.querySelector('${atlas} .atlas-track').textContent.trim()`);
-  if (!track) throw new Error('作品图录没有显示曲名');
-  // 预置音频仅 12 秒，避免在解锁前将阅读提示误当作章节正文。
-  await cdp.eval(`document.querySelector('${atlas} .atlas-preview[aria-pressed="false"]').click()`);
-  await cdp.eval(`document.querySelector('${atlas} .atlas-story-tab').click()`);
-  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-stop[aria-current="step"]')`, '循歌而行');
-  const separate = await cdp.eval(`(() => {
+  if (track !== '春泥棒') throw new Error(`图录未定位到预置曲目：${track}`);
+
+  // 预置音频仅 12 秒，预览使测试不依赖播放解锁的时机。
+  await click(`${atlas} .atlas-preview[aria-pressed="false"]`);
+  await visible(`${atlas} .atlas-interview`, '本曲故事与出处入口');
+  const tabs = await cdp.eval(`(() => {
     const page = document.querySelector('${atlas}');
     return document.querySelectorAll('.song-atlas').length === 1 &&
-      page.querySelector('.atlas-story-tab').textContent.trim() === '循歌而行' &&
-      !page.querySelector('.atlas-write, [data-route="personal-story"]') &&
-      !page.textContent.includes('书写你的故事');
+      page.querySelector('.atlas-songs-tab').textContent.trim() === '作品图录' &&
+      page.querySelector('.atlas-story-tab').textContent.trim() === '故事时间线' &&
+      !page.querySelector('.atlas-write')?.getClientRects().length;
   })()`);
-  if (!separate) throw new Error('图录重复打开、页签名称错误或仍含书写入口');
-  // 从当前曲目进入时直达章节，从专辑总览进入时还需点击「阅读故事」。
-  await cdp.eval(`document.querySelector('${timeline} .atlas-read-volume')?.click()`);
-  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-stage[data-chapter] .atlas-interview')`, '故事正文与出处入口');
+  if (!tabs) throw new Error('图录重复打开、页签错误或书写入口位置不正确');
+  const linked = await cdp.eval(`[...document.querySelectorAll('${atlas} .atlas-echo-row')].some(row =>
+    row.querySelector('.atlas-echo')?.textContent.includes('強盗と花束') &&
+    row.querySelector('.atlas-echo-note')?.textContent.trim())`);
+  if (!linked) throw new Error('《春泥棒》缺少与《強盗と花束》的呼应说明');
   await sleep(900);
-  const story = await cdp.eval(`(() => {
-    const page = document.querySelector('${timeline}');
-    return {
-      heading: page.querySelector('.atlas-stage h3').textContent.trim(),
-      textLen: page.querySelector('.atlas-excerpt').textContent.trim().length,
-      chapter: page.querySelector('.atlas-stage').dataset.chapter,
-      active: page.querySelector('.atlas-stop[aria-current="step"]').dataset.chapter
-    };
-  })()`);
-  if (!story.heading || !story.textLen || !story.chapter || story.chapter !== story.active) {
-    throw new Error(`故事章节与时间线选中项不一致：${JSON.stringify(story)}`);
-  }
   screenshot(file);
-  await cdp.eval(`document.querySelector('${timeline} .atlas-interview').click()`);
-  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-reader .atlas-originals .atlas-citation')`, '本节出处');
+  await click(`${atlas} .atlas-interview`);
+  await visible(`${atlas} details[open] .atlas-reader .atlas-citation`, '本曲出处');
   const reading = await cdp.eval(`(() => {
-    const reader = document.querySelector('${timeline} .atlas-reader');
+    const reader = document.querySelector('${atlas} .atlas-reader');
     return {
-      chapter: reader.dataset.chapter,
       heading: reader.querySelector('h2').textContent.trim(),
-      paragraphs: [...reader.querySelectorAll('.atlas-narrative')].filter(p => p.textContent.trim()).length
+      chapter: reader.dataset.chapter,
+      paragraphs: [...reader.querySelectorAll('.atlas-narrative')].filter(p => p.textContent.trim()).length,
+      citations: reader.querySelectorAll('.atlas-citation').length
     };
   })()`);
-  if (reading.heading !== story.heading || reading.chapter !== story.chapter || reading.paragraphs < 2) {
-    throw new Error(`展开的正文与章节不一致或不完整：${JSON.stringify(reading)}`);
+  if (!reading.heading || reading.chapter !== 'creation' || reading.paragraphs < 2 || !reading.citations) {
+    throw new Error(`本曲故事或出处缺失：${JSON.stringify(reading)}`);
   }
-  await cdp.eval(`document.querySelector('${timeline} .story-detail-back').click()`);
-  await waitForUi(cdp, `!!document.querySelector('${timeline} .atlas-stage:not([hidden]) .atlas-interview')`, '返回循歌而行');
+  await click(`${atlas} .atlas-interview`);
+  await waitForUi(cdp, `!!document.querySelector('${atlas} details:not([open]) > .atlas-interview')`, '收起本曲故事');
 
-  // 预置曲目可能已经解锁一章，空白手账和已拾得页面都要能预览全书。
-  await cdp.eval(`document.querySelector('#navigation [data-route="story"]').click()`);
-  await waitForUi(cdp, `!!document.querySelector('#story-page .story-unlock-bar') && !document.querySelector('.song-atlas')`, '故事时间线');
+  // 空白手账和已拾得页面都要能预览原版十章。
+  await click(`${atlas} .atlas-story-tab`);
+  await visible(`${atlas} #story-page .story-unlock-bar`, '故事时间线');
+  await visible(`${atlas} .atlas-write`, '书写你的故事');
   await cdp.eval(`(() => {
     const story = document.querySelector('#story-page');
     const preview = story.querySelector('.story-unopened-actions .quiet');
@@ -210,7 +208,7 @@ async function checkStoryAtlas(cdp, file) {
   await waitForUi(cdp, `document.querySelectorAll('#story-page .story-node .story-interview-trigger').length === 10`, '预览原版十章');
   const classic = await cdp.eval(`(() => {
     const story = document.querySelector('#story-page');
-    const writing = document.querySelectorAll('#navigation .story-submenu:not([hidden]) [data-route="personal-story"]');
+    const writing = document.querySelectorAll('${atlas} .atlas-write');
     const chapters = story.querySelectorAll('.story-node').length;
     story.querySelector('.story-interview-trigger').click();
     const tabs = story.querySelectorAll('.story-interview-tab');
@@ -227,10 +225,16 @@ async function checkStoryAtlas(cdp, file) {
       !classic.switched || !classic.question || !classic.answer) {
     throw new Error(`故事时间线、访谈或书写入口异常：${JSON.stringify(classic)}`);
   }
-  await cdp.eval(`document.querySelector('#story-page .story-interview-page .story-detail-back').click()`);
+  await click('#story-page .story-interview-page .story-detail-back');
   await waitForUi(cdp, `!document.querySelector('.story-interview-page') &&
     !!document.querySelector('#story-page .story-track:not([hidden]) .story-interview-trigger')`, '返回故事时间线');
-  return { track, ...story, classic };
+  await click(`${atlas} .atlas-write`);
+  await visible('#personal-story header .primary', '书写你的故事');
+  await click(`${atlas} .atlas-write`);
+  await visible(`${atlas} #story-page .story-unlock-bar`, '从手账返回故事时间线');
+  await click(`${atlas} .atlas-songs-tab`);
+  await visible(`${atlas} .atlas-book .atlas-track`, '返回作品图录');
+  return { track, ...reading, classic };
 }
 
 const report = {

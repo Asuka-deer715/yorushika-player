@@ -160,7 +160,7 @@ export const echoes: readonly Pair[] = [
 
 const key = (page: AtlasPage) => page.album.id + ':' + (page.index + 1);
 
-// Limit both directions to the caller’s readable part of this volume.
+// Return the other song and its source in either reading direction.
 export function songEchoes(scene: AtlasPage, pages: readonly AtlasPage[]) {
   const current = key(scene);
   if (!pages.includes(scene)) return [];

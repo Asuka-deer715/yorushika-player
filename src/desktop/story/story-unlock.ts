@@ -245,7 +245,7 @@ function showNextToast() {
   toast.className = 'story-unlock-toast';
   const eyebrow = document.createElement('span');
   eyebrow.className = 'story-unlock-eyebrow';
-  eyebrow.textContent = t('循歌而行 · 拾得新篇章');
+  eyebrow.textContent = t('作品图录 · 拾得新篇章');
 
   const detail = document.createElement('strong');
   detail.textContent = storyText(sections.find(s => s.key === chapter)!.title);

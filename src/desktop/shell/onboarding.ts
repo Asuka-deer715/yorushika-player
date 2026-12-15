@@ -35,7 +35,7 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
   {
     selector: '#navigation .open-atlas',
     title: '作品图录',
-    body: '翻看每首歌的插画与注解，进入「循歌而行」，沿着唱片读故事。',
+    body: '翻看每首歌的插画与注解，听歌拾得篇章。切到「故事时间线」，可以读创作者访谈，也可以写下自己的故事。',
     placement: 'right',
   },
   {
@@ -54,12 +54,6 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     selector: '#navigation button[data-route="online"]',
     title: '在线音源与多平台账号',
     body: '登录网易云、QQ 音乐、酷狗或 B 站账号并调整优先级；本地文件可在上方的「导入与整理」中统一管理。',
-    placement: 'right',
-  },
-  {
-    selector: '#navigation button[data-route="story"]',
-    title: '故事时间线',
-    body: '听歌拾得篇章，读创作者访谈。展开侧栏的故事时间线，还可以书写自己的故事。',
     placement: 'right',
   },
   {

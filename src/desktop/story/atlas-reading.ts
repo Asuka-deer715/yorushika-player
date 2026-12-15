@@ -86,7 +86,7 @@ function readSource(trigger: HTMLElement, refs: readonly Reference[], start: num
     sheet.remove();
     if (!parent.isConnected) return;
     if (trigger.isConnected) trigger.focus({ preventScroll: true });
-    else parent.querySelector<HTMLElement>('.atlas-heading [aria-pressed=true]')?.focus({ preventScroll: true });
+    else parent.querySelector<HTMLElement>('.atlas-heading [aria-pressed=true], .atlas-close')?.focus({ preventScroll: true });
   };
   let current = -1;
   function render(index: number) {

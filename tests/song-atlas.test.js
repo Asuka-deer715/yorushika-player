@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { exhibition, uniqueEdition } from '../dist/browser/desktop/story/atlas-editions.js';
+import { chapterPage, chapters, readableEchoes } from '../dist/browser/desktop/story/atlas-chapters.js';
 import { readingFor } from '../dist/browser/desktop/story/atlas-reading.js';
 import { sources } from '../dist/browser/desktop/story/story-library.js';
 import { bilibiliRepost, isTrackReference, sunflowerVideo } from '../dist/browser/desktop/story/atlas-evidence.js';
@@ -88,7 +89,6 @@ test('侧栏初次打开从第一封信开始，识别到播放中的歌曲时�
 test('各节正文和标题在打开图录时使用当前界面语言，唱片名保持原文', async context => {
   const values = storage(context);
   const { sections } = await import('../dist/browser/desktop/story/story-volumes.js');
-  const { chapters } = await import('../dist/browser/desktop/story/story-timeline.js');
   assert.equal(chapters.filter(c => c.id === '6' || c.id === '2').length, 11);
   assert.equal(chapters.length, 39);
   for (const [index, locale] of ['zh-CN', 'ja', 'en'].entries()) {
@@ -198,7 +198,7 @@ test('图录的插画随曲序切换，图案不依赖专辑缓存或网络', ()
   for (const n of [0, 1.5, 15]) assert.equal(printMarkup(n, false), '');
 });
 
-test('图录、时间线、缩略图和放大视图共用本地画稿，备用 SVG 引用互不干扰', context => {
+test('图录、呼应曲和放大视图共用本地画稿，备用 SVG 引用互不干扰', context => {
   const prior = globalThis.document;
   context.after(() => {
     if (prior) globalThis.document = prior;
@@ -219,7 +219,7 @@ test('图录、时间线、缩略图和放大视图共用本地画稿，备用 S
   const art = new Set();
   for (const { album, index, track, chapterKey } of exhibition()) {
     let file;
-    for (const layer of ['page', 'scene', 'stop', 'zoom']) {
+    for (const layer of ['page', 'echo', 'zoom']) {
       pending = loaded = undefined;
       const { innerHTML: svg } = atlasPlate(album, index, layer);
       if (!chapterKey || track === '晴る') {
@@ -265,9 +265,9 @@ test('同一章里关联到别的歌或现场版时，保留图录定位但收�
   }
 });
 
-test('图录涵盖全部发行，时间线只收十一张唱片的39 节，翻页不改变解锁进度', async context => {
+test('图录涵盖全部发行，十一张唱片的 39 节可直达封面曲和每首实听曲目', async context => {
   const values = storage(context);
-  const { storyStops } = await import('../dist/browser/desktop/story/story-timeline.js');
+  const { verifiedReleaseCovers } = await import('../dist/browser/desktop/catalog/verified-release-covers.js');
   const pages = exhibition();
   const stories = pages.filter(page => page.chapterKey);
   const appendix = pages.filter(page => page.chapterKey === undefined);
@@ -280,22 +280,38 @@ test('图录涵盖全部发行，时间线只收十一张唱片的39 节，翻�
     const spread = atlasSpread(page.album.id, page.track);
     assert.equal(spread.page, page);
     assert.equal(spread.liner, undefined);
+    assert.equal(Boolean(verifiedReleaseCovers[page.album.id]), page.album.id !== 'collab-n-suisogaku');
     if (!['6', '2'].includes(page.album.id)) assert.equal(spread.facing, undefined);
   }
-  const stops = storyStops(pages, appendix[0]);
-  assert.equal(stops.length, 39);
-  assert.equal(new Set(stops.map(stop => stop.chapter.key)).size, 39);
-  assert.equal(stops.flatMap(stop => stop.songs).length, stories.length);
-  for (const { chapter, songs, scene } of stops) {
-    assert.ok(songs.includes(scene), chapter.key);
+  assert.equal(chapters.length, 39);
+  assert.equal(new Set(chapters.map(chapter => chapter.key)).size, 39);
+  for (const chapter of chapters) {
+    const cover = chapterPage(chapter.key, pages);
+    assert.equal(cover.chapterKey, chapter.key);
+    assert.equal(cover.album.id, chapter.id);
+    assert.equal(cover.index + 1, chapter.cover);
     assert.ok(chapter.sources.length > 0, chapter.key);
-    assert.ok(songs.every(page => page.chapterKey === chapter.key && page.album.id === chapter.id));
   }
   for (const page of stories) {
-    const here = storyStops(pages, page).find(stop => stop.chapter.key === page.chapterKey);
-    assert.equal(here.scene, page, page.track);
+    assert.equal(chapterPage(page.chapterKey, pages, page.track), page, page.track);
   }
   assert.equal(values.has(STORY_UNLOCK_STORAGE_KEY), false);
+});
+
+test('旧标题和中文别名限定在原有章节内，同名版本不互串', () => {
+  const pages = exhibition();
+  for (const [key, alias, id, track] of [
+    ['prologue', '8 / 31', '6', '8/31'],
+    ['elma-nautilus', '海底 - 月明かり', '2', '海底、月明かり'],
+    ['encore-rebirth', '爆弹魔', '7', '爆弾魔'],
+    ['plagiarism-room', '爆弹魔', '15', '爆弾魔'],
+    ['encore', 'ヒッチコック', '7', 'ヒッチコック'],
+    ['second-person', 'ヒッチコック', '70', 'ヒッチコック'],
+  ]) {
+    assert.equal(chapterPage(key, pages, alias), pages.find(p => p.album.id === id && p.track === track));
+  }
+  assert.equal(chapterPage('plagiarism-room', pages.filter(p => p.album.id === '7'), '爆弹魔'), undefined);
+  assert.equal(chapterPage('prologue', pages, '火星人'), chapterPage('prologue', pages));
 });
 
 test('按发行逐曲解锁只点亮本章和对应短注，别册曲目不产生故事进度', context => {
@@ -385,7 +401,7 @@ test('别册中跨分类重复收录的同一录音，只有明确归类后才�
   }
 });
 
-test('时间线只提示首次可读的篇章，不会因空特典重复弹出或覆盖旧记录', async context => {
+test('图录只提示首次可读的篇章，不会因空特典重复弹出或覆盖旧记录', async context => {
   const values = storage(context);
   const { showStoryKeepsakeToast, loadStoryUnlockState } = await import('../dist/browser/desktop/story/story-unlock.js');
   const legacy = { march14: { songTitle: '森の教会', unlockedAt: '2025.01.01' } };
@@ -455,7 +471,6 @@ test('逐页预览只读，退出后仍按原来的听歌记录显示', context 
 
 test('每节有唱片封面和出处，原 18 组资料保留对应的跨章关系', async () => {
   const { readFileSync } = await import('node:fs');
-  const { chapters } = await import('../dist/browser/desktop/story/story-timeline.js');
   const { connections } = await import('../dist/browser/desktop/story/story-interviews.js');
   const { accounts, sources } = await import('../dist/browser/desktop/story/story-library.js');
   const { verifiedReleaseCovers } = await import('../dist/browser/desktop/catalog/verified-release-covers.js');
@@ -480,27 +495,6 @@ test('每节有唱片封面和出处，原 18 组资料保留对应的跨章关�
     assert.ok(ids.has(from) && ids.has(to) && from !== to && kind && note);
   }
 });
-
-test('别册在时间线上只插入当前发行，曲目和日期不串，进度仍按39 节计算', async context => {
-  const values = storage(context);
-  const { timelineEntries } = await import('../dist/browser/desktop/story/story-timeline.js');
-  const { verifiedReleaseCovers } = await import('../dist/browser/desktop/catalog/verified-release-covers.js');
-  const pages = exhibition();
-  for (const origin of pages) {
-    const entries = timelineEntries(pages, origin);
-    const date = entries.map(e => e.scene.album.date);
-    assert.deepEqual(date, [...date].sort());
-    assert.equal(entries.filter(e => e.chapter.key !== 'appendix').length, 39);
-    assert.equal(entries.length, origin.chapterKey ? 39 : 40);
-    const entry = entries.find(e => e.chapter.key === (origin.chapterKey ?? 'appendix'));
-    assert.equal(entry.scene, origin);
-    assert.equal(entry.chapter.id, origin.album.id);
-    assert.ok(entry.songs.every(p => p.album.id === origin.album.id));
-    assert.equal(Boolean(verifiedReleaseCovers[origin.album.id]), origin.album.id !== 'collab-n-suisogaku');
-  }
-  assert.equal(values.has(STORY_UNLOCK_STORAGE_KEY), false);
-});
-
 
 test('别册中每个收录位置在四种界面语言下均能阅读短注', context => {
   const state = storage(context);
@@ -701,11 +695,8 @@ test('图录可反查联动作品，作品名不会用于自动匹配音源，�
   assert.equal(atlasText('动画《薬屋のひとりごと》片头曲', true), '動畫《薬屋のひとりごと》片頭曲');
 });
 
-test('11 张唱片组成 9 个按发行日期排列的入口，每首歌恰好属于一节，别册不能拆散双专辑', async context => {
-  const values = storage(context);
+test('11 张唱片中每首歌恰好属于一节，双专辑共用故事，《幻燈》保留两章原题', async () => {
   const { series, sections, chapterForTrack } = await import('../dist/browser/desktop/story/story-volumes.js');
-  const { storyArcs, timelineEntries } = await import('../dist/browser/desktop/story/story-timeline.js');
-  const pages = exhibition();
   const ids = [['11'], ['10'], ['9'], ['8'], ['7'], ['6','2'], ['15','18'], ['30'], ['70']];
   assert.deepEqual(series.map(group => group.map(v => v.id)), ids);
   assert.equal(new Set(sections.map(s => s.source)).size, 18);
@@ -717,19 +708,8 @@ test('11 张唱片组成 9 个按发行日期排列的入口，每首歌恰好�
       assert.equal(chapterForTrack(volume.id, part.cover), part.key);
     }
   }
-  for (const origin of pages) {
-    const arcs = storyArcs(timelineEntries(pages, origin));
-    assert.equal(arcs.length, origin.chapterKey ? 9 : 10);
-    const dates = arcs.map(a => a.albums[0].date);
-    assert.deepEqual(dates, [...dates].sort());
-    const albums = arcs.filter(a => a.entries[0].chapter.key !== 'appendix');
-    assert.deepEqual(albums.map(a => a.albums.map(r => r.id)), ids);
-    assert.deepEqual(albums.map(a => a.entries.length), [1,1,1,3,3,11,8,6,5]);
-    assert.equal(arcs.flatMap(a => a.entries).filter(e => e.scene === origin).length, 1);
-    assert.deepEqual(albums[5].entries.slice(5,7).map(e => e.chapter.key), ['amy-piano', 'elma-journey']);
-    assert.deepEqual(albums[7].entries.map(e => e.chapter.heading), ['夏の肖像','夏の肖像','夏の肖像','踊る動物','踊る動物','踊る動物']);
-  }
-  assert.equal(values.has(STORY_UNLOCK_STORAGE_KEY), false);
+  assert.deepEqual(chapters.filter(c => c.id === '30').map(c => c.heading),
+    ['夏の肖像','夏の肖像','夏の肖像','踊る動物','踊る動物','踊る動物']);
 });
 
 test('旧版合章可继续读，日期只标在真正听过的那一节，预览和切换不重写进度', async context => {
@@ -787,35 +767,9 @@ test('每一首旧存档里的实听曲目都能找到自己的分节，只有�
   }
 });
 
-test('连读可跨双专辑，遇未解锁章节停下，别册不加入故事，预览不写回', async context => {
-  const values = storage(context);
-  const { storyArcs, timelineEntries, readingRun } = await import('../dist/browser/desktop/story/story-timeline.js');
-  const pages = exhibition();
-  const arcs = storyArcs(timelineEntries(pages, pages.find(p => !p.chapterKey)));
-  const { entries } = arcs.find(a => a.albums[0].id === '6');
-  const state = { chapters: {}, keepsakes: {} };
-  const unlocked = [3, 5, 6, 7, 9];
-  for (const i of unlocked) state.chapters[entries[i].chapter.key] = { unlockedAt: '2026.12.14', songTitle: entries[i].scene.track };
-  assert.equal(readingRun(entries, 4, state, false), undefined);
-  for (const at of [5,6,7]) {
-    const run = readingRun(entries, at, state, false);
-    assert.equal(run.start, 5);
-    assert.deepEqual(run.pages.map(p => p.key), ['amy-piano', 'elma-journey', 'elma-lake']);
-  }
-  assert.equal(readingRun(entries, 3, state, false).pages.length, 1);
-  for (const arc of arcs) {
-    const all = readingRun(arc.entries, 0, state, true);
-    if (arc.entries[0].chapter.key === 'appendix') assert.equal(all, undefined);
-    else assert.deepEqual(all.pages, arc.entries.map(e => e.chapter));
-  }
-  assert.equal(values.has(STORY_UNLOCK_STORAGE_KEY), false);
-  assert.equal(Object.keys(state.chapters).length, unlocked.length);
-});
-
 test('繁中界面保留《幻燈》原章名，艾米和艾尔玛各节都能回到官方原件', async context => {
   const values = storage(context);
   values.set('desktop-language', 'zh-TW');
-  const { chapters } = await import('../dist/browser/desktop/story/story-timeline.js');
   const { sectionReferences } = await import('../dist/browser/desktop/story/section-references.js');
   const { atlasText } = await import('../dist/browser/desktop/story/atlas-text.js');
   assert.equal(atlasText('第二章「踊る動物」以器乐曲为主。'), '第二章「踊る動物」以器樂曲為主。');
@@ -845,33 +799,35 @@ test('曲名与出处指向同一首歌，画集和书信的延伸材料不互�
   assert.ok(refs['second-person'].some(r => r.url === 'https://ototoy.jp/feature/2026030402/1'));
 });
 
-test('曲间呼应在同一故事内双向可达，只指向可读版本，每侧最多一条', async context => {
+test('28 组呼应在四种语言下双向可达，出处、版本和方向正确，每侧最多一条', async context => {
   const values = storage(context);
-  const { echoes, songEchoes } = await import('../dist/browser/desktop/story/song-echoes.js');
-  const { storyArcs, timelineEntries } = await import('../dist/browser/desktop/story/story-timeline.js');
+  const { echoes } = await import('../dist/browser/desktop/story/song-echoes.js');
+  const { series } = await import('../dist/browser/desktop/story/story-volumes.js');
   const pages = exhibition();
-  const arcs = storyArcs(timelineEntries(pages, pages.find(p => p.chapterKey)));
   const id = p => p.album.id + ':' + (p.index + 1);
-  const pairs = new Set();
+  const story = p => series.find(group => group.some(album => album.id === p.album.id));
+  const state = { chapters: {}, keepsakes: {} };
+  assert.equal(echoes.length, 28);
+  const pairs = new Set(echoes.flatMap(([a, b]) => [a + '>' + b, b + '>' + a]));
+  assert.equal(pairs.size, 56);
   for (const locale of ['zh-CN', 'zh-TW', 'ja', 'en']) {
     values.set('desktop-language', locale);
-    for (const arc of arcs) {
-      const group = arc.entries.flatMap(e => e.songs);
-      for (const here of group) {
-        const links = songEchoes(here, group);
-        assert.equal(new Set(links.map(e => e.forward)).size, links.length, here.track);
-        for (const { target, source, label, forward, passage } of links) {
-          assert.ok(label.trim() && passage.trim() && isTrackReference(source), here.track + source);
-          assert.notEqual(target, here);
-          assert.ok(songEchoes(target, group).some(e => e.target === here && e.forward !== forward));
-          assert.deepEqual(songEchoes(here, [target]), []);
-          assert.deepEqual(songEchoes(here, [here]), []);
-          pairs.add(id(here) + '>' + id(target));
-        }
+    const seen = new Set();
+    for (const here of pages) {
+      const links = readableEchoes(here, pages, state, true);
+      assert.equal(new Set(links.map(e => e.forward)).size, links.length, here.track);
+      for (const { target, source, label, forward, passage } of links) {
+        assert.ok(label.trim() && passage.trim() && isTrackReference(source), here.track + source);
+        assert.notEqual(target, here);
+        assert.equal(story(target), story(here));
+        assert.ok(readableEchoes(target, pages, state, true).some(e => e.target === here && e.forward !== forward));
+        assert.deepEqual(readableEchoes(here, [target], state, true), []);
+        assert.deepEqual(readableEchoes(here, [here], state, true), []);
+        seen.add(id(here) + '>' + id(target));
       }
     }
+    assert.deepEqual(seen, pairs);
   }
-  assert.equal(pairs.size, echoes.length * 2);
   for (const expected of ['6:4>2:4','6:11>2:11','70:11>70:20','70:20>70:21','15:7>18:2','8:3>8:7']) {
     assert.ok(pairs.has(expected), expected);
   }
@@ -879,6 +835,31 @@ test('曲间呼应在同一故事内双向可达，只指向可读版本，每�
   assert.equal(trackReferences('15', 3).source, 'https://yorushika.com/lyrics/detail/34/');
   assert.equal(trackReferences('15', 10).source, 'https://yorushika.com/lyrics/detail/39/');
   assert.deepEqual([...values.keys()], ['desktop-language']);
+});
+
+test('呼应须两端都可读，预览可跨锁定章节但不修改存档，旧版合章沿用已有权限', async context => {
+  const values = storage(context);
+  const { echoes } = await import('../dist/browser/desktop/story/song-echoes.js');
+  const pages = exhibition();
+  const byId = new Map(pages.map(page => [page.album.id + ':' + (page.index + 1), page]));
+  for (const [from, to] of echoes) {
+    const a = byId.get(from), b = byId.get(to);
+    const state = { chapters: {}, keepsakes: {} };
+    const linked = (p, q, preview = false) => readableEchoes(p, pages, state, preview).some(e => e.target === q);
+    assert.equal(linked(a, b, true), true, from);
+    assert.equal(linked(a, b), false, from);
+    assert.equal(linked(b, a), false, to);
+    state.chapters[a.chapterKey] = { songTitle: a.track, unlockedAt: '2026.09.01' };
+    assert.equal(linked(a, b), a.chapterKey === b.chapterKey, from);
+    assert.equal(linked(b, a), a.chapterKey === b.chapterKey, to);
+    state.chapters[b.chapterKey] = { songTitle: b.track, unlockedAt: '2026.09.02' };
+    assert.equal(linked(a, b), true, from);
+    assert.equal(linked(b, a), true, to);
+  }
+  const legacy = { chapters: {}, keepsakes: {}, legacyReadable: ['second-person'] };
+  assert.ok(readableEchoes(byId.get('70:11'), pages, legacy, false).some(e => e.target === byId.get('70:20')));
+  assert.deepEqual(legacy.chapters, {});
+  assert.equal(values.has(STORY_UNLOCK_STORAGE_KEY), false);
 });
 
 test('向日葵是可搜索的独立插页，不虚构唱片或将下划线当作歌名', async () => {

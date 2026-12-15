@@ -1,4 +1,4 @@
-import { sourceButtons, trackLinks } from './atlas-reading.js';
+import { citation, trackLinks } from './atlas-reading.js';
 import { albumCaption, enlargeArt, typesetTitle } from './atlas-jacket.js';
 import { catalogEntry } from '../search/catalog-index.js';
 import { icon } from '../components/icons.js';
@@ -7,7 +7,7 @@ import { revealAtlas } from './story-animation.js';
 import { printMarkup, type PrintLayer } from './atlas-prints.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { CatalogAssignment } from '../../shared/collection.js';
-import { displayCatalogTitle, songKey } from '../../shared/song-aliases.js';
+import { displayCatalogTitle } from '../../shared/song-aliases.js';
 import { catalogExcluded } from '../catalog/catalog-exclusions.js';
 import { atlasArtist, atlasDate, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, type AtlasPage as Page } from './atlas-editions.js';
 import { mountDirectory } from './atlas-directory.js';
@@ -19,13 +19,18 @@ import { atlasNote } from './atlas-notes.js';
 export type { AtlasPage } from './atlas-editions.js';
 import { releases, type Release } from '../catalog/catalog-data.js';
 import { formatText, t } from '../localization/i18n.js';
-import { chapters, mountStoryTimeline } from './story-timeline.js';
+import { chapters, chapterPage, readableEchoes } from './atlas-chapters.js';
+import { chapterNotes } from './story-interviews.js';
+import { storyText } from './story-volumes.js';
+import { sunflowerBookmark } from './atlas-sunflower.js';
 import { canReadChapter, loadStoryUnlockState, type StoryChapterKey, type StoryLocation } from './story-unlock.js';
 
 export interface AtlasActions {
   player: Player;
   records: MediaRecord[];
   openRelease(id: string): void;
+  mountStory(host: HTMLElement, signal: AbortSignal): void;
+  mountWriting(host: HTMLElement): void;
   showFilms(releaseId: string, track: string): void;
 }
 
@@ -78,7 +83,8 @@ export function atlasSpread(releaseId: string, track: string, preview = false) {
   const chapter = preview || (page.chapterKey && canReadChapter(state, page.chapterKey)) ? chapters.find(item => item.key === page.chapterKey) : undefined;
   const related = chapter ? exhibition().filter(other => other !== page && other.chapterKey === chapter.key) : [];
   const liner = chapter ? atlasNote(releaseId, page.index) : undefined;
-  return { page, facing, chapter, related, unlocked, liner };
+  const echoes = readableEchoes(page, exhibition(), state, preview);
+  return { page, facing, chapter, related, unlocked, liner, echoes };
 }
 
 // Keep the reading position only while this window is open. Browsing never changes playback.
@@ -171,7 +177,7 @@ export function atlasPlate(album: Release, position?: number, layer: PrintLayer 
     art.onload = () => scene.querySelector('svg')?.replaceWith(art);
     art.src = 'story/art/' + file;
   }
-  if (position !== undefined && (layer === 'page' || layer === 'scene')) {
+  if (position !== undefined && layer === 'page') {
     const credit = paired ? (diary ? 'エルマの日記' : 'エイミーの手紙') : atlasArtist(album);
     const margin = element('span', 'margin');
     margin.append(element('span', 'signature', credit));
@@ -212,35 +218,43 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   location?: StoryLocation, assignments?: CatalogAssignment[]) {
   const modal = root instanceof HTMLDialogElement ? root : null;
   root.classList.add('song-atlas');
-  root.setAttribute('aria-labelledby', 'atlas-heading');
+  root.setAttribute('aria-label', t('作品图录'));
   const header = element('div', 'header');
   const book = element('div', 'book');
-  const story = element('div', 'timeline');
-  const tools = element('div', 'tools');
-  story.hidden = tools.hidden = true;
-  let timeline: ReturnType<typeof mountStoryTimeline> | undefined;
-  let reading: AbortController | undefined;
   const title = element('div', 'heading');
-  const songsTab = button('songs-tab', t('作品图录'), () => {
-    if (timeline) turn(timeline.scene() ?? findPage(releaseId, track)!);
-  });
-  const storyTab = button('story-tab', t('循歌而行'), () => {
-    if (timeline) return timeline.overview();
-    const current = player.current && listeningPage(player.current, placements);
-    const page = findPage(releaseId, track)!;
-    showStory(page.chapterKey ?? 'appendix', page !== current);
-  });
-  title.append(songsTab, storyTab);
-  function switchView(isStory: boolean) {
+  const songsTab = button('songs-tab', t('作品图录'), () => switchView('songs'));
+  const storyTab = button('story-tab', t('故事时间线'), () => switchView('story'));
+  const classic = element('section', 'classic');
+  const writing = element('section', 'writing');
+  classic.id = 'story-page';
+  writing.id = 'personal-story';
+  const write = button('write', t('书写你的故事'), () => switchView(writing.hidden ? 'writing' : 'story'));
+  const flower = sunflowerBookmark();
+  if (modal) title.textContent = t('作品图录');
+  else title.append(songsTab, storyTab);
+
+  // Keep both the open song and the original reader alive across tab switches.
+  const offsets = { songs: 0, story: 0, writing: 0 };
+  let active: keyof typeof offsets = 'songs';
+  function switchView(view: keyof typeof offsets) {
+    offsets[active] = root.scrollTop;
+    active = view;
     contents.open = false;
     notice.textContent = '';
-    contents.hidden = book.hidden = isStory;
-    tools.hidden = story.hidden = !isStory;
-    songsTab.setAttribute('aria-pressed', String(!isStory));
-    storyTab.setAttribute('aria-pressed', String(isStory));
-    root.scrollTop = 0;
+    contents.hidden = flower.hidden = preview.hidden = book.hidden = view !== 'songs';
+    classic.hidden = view !== 'story';
+    writing.hidden = view !== 'writing';
+    write.hidden = view === 'songs';
+    write.textContent = writing.hidden ? t('书写你的故事') : '← ' + t('返回故事时间线');
+    songsTab.setAttribute('aria-pressed', String(!book.hidden));
+    storyTab.setAttribute('aria-pressed', String(book.hidden));
+    if (!classic.hidden) {
+      if (!classic.hasChildNodes()) actions.mountStory(classic, signal);
+      else classic.dispatchEvent(new Event('story-visible'));
+    }
+    if (!writing.hidden && !writing.hasChildNodes()) actions.mountWriting(writing);
+    root.scrollTop = offsets[view];
   }
-  title.id = 'atlas-heading';
   const contents = element('details', 'contents');
   const summary = element('summary', 'summary', t('曲目目录'));
   const titles = element('div', 'titles');
@@ -250,8 +264,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   let previewAll = false;
   const preview = button('preview', t('预览全部'), () => {
     setPreview(!previewAll);
-    if (timeline) timeline.refreshPreview();
-    else render('turn');
+    render('turn');
     root.scrollTop = 0;
   });
   function setPreview(enabled: boolean) {
@@ -260,7 +273,8 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
     preview.textContent = enabled ? t('结束预览') : t('预览全部');
   }
   setPreview(false);
-  header.append(title, contents, tools, preview);
+  header.append(title, contents, flower, preview);
+  if (!modal) header.append(write);
   if (modal) {
     const close = button('close', '×', () => modal.close());
     close.setAttribute('aria-label', t('关闭'));
@@ -269,10 +283,10 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   }
   const notice = element('div', 'notice');
   notice.setAttribute('role', 'status');
-  root.append(header, notice, book, story);
+  root.append(header, notice, book);
+  if (!modal) root.append(classic, writing);
 
   const { player } = actions;
-  let placements: CatalogAssignment[] = [];
   let local = new Map<Page, MediaRecord | null>();
   const listening = new WeakMap<HTMLButtonElement, Page>();
   function listenButton(page: Page) {
@@ -311,38 +325,13 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
 
   function useAssignments(rows: CatalogAssignment[]) {
     if (signal.aborted) return;
-    placements = rows;
     local = atlasAudio(actions.records, rows);
     syncAudio();
   }
   if (assignments) useAssignments(assignments);
   else void window.collection.catalogAssignments().then(useAssignments).catch(() => { /* Manual matching remains available. */ });
 
-  function showStory(key: StoryChapterKey | 'appendix', overview = false) {
-    switchView(true);
-    reading = new AbortController();
-    const eventSong = location?.songTitle;
-    const discovered = eventSong && exhibition().find(p => p.chapterKey === key && p.aliases.includes(songKey(eventSong)));
-    location = undefined;
-    timeline = mountStoryTimeline(story, tools, key, {
-      pages: exhibition(), origin: discovered || findPage(releaseId, track)!,
-      plate: (page, layer) => atlasPlate(page.album, page.index, layer),
-      listen: listenButton, syncAudio, turn,
-      isPreviewing: () => previewAll,
-      openRelease(id) { modal?.close(); actions.openRelease(id); },
-      notify(message) { notice.textContent = message; },
-    }, reading.signal, overview);
-    story.querySelector<HTMLElement>('[aria-current="step"]')?.focus({ preventScroll: true });
-  }
-
   function turn(page: Page) {
-    if (timeline) {
-      reading?.abort();
-      timeline = undefined;
-      story.replaceChildren();
-      tools.replaceChildren();
-      switchView(false);
-    }
     releaseId = page.album.id;
     track = page.track;
     contents.open = false;
@@ -359,7 +348,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
 
   function render(motion?: 'enter' | 'turn') {
     const current = atlasSpread(releaseId, track, previewAll)!;
-    const { page, chapter, related, facing, unlocked } = current;
+    const { page, chapter, related, facing, unlocked, echoes } = current;
     const { album, index } = page;
     lastPage = page;
     selectPage(page);
@@ -398,9 +387,28 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
     if (chapter) {
       right.append(element('span', 'label', chapter.label), element('h4', 'chapter', current.liner || chapter.title));
       right.append(trackLinks(album.id, index));
-      const sources = element('div', 'sources', t('专辑资料'));
-      sourceButtons(sources, chapter.sources);
-      right.append(sources);
+      const details = element('details', 'notes');
+      const label = storyText(['故事与出处', '物語と出典', 'Story and sources']);
+      const opener = element('summary', 'interview', label);
+      opener.append(element('span', 'note-title', ' · ' + chapter.title));
+      const target = (key: StoryChapterKey) => {
+        const next = chapterPage(key, exhibition());
+        return next && (previewAll || canReadChapter(loadStoryUnlockState(), key)) ? next : undefined;
+      };
+      details.append(opener, chapterNotes(chapter, key => {
+        const next = target(key);
+        return next && displayCatalogTitle(next.track);
+      }, key => {
+        const next = target(key);
+        if (!next) return;
+        turn(next);
+        const notes = book.querySelector('details.atlas-notes');
+        if (notes instanceof HTMLDetailsElement) {
+          notes.open = true;
+          notes.querySelector('summary')?.focus();
+        }
+      }));
+      right.append(details);
       if (unlocked?.songTitle && unlocked.unlockedAt) {
         right.append(element('p', 'stamp', formatText('听《{1}》时拾得 · {2}', displayCatalogTitle(unlocked.songTitle), unlocked.unlockedAt)));
       }
@@ -418,23 +426,38 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
       right.append(letter, element('h4', 'chapter', sealed),
         element('p', 'excerpt', t('听一会儿这首歌，就能读到这一页。')));
     }
-    const key = page.chapterKey;
-    right.append(button('story', t('循歌而行') + '  →', () => showStory(key ?? 'appendix')));
-    if (related.length) {
-      const links = element('div', 'related', t('同章曲目'));
-      for (const item of related) links.append(link(item, 'sibling', displayCatalogTitle(item.track)));
-      if (related.length > 4) {
-        const more = element('details', 'tracklist');
-        more.append(element('summary', 'subtitle', t('同章曲目') + ' · ' + related.length), links);
-        right.append(more);
-      } else right.append(links);
+    if (echoes.length) {
+      const group = element('section', 'echoes');
+      group.append(element('h5', 'echo-heading', t('循歌而行')));
+      for (const { target, label, passage, source } of echoes) {
+        const row = element('div', 'echo-row');
+        const next = link(target, 'echo', '');
+        next.append(atlasPlate(target.album, target.index, 'echo'),
+          element('span', 'echo-title', displayCatalogTitle(target.track) + ' →'));
+        next.title = target.album.name;
+        const status = element('span', 'echo-status');
+        status.setAttribute('role', 'status');
+        row.append(next, citation(label, source, status, 'atlas-echo-source'),
+          element('p', 'echo-note', passage), status);
+        group.append(row);
+      }
+      right.append(group);
+    }
+    const siblings = related.filter(item => !echoes.some(echo => echo.target === item));
+    if (siblings.length) {
+      const links = element('div', 'related');
+      for (const item of siblings) links.append(link(item, 'sibling', displayCatalogTitle(item.track)));
+      const more = element('details', 'tracklist');
+      more.append(element('summary', 'subtitle', t('同章曲目') + ' · ' + siblings.length), links);
+      right.append(more);
     }
     for (const other of exhibition().filter(p => p !== page && p.track === page.track && p.artist === page.artist)) {
+      if (echoes.some(echo => echo.target === other)) continue;
       const same = link(other, 'facing', t('同名曲目') + ' · ' + other.album.date.slice(0, 4));
       same.append(element('strong', 'peer', other.album.name));
       right.append(same);
     }
-    if (facing) {
+    if (facing && !echoes.some(echo => echo.target === facing)) {
       const next = link(facing, 'facing', (diary ? t('翻到艾米的信') : t('翻到艾尔玛的日记')) + ' · ' + number(index + 1));
       next.title = facing.album.name;
       next.append(element('strong', 'peer', displayCatalogTitle(facing.track)));
@@ -453,7 +476,9 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
       if (item === page) entry.setAttribute('aria-current', 'page');
       side.append(entry);
     }
-    book.replaceChildren(left, right, side);
+    const mat = element('div', 'mat');
+    mat.append(left);
+    book.replaceChildren(mat, right, side);
     syncAudio();
     if (motion) revealAtlas(motion === 'enter' ? [illustration, right, side] : [illustration, right], motion);
   }
@@ -469,7 +494,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   root.addEventListener('keydown', event => {
     event.stopPropagation();
     if (event.defaultPrevented) return;
-    if (timeline) return timeline.keydown(event);
+    if (book.hidden) return;
     if (!contents.open && !event.altKey && !event.ctrlKey && !event.metaKey &&
         (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
@@ -483,26 +508,29 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
       summary.focus();
     }
   });
-  function syncChapter() {
-    if (timeline) return;
-    const wasUnlocked = Boolean(book.querySelector('.atlas-stamp'));
-    const unlocked = Boolean(atlasSpread(releaseId, track)?.unlocked);
-    if (wasUnlocked !== unlocked) {
-      const focused = book.contains(document.activeElement);
-      render();
-      if (focused) book.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
+  function syncChapter(event: Event) {
+    // Keep the keyboard on the same control when an echo becomes readable.
+    if (event instanceof CustomEvent && !event.detail?.newChapters?.length) return;
+    const focus = document.activeElement;
+    const focused = focus instanceof HTMLElement && book.contains(focus) ? focus : null;
+    const expanded = Array.from(book.querySelectorAll('details[open]'), d => d.className);
+    const offset = root.scrollTop;
+    render();
+    for (const detail of book.querySelectorAll('details')) detail.open = expanded.includes(detail.className);
+    root.scrollTop = offset;
+    if (focused) {
+      const match = Array.from(book.querySelectorAll<HTMLElement>('button, summary'))
+        .find(el => el.className === focused.className && el.textContent === focused.textContent);
+      (match ?? book.querySelector<HTMLElement>('h3'))?.focus({ preventScroll: true });
     }
   }
-  window.addEventListener('story-reset', () => {
-    setPreview(false);
-    if (!timeline) render();
-  }, { signal });
+  window.addEventListener('story-reset', () => setPreview(false), { signal });
   for (const name of ['play', 'pause']) player.audio.addEventListener(name, syncAudio, { signal });
   player.addEventListener('play-session', syncAudio, { signal });
   window.addEventListener('story-unlock-updated', syncChapter, { signal });
-  signal.addEventListener('abort', () => reading?.abort(), { once: true });
-  switchView(false);
+  switchView('songs');
   modal?.showModal();
-  if (location) showStory(location.chapter);
+  const discovered = location && chapterPage(location.chapter, exhibition(), location.songTitle);
+  if (discovered) turn(discovered);
   else render('enter');
 }

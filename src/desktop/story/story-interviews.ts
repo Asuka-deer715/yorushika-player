@@ -1,4 +1,4 @@
-import { sourceButtons } from './atlas-reading.js';
+import { citation, sourceButtons } from './atlas-reading.js';
 import { atlasTranslate as t } from './atlas-text.js';
 import { storyText, type StoryChapterKey, type StorySourceKey } from './story-volumes.js';
 import { sectionReferences } from './section-references.js';
@@ -34,94 +34,30 @@ export const connections: readonly { from: StoryChapterKey; to: StoryChapterKey;
 interface Reading {
   key: StoryChapterKey;
   source: StorySourceKey;
-  label: string;
   title: string;
   text: string;
   more: string;
 }
 
-export function openInterviewReader(
-  trigger: HTMLButtonElement, pages: Reading[], initial: number,
-  destination: (key: StoryChapterKey) => string, jump: (key: StoryChapterKey) => void,
-  select: (index: number) => void,
-) {
-  const host = trigger.closest<HTMLElement>('.atlas-timeline');
-  const root = trigger.closest<HTMLElement>('.song-atlas');
-  if (!host || !root) return;
-  const scroll = root.scrollTop;
-  const previous = Array.from(host.children) as HTMLElement[];
-  previous.forEach(child => child.hidden = true);
+export function chapterNotes(
+  page: Reading,
+  destination: (key: StoryChapterKey) => string | undefined,
+  jump: (key: StoryChapterKey) => void,
+): HTMLElement {
+  const { key, source } = page;
   const article = document.createElement('article');
-  article.className = 'story-detail-page atlas-reader';
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'story-detail-back';
-  back.textContent = '← ' + t('返回循歌而行');
-  let at = initial;
-  const close = (sync = true) => {
-    article.remove();
-    previous.forEach(child => child.hidden = false);
-    if (!sync) return;
-    select(at);
-    root.scrollTop = at === initial ? scroll : 0;
-    host.querySelector<HTMLButtonElement>('.atlas-interview')?.focus({ preventScroll: true });
-  };
-  back.onclick = () => close();
+  article.className = 'atlas-reader';
+  article.dataset.chapter = key;
   const heading = document.createElement('h2');
-  heading.tabIndex = -1;
-  const folio = document.createElement('small');
-  const nav = document.createElement('nav');
-  nav.className = 'atlas-read-nav';
-  const turn = (offset: number) => {
-    if (!pages[at + offset]) return;
-    at += offset;
-    showPage();
-  };
-  const buttons = [-1, 1].map(offset => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.onclick = () => turn(offset);
-    nav.append(button);
-    return button;
-  });
-  nav.hidden = pages.length === 1;
-  article.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    event.stopPropagation();
-    turn(event.key === 'ArrowLeft' ? -1 : 1);
-  });
-  const showPage = () => {
-    const page = pages[at];
-    article.dataset.chapter = page.key;
-    folio.textContent = page.label;
-    heading.textContent = page.title;
-    article.replaceChildren(back, folio, heading);
-    for (const text of [page.text, page.more]) {
-      const p = document.createElement('p');
-      p.className = 'atlas-narrative';
-      p.textContent = text;
-      article.append(p);
-    }
-    buttons.forEach((button, i) => {
-      const part = pages[at + (i ? 1 : -1)];
-      button.hidden = !part;
-      if (part) button.textContent = i ? part.title + ' →' : '← ' + part.title;
-    });
-    article.append(nav);
-    appendNotes(article, page, destination, key => { close(false); jump(key); });
-    root.scrollTop = 0;
-    heading.focus({ preventScroll: true });
-  };
-  host.append(article);
-  showPage();
-}
+  heading.textContent = page.title;
+  article.append(heading);
+  for (const text of [page.text, page.more]) {
+    const p = document.createElement('p');
+    p.className = 'atlas-narrative';
+    p.textContent = text;
+    article.append(p);
+  }
 
-function appendNotes(
-  article: HTMLElement, { key, source }: Reading,
-  destination: (key: StoryChapterKey) => string, jump: (key: StoryChapterKey) => void,
-) {
   const paragraph = document.createElement('p');
   paragraph.textContent = t(accounts[source]);
   const byline = document.createElement('small');
@@ -145,21 +81,14 @@ function appendNotes(
   for (const ref of sectionReferences[key]) {
     // SPICE is already available in the offline notes below.
     if (ref.url === 'https://spice.eplus.jp/articles/65707') continue;
-    const link = document.createElement('button');
-    link.type = 'button';
-    link.className = 'atlas-citation';
-    link.title = ref.url;
-    link.textContent = ref.label + ' ↗';
-    link.onclick = async () => {
-      status.textContent = '';
-      try { await window.storySources.open(ref.url); }
-      catch { status.textContent = t('暂时无法打开资料。'); }
-    };
-    originals.append(link);
+    originals.append(citation(ref.label, ref.url, status));
   }
   originals.append(status);
   article.append(originals, notes);
-  for (const relation of connections.filter(r => r.from === key)) {
+  for (const relation of connections) {
+    if (relation.from !== key) continue;
+    const title = destination(relation.to);
+    if (!title) continue;
     const row = document.createElement('section');
     const type = document.createElement('small');
     type.textContent = t(relation.kind);
@@ -167,9 +96,10 @@ function appendNotes(
     note.textContent = t(relation.note);
     const target = document.createElement('button');
     target.type = 'button';
-    target.textContent = destination(relation.to) + '  →';
+    target.textContent = title + ' →';
     target.onclick = () => jump(relation.to);
     row.append(type, note, target);
     article.append(row);
   }
+  return article;
 }

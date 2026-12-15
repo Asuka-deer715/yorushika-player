@@ -12,9 +12,9 @@ export function mountStoryDetails(actions: HTMLElement, key: string, title: stri
 }
 
 function showStoryDetails(origin: HTMLElement, title: string, label: string, summary: string, content: string, trigger: HTMLButtonElement) {
- const host = origin.closest<HTMLElement>('#story-page, .atlas-timeline');
+ const host = origin.closest<HTMLElement>('#story-page');
  if (!host) return;
- const main = host.closest<HTMLElement>('.song-atlas, main');
+ const main = host.closest<HTMLElement>('.atlas-page, main');
  const scroll = main?.scrollTop ?? 0;
  const previous = Array.from(host.children) as HTMLElement[];
  previous.forEach(child => child.hidden = true);
@@ -23,7 +23,7 @@ function showStoryDetails(origin: HTMLElement, title: string, label: string, sum
  page.className = 'story-detail-page';
  const back = document.createElement('button');
  back.className = 'quiet story-detail-back';
- back.textContent = '← ' + (host.classList.contains('atlas-timeline') ? t('返回循歌而行') : t('返回故事时间线'));
+ back.textContent = '← ' + t('返回故事时间线');
  const header = document.createElement('header');
  header.className = 'story-detail-header';
  const chapter = document.createElement('p');
@@ -51,9 +51,9 @@ function showStoryDetails(origin: HTMLElement, title: string, label: string, sum
   page.remove();
   previous.forEach(child => child.hidden = false);
   if (main) main.scrollTop = scroll;
-  trigger.focus();
+  trigger.focus({ preventScroll: true });
  };
  host.append(page);
  if (main) main.scrollTop = 0;
- back.focus();
+ back.focus({ preventScroll: true });
 }

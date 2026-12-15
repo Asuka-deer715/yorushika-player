@@ -270,7 +270,7 @@ const CHAPTER_ORDER: StoryChapterKey[] = [
 export function openInterviewReader(origin: HTMLElement, initialKey: StoryChapterKey, trigger: HTMLButtonElement) {
   const host = origin.closest<HTMLElement>('#story-page');
   if (!host) return;
-  const main = host.closest<HTMLElement>('main');
+  const main = host.closest<HTMLElement>('.atlas-page, main');
   const savedScroll = main?.scrollTop ?? 0;
   const previous = Array.from(host.children) as HTMLElement[];
   previous.forEach(child => {
@@ -385,12 +385,12 @@ export function openInterviewReader(origin: HTMLElement, initialKey: StoryChapte
       child.hidden = false;
     });
     if (main) main.scrollTop = savedScroll;
-    trigger.focus();
+    trigger.focus({ preventScroll: true });
   };
 
   page.append(topbar, nav, body);
   renderChapter(initialKey);
   host.append(page);
   if (main) main.scrollTop = 0;
-  back.focus();
+  back.focus({ preventScroll: true });
 }
