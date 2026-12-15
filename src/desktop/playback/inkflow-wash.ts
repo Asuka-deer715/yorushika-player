@@ -2,13 +2,14 @@
  * 墨流宣纸水墨实时渲染层（低功耗 WebGL Shader + 2D Canvas 兜底）：
  * 性能与内存优化策略：
  * - 半分辨率离屏渲染（上限 768×432），GPU 显存与像素填充率直降 85%+，双线性拉伸更显宣纸温润；
- * - 30fps 帧率限流 + 暂停/后台自动休眠（0% GPU）；
+ * - 30fps 帧率限流（录制期自动降 20fps）+ 暂停/后台自动休眠（0% GPU）；
  * - 预分配复用 TypedArray 缓冲 + ResizeObserver 缓存尺寸与明暗，渲染循环 0 GC 分配、0 DOM 回流；
  * - destroy() 主动释放 WebGL Program/Buffer/Shader 并触发 loseContext，关闭即归还显存。
  * 视觉与乐理特性：
+ * - 湿画法幕布平推（Wet-on-Wet Curtain Bleed）：双色接力顺纸面平铺推进，交界处形成深一度减色叠染带与顺流羽毛状纤维渗墨；
  * - 实时 BPM 驱动小节节奏（铺开 2 小节 / 褪淡 2.5 小节 / 干水痕 8 小节），慢歌舒缓、快歌灵动；
- * - 复用歌词卡片 OKLCH 封面取色引擎，自动匹配任意歌曲封面色彩；
- * - 音频能量呼吸 + 计白当黑避让当前书写列 + 宣纸干水痕（Coffee-Ring）+ 意象字微晕 + 尾声晾干。
+ * - 复用歌词卡片 OKLCH 封面取色引擎，融合页面主题色与封面色，并保留夜鹿代表作专属色板；
+ * - 严格控制在 1/2 画面内留白 + 计白当黑避让当前书写列 + 意象字微晕 + 尾声晾干。
  */
 
 import { analyzeCover, FALLBACK_SEED, hexToRgb, makeScheme } from '../lyrics/card-generator/color.js';
@@ -167,7 +168,7 @@ void main() {
 }
 `;
 
-/** 精简 3 层 FBM 的低功耗宣纸水墨渗透 + 干水痕 + 意象字微晕片元着色器。 */
+/** 精简 3 层 FBM 的湿画法幕布平推 + 交界羽化叠色 + 干水痕 + 意象字微晕片元着色器。 */
 const FRAGMENT_SHADER = `
 precision mediump float;
 varying vec2 v_uv;
@@ -217,7 +218,8 @@ void main() {
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
   float halfSpan = length(vec2(aspect * 0.5, 0.5));
 
-  float paper = fbm(p * 26.0) * 0.68 + noise(p * 82.0) * 0.32;
+  // 细微宣纸纤维纹理
+  float paper = fbm(p * 24.0) * 0.68 + noise(p * 78.0) * 0.32;
 
   vec3 accumColor = vec3(0.0);
   float accumAlpha = 0.0;
@@ -237,44 +239,55 @@ void main() {
     float along = dot(p, dir);
     float across = dot(p, perp);
 
-    vec2 q = vec2(across * 1.65 + seed * 3.1, along * 1.25 - u_time * 0.02 + seed * 1.9);
-    vec2 warp = vec2(fbm(q), fbm(q + vec2(5.2, 1.3))) - 0.5;
-    float billow = (fbm(q + warp * 0.9) - 0.48) * 0.56;
-    float driftWave = sin(across * 2.4 + seed * 6.28) * 0.13 + cos(across * 4.3 - seed * 3.7) * 0.06;
+    // 1. 大尺度柔和波浪前沿（幕布平推的整体潮线）
+    float tide = sin(across * 2.05 + seed * 6.28) * 0.145
+               + cos(across * 3.65 - seed * 2.91) * 0.072;
+    vec2 q = vec2(across * 1.42 + seed * 3.1, along * 0.92 - u_time * 0.018 + seed * 1.7);
+    vec2 warp = vec2(fbm(q), fbm(q + vec2(4.7, 1.9))) - 0.5;
+    float billow = (fbm(q + warp * 0.78) - 0.48) * 0.44;
 
-    // 空间门控：约 70% 柔和云雾边缘，仅约 30% 局部浪尖带细短宣纸毛细绒边
-    float bristleZone = smoothstep(0.55, 0.80, fbm(vec2(across * 2.8 + seed * 4.7, along * 1.8 + seed * 2.1)));
-    float fineStreak = fbm(vec2(across * 22.0 + seed * 11.3, along * 3.8 - front * 1.2)) - 0.5;
-    float capillary = bristleZone * (fineStreak * 0.13);
+    // 2. 顺流羽毛状纤维渗墨（沿推进方向拉伸，形成水彩湿画法的柔和羽化丝缕而非尖刺）
+    float plumeZone = smoothstep(0.30, 0.78, fbm(vec2(across * 2.35 + seed * 5.3, along * 1.05 + seed * 1.4)));
+    float flowWisp = (fbm(vec2(across * 11.2 + seed * 8.1, along * 1.85 - front * 0.85)) - 0.46) * 0.20;
+    float fineFiber = (noise(vec2(across * 32.0 + seed * 13.7, along * 5.2)) - 0.5) * 0.042;
+    float feather = plumeZone * (flowWisp + fineFiber);
 
-    float edgeOffset = (along - front) - billow - driftWave - capillary - (paper - 0.5) * 0.036;
+    float edgeOffset = (along - front) - tide - billow - feather - (paper - 0.5) * 0.024;
 
-    float softness = mix(0.15, 0.042, bristleZone);
-    float body = 1.0 - smoothstep(-softness * 0.4, softness, edgeOffset);
+    // 3. 幕布主体 + 湿润半透明晕散裙边
+    float softness = mix(0.135, 0.068, plumeZone);
+    float body = 1.0 - smoothstep(-softness * 0.65, softness * 0.95, edgeOffset);
+    float bleedApron = (1.0 - smoothstep(-0.025, softness * 2.4, edgeOffset)) * (0.26 + 0.22 * plumeZone);
 
-    // 宣纸干水痕（coffee-ring）
-    float ringBand = exp(-pow((edgeOffset + 0.025) / mix(0.055, 0.028, bristleZone), 2.0));
-    float ringMask = ringBand * (0.55 + 0.45 * paper) * ringFade * 0.34;
+    // 4. 宣纸干水痕（褪去后留下的轻淡湿印）
+    float ringBand = exp(-pow((edgeOffset + 0.028) / mix(0.068, 0.036, plumeZone), 2.0));
+    float ringMask = ringBand * (0.55 + 0.45 * paper) * ringFade * 0.24;
 
-    if (body <= 0.002 && ringMask <= 0.002) continue;
+    if (body <= 0.002 && bleedApron <= 0.002 && ringMask <= 0.002) continue;
 
-    float wetHalo = (1.0 - smoothstep(-0.02, softness * 1.8, edgeOffset)) * 0.22;
-    float washTone = 0.58 + 0.42 * fbm(vec2(across * 3.2, along * 2.4) + warp * 0.5 + seed * 2.7);
-    float tailFade = smoothstep(-halfSpan * 1.55, -halfSpan * 0.35, along);
+    // 前沿轻微颜料聚集，内部保持清透匀净的水彩感
+    float frontPool = exp(-pow((edgeOffset + 0.05) / 0.115, 2.0)) * 0.24;
+    float washTone = 0.74 + 0.26 * fbm(vec2(across * 2.5, along * 1.8) + warp * 0.45 + seed * 2.3);
+    float tailFade = smoothstep(-halfSpan * 1.65, -halfSpan * 0.28, along);
 
-    float bodyMask = clamp((body * washTone + wetHalo) * (0.86 + 0.24 * paper) * (0.45 + 0.55 * tailFade), 0.0, 1.0) * wc.a;
-    float layerAlpha = clamp(bodyMask + ringMask, 0.0, 0.9);
+    float bodyMask = clamp((body * washTone + bleedApron) * (0.88 + 0.20 * paper) * (0.52 + 0.48 * tailFade), 0.0, 1.0) * wc.a;
+    float layerAlpha = clamp(bodyMask + ringMask, 0.0, 0.92);
     if (layerAlpha <= 0.002) continue;
 
-    float rimWeight = clamp(ringMask / max(0.001, layerAlpha), 0.0, 1.0);
-    vec3 layerCol = mix(wc.rgb * 1.08, wc.rgb * 0.62, rimWeight * 0.78);
+    // 前沿聚墨略深一度，主体保持清亮通透
+    float rimWeight = clamp((ringMask + frontPool * wc.a * 0.45) / max(0.001, layerAlpha), 0.0, 1.0);
+    vec3 layerCol = mix(wc.rgb * 1.06, wc.rgb * 0.64, rimWeight * 0.72);
 
+    // 5. 湿画法双色交界减色叠染（红与蓝交界自然渗出深紫/深靛丝绒过渡带）
     float overlap = accumAlpha * layerAlpha;
-    vec3 mixed = mix(layerCol, layerCol * accumColor * 1.36, clamp(overlap * 1.65, 0.0, 0.7));
+    float interfaceBand = exp(-pow((edgeOffset + 0.015) / 0.15, 2.0)) * accumAlpha * wc.a;
+    vec3 subtractive = layerCol * accumColor * 1.28;
+    vec3 wetPoolCol = mix(subtractive, subtractive * 0.56, clamp(interfaceBand * 1.45, 0.0, 0.72));
+    vec3 mixed = mix(layerCol, wetPoolCol, clamp(overlap * 1.55 + interfaceBand * 0.65, 0.0, 0.82));
 
-    float blend = layerAlpha * (1.0 - accumAlpha * 0.42);
+    float blend = layerAlpha * (1.0 - accumAlpha * 0.34);
     accumColor = (accumColor * accumAlpha + mixed * blend) / max(0.0001, accumAlpha + blend);
-    accumAlpha = clamp(accumAlpha + blend, 0.0, 0.80);
+    accumAlpha = clamp(accumAlpha + blend, 0.0, 0.86);
   }
 
   if (u_focal.w > 0.002) {
@@ -284,10 +297,10 @@ void main() {
     float fMask = (1.0 - smoothstep(u_focal.z * 0.15, u_focal.z, fd + fNoise)) * u_focal.w * (0.75 + 0.25 * paper);
     float fBlend = clamp(fMask, 0.0, 0.45) * (1.0 - accumAlpha * 0.35);
     accumColor = (accumColor * accumAlpha + u_focalColor * fBlend) / max(0.0001, accumAlpha + fBlend);
-    accumAlpha = clamp(accumAlpha + fBlend, 0.0, 0.82);
+    accumAlpha = clamp(accumAlpha + fBlend, 0.0, 0.86);
   }
 
-  float finalAlpha = accumAlpha * (u_dark > 0.5 ? 0.54 : 0.38);
+  float finalAlpha = accumAlpha * (u_dark > 0.5 ? 0.60 : 0.45);
   gl_FragColor = vec4(accumColor * finalAlpha, finalAlpha);
 }
 `;
@@ -312,26 +325,34 @@ function detectDarkSurface(el: HTMLElement): boolean {
   return r * 0.299 + g * 0.587 + b * 0.114 < 120;
 }
 
+/**
+ * 选择连贯的幕布平推方向：
+ * - 优先避让正在书写的歌词列（avoidX）；
+ * - 相邻两波保持 22°~68° 的柔和偏转，使新色像湿画法第二笔一样顺势漫过旧色前沿，产生双色羽化叠染交界。
+ */
 function pickSmartAngle(prevAngle: number | null, avoidX?: number): number {
-  for (let tries = 0; tries < 8; tries++) {
-    let angle: number;
-    if (typeof avoidX === 'number' && Number.isFinite(avoidX)) {
-      if (avoidX > 0.52) {
-        angle = ((Math.random() * 140 - 70) * Math.PI) / 180;
-      } else if (avoidX < 0.48) {
-        angle = ((110 + Math.random() * 140) * Math.PI) / 180;
-      } else {
-        angle = Math.random() * Math.PI * 2;
-      }
-    } else {
-      angle = Math.random() * Math.PI * 2;
+  const twoPi = Math.PI * 2;
+  if (prevAngle !== null) {
+    const sign = Math.random() < 0.5 ? -1 : 1;
+    const delta = ((24 + Math.random() * 44) * Math.PI) / 180;
+    const candidate = ((prevAngle + sign * delta) % twoPi + twoPi) % twoPi;
+    // 若与当前歌词避让侧不冲突，直接沿连贯流向推进
+    if (typeof avoidX !== 'number' || !Number.isFinite(avoidX)) return candidate;
+    const dx = Math.cos(candidate);
+    if ((avoidX > 0.54 && dx > -0.25) || (avoidX < 0.46 && dx < 0.25) || (avoidX >= 0.46 && avoidX <= 0.54)) {
+      return candidate;
     }
-    angle = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    if (prevAngle === null) return angle;
-    const diff = Math.abs(Math.atan2(Math.sin(angle - prevAngle), Math.cos(angle - prevAngle)));
-    if (diff >= (65 * Math.PI) / 180) return angle;
   }
-  return ((prevAngle ?? 0) + (115 * Math.PI) / 180) % (Math.PI * 2);
+  if (typeof avoidX === 'number' && Number.isFinite(avoidX)) {
+    if (avoidX > 0.52) {
+      return (((Math.random() * 120 - 60) * Math.PI) / 180 + twoPi) % twoPi;
+    }
+    if (avoidX < 0.48) {
+      return ((120 + Math.random() * 120) * Math.PI) / 180;
+    }
+  }
+  // 默认优先自上而下或轻斜向的幕布流向（贴近水彩纸面垂流质感）
+  return ((55 + Math.random() * 70) * Math.PI) / 180;
 }
 
 export class InkflowWashLayer {
@@ -672,35 +693,56 @@ export class InkflowWashLayer {
       : 0.48;
     const isChorus = rel > 0.65;
 
+    // 始终保留最多 2 层活跃湿画法幕布（前色作底、新色顺势漫过交界叠染），第 3 层起自然褪淡为干水痕
     let activeCount = 0;
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const prev = this.waves[i];
       if (prev.fadeStartAt === null) {
         activeCount++;
-        if (!isChorus || activeCount >= MAX_ACTIVE_BODY) {
+        if (activeCount >= MAX_ACTIVE_BODY) {
           prev.fadeStartAt = nowMs;
         }
       }
     }
 
+    const wasEmpty = this.waves.length === 0;
     const angle = pickSmartAngle(this.lastAngle, avoidX);
     this.lastAngle = angle;
     const rgb = this.palette[this.paletteIndex % this.palette.length];
     this.paletteIndex++;
 
-    // 单波覆盖严格不过画面 1/2；铺开时长按 2 小节（8 拍）随 BPM 同步呼吸
-    const maxReach = isChorus ? 0.10 + Math.random() * 0.14 : 0.24 + Math.random() * 0.18;
+    // 单波覆盖严格不过画面 1/2（frontPos < 0）；铺开时长按 2 小节（8 拍）随 BPM 同步呼吸
+    const maxReach = isChorus ? 0.10 + Math.random() * 0.14 : 0.20 + Math.random() * 0.18;
     const spreadMs = this.reducedMotion
       ? 1000
-      : Math.max(2200, Math.min(6800, barMs * (isChorus ? 1.6 : 2.1)));
-    const bodyFadeMs = Math.max(2800, Math.min(7200, barMs * 2.5));
+      : Math.max(2400, Math.min(7200, barMs * (isChorus ? 1.7 : 2.2)));
+    const bodyFadeMs = Math.max(3200, Math.min(7800, barMs * 2.7));
     const ringFadeMs = Math.max(12000, Math.min(24000, barMs * 8));
+
+    // 首波入场时自动铺垫一道偏转约 18° 的伴生底色墨浪（略微靠前），开篇即呈现双色湿画法交界羽化感
+    if (wasEmpty && this.palette.length > 1) {
+      const underRgb = this.palette[this.paletteIndex % this.palette.length];
+      this.paletteIndex++;
+      const underAngle = ((angle + ((Math.random() < 0.5 ? -1 : 1) * 18 * Math.PI) / 180) + Math.PI * 2) % (Math.PI * 2);
+      this.waves.push({
+        angle: underAngle,
+        maxReach: Math.max(0.06, maxReach - 0.10),
+        rgb: underRgb,
+        intensity: (0.64 + rel * 0.30) * 0.86,
+        seed: Math.random() * 100,
+        bornAt: nowMs - Math.round(spreadMs * 0.18),
+        spreadMs: Math.round(spreadMs * 1.15),
+        fadeStartAt: null,
+        bodyFadeMs,
+        ringFadeMs,
+      });
+    }
 
     this.waves.push({
       angle,
       maxReach,
       rgb,
-      intensity: 0.68 + rel * 0.36,
+      intensity: 0.72 + rel * 0.34,
       seed: Math.random() * 100,
       bornAt: nowMs,
       spreadMs,
