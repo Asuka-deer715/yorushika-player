@@ -8,6 +8,56 @@ const { LibraryStore } = require('../dist/main/library/library-store.js');
 const { LibraryService } = require('../dist/main/library/library-service.js');
 const { CollectionStore } = require('../dist/main/collection/collection-store.js');
 
+test('默认导入前缀不能代替歌手署名，明确归类后才允许图录播放和解锁', async context => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });
+  context.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const { atlasAudio, listeningPage, playingAtlas } = await import('../dist/browser/desktop/story/song-atlas.js');
+  const { catalogMatches } = await import('../dist/browser/desktop/catalog/catalog-matching.js');
+  const { findPage } = await import('../dist/browser/desktop/story/atlas-editions.js');
+  const page = findPage('6', '藍二乗');
+  const root = resolve('.runtime/tests');
+  await mkdir(root, { recursive: true });
+  const directory = await mkdtemp(join(root, 'atlas-import-'));
+  const filename = join(directory, 'library.sqlite');
+  const store = new LibraryStore(filename);
+  const collection = new CollectionStore(filename);
+  context.after(async () => {
+    collection.close();
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const service = new LibraryService(store);
+  const files = ['02 藍二乗.flac', 'ヨルシカ-藍二乗.wav', '他人 - 藍二乗.mp3', 'ヨルシカ- 藍二乗.ogg'];
+  const paths = files.map(name => join(directory, name));
+  for (const path of paths) await writeFile(path, 'audio');
+  const result = await service.importFiles(paths, 'audio');
+  assert.deepEqual(result.failures, []);
+  const [bare, compact, other, spaced] = await service.list();
+  assert.equal(bare.name, 'ヨルシカ - 藍二乗');
+  assert.equal(listeningPage({ ...bare, routing: { artist: 'ヨルシカ', title: '藍二乗' } }, []), undefined);
+  for (const item of [bare, other]) {
+    assert.equal(catalogMatches(item, page.album, page.track), false);
+    assert.equal(playingAtlas(item, []), undefined);
+    assert.equal(listeningPage(item, []), undefined);
+    assert.equal(atlasAudio([item], []).size, 0);
+  }
+  for (const item of [compact, spaced]) {
+    assert.equal(catalogMatches(item, page.album, page.track), true);
+    assert.equal(listeningPage(item, []), page);
+  }
+  collection.assignCatalog(bare.id, '6', page.track);
+  const assigned = collection.assignCatalog(other.id, '6', page.track);
+  assert.equal(listeningPage(bare, assigned), page);
+  assert.equal(atlasAudio([bare], assigned).get(page), bare);
+  assert.equal(listeningPage(other, assigned), undefined);
+  assert.equal(listeningPage({ ...compact, name: '他人 - 藍二乗' }, []), undefined);
+  assert.equal(listeningPage({ ...bare, sourcePath: 'C:\\music\\02 藍二乗.flac' }, []), undefined);
+});
+
 test('扫描音乐文件夹及子文件夹，重复导入时跳过已有歌曲', async () => {
   const root = resolve('.runtime/tests');await mkdir(root,{recursive:true});
   const directory = await mkdtemp(join(root,'audio-folder-'));const music=join(directory,'music');const nested=join(music,'album');await mkdir(nested,{recursive:true});

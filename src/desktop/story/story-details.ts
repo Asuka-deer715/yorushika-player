@@ -2,19 +2,19 @@ import {t} from '../localization/i18n.js';
 
 export function mountStoryDetails(actions: HTMLElement, key: string, title: string, label: string, summary: string) {
  void window.storySources.details().then(contents => {
-  if (!contents || !actions.isConnected) return;
+  if (!contents?.[key]?.trim() || !actions.isConnected) return;
   const button = document.createElement('button');
   button.className = 'quiet';
-  button.textContent = t('查看详情');
+  button.textContent = t('本地补充资料');
   button.onclick = () => showStoryDetails(actions, title, label, summary, contents[key], button);
   actions.append(button);
  }).catch(error => console.error('读取本地故事详情失败', error));
 }
 
-function showStoryDetails(origin: HTMLElement, title: string, label: string, summary: string, content: string | undefined, trigger: HTMLButtonElement) {
+function showStoryDetails(origin: HTMLElement, title: string, label: string, summary: string, content: string, trigger: HTMLButtonElement) {
  const host = origin.closest<HTMLElement>('#story-page');
  if (!host) return;
- const main = host.closest<HTMLElement>('main');
+ const main = host.closest<HTMLElement>('.atlas-page, main');
  const scroll = main?.scrollTop ?? 0;
  const previous = Array.from(host.children) as HTMLElement[];
  previous.forEach(child => child.hidden = true);
@@ -39,11 +39,11 @@ function showStoryDetails(origin: HTMLElement, title: string, label: string, sum
  const material = document.createElement('section');
  material.className = 'story-detail-material';
  const materialHeading = document.createElement('h2');
- materialHeading.textContent = t('特典内容');
+ materialHeading.textContent = t('本地资料，未经图录核实');
  const body = document.createElement('div');
- body.className = content ? 'story-detail-content' : 'story-detail-placeholder';
+ body.className = 'story-detail-content';
  const bodyText = document.createElement('p');
- bodyText.textContent = content || t('此处将展示你提供的特典材料。');
+ bodyText.textContent = content;
  body.append(bodyText);
  material.append(materialHeading, body);
  page.append(back, header, material);
@@ -51,9 +51,9 @@ function showStoryDetails(origin: HTMLElement, title: string, label: string, sum
   page.remove();
   previous.forEach(child => child.hidden = false);
   if (main) main.scrollTop = scroll;
-  trigger.focus();
+  trigger.focus({ preventScroll: true });
  };
  host.append(page);
  if (main) main.scrollTop = 0;
- back.focus();
+ back.focus({ preventScroll: true });
 }

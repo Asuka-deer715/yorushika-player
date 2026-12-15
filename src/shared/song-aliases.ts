@@ -1,6 +1,26 @@
 import {songTranslations} from './song-translations.js';
+
+// The original catalogue strings are also keys in the user's assignments,
+// exclusions and video links. Never rewrite them when rendering a title.
+const displayTitles = new Map([
+  // https://www.youtube.com/watch?v=j-cQ97A0OPM
+  ['始発カフカ', '始発とカフカ'],
+  // https://sp.universal-music.co.jp/yorushika/gentou/
+  ['第ニ夜', '第二夜'],
+  // https://yorushika.com/discography/detail/44/
+  ['時をめくる指', '#時をめくる指'],
+]);
+const storedTitles = new Map(Array.from(displayTitles, ([key, title]) => [title, key]));
+export function displayCatalogTitle(title: string) {
+  return displayTitles.get(title) ?? title;
+}
+export function catalogTitleKey(title: string) {
+  return storedTitles.get(title) ?? title;
+}
+
 /** Known title aliases; ambiguous matches are not selected automatically. */
 const groups=[
+ ...Array.from(displayTitles, ([key, title]) => [key, title]),
  ['逃亡','逃亡者','Escape'],['春泥棒','春泥棒','春泥棒小偷','Spring Thief'],
  ['強盗と花束','强盗与花束','强盗和花束','The Robber and the Bouquet'],
  ['爆弾魔','爆弹魔','Bomber'],['花に亡霊','花之亡灵','花中的亡灵','Ghost in a Flower'],
@@ -62,7 +82,7 @@ for(const name of Object.keys(songTranslations)){
  yorushikaCanonicalMap.set(toCanonicalSearchKey(name),name);
 }
 for(const group of groups){
- const official=group[0];
+ const official=displayCatalogTitle(group[0]);
  for(const alias of group){
   yorushikaCanonicalMap.set(songKey(alias),official);
   yorushikaCanonicalMap.set(toCanonicalSearchKey(alias),official);
@@ -106,8 +126,8 @@ export function localizedSongName(name:string,language:'ja'|'en'|'zh'){
  const artistPart=prefix?prefix.replace(/\s+[-–—:]\s+$/u,''):undefined;
  const canonical=canonicalYorushikaTitle(match[2],artistPart);
  const candidates=titleAliases(canonical);
- if(candidates.length<2)return prefix+canonical;
+ if(candidates.length<2)return prefix+displayCatalogTitle(canonical);
  const japanese=candidates[0];
- const translated=language==='ja'?japanese:language==='en'?songTranslations[japanese]?.[0]??candidates.find(value=>/^[a-z\d\s,'!?&.:-]+$/i.test(value)):candidates.find(value=>value!==japanese&&/^[\p{Script=Han}\s]+$/u.test(value));
- return prefix+(translated||canonical);
+ const translated=language==='ja'?displayCatalogTitle(japanese):language==='en'?songTranslations[japanese]?.[0]??candidates.find(value=>/^[a-z\d\s,'!?&.:-]+$/i.test(value)):candidates.find(value=>value!==japanese&&/^[\p{Script=Han}\s]+$/u.test(value));
+ return prefix+(translated||displayCatalogTitle(canonical));
 }
