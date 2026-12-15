@@ -124,6 +124,8 @@ python3 scripts/check_source_routing.py
 # 可选：随包打包指定 ffmpeg；不设置则运行时调用系统 ffmpeg
 # export YORUSHIKA_FFMPEG="/usr/bin/ffmpeg"
 npm run package:linux
+# 生成 Debian / Ubuntu .deb 安装包（需要系统已安装 dpkg-deb）
+npm run package:deb
 ```
 
 

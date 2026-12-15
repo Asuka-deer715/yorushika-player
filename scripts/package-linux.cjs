@@ -108,7 +108,11 @@ fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'
 
 const launcherScript = `#!/usr/bin/env bash
 set -euo pipefail
-DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+SOURCE="\${BASH_SOURCE[0]}"
+if command -v readlink >/dev/null 2>&1; then
+  SOURCE="$(readlink -f "$SOURCE")"
+fi
+DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
 EXTRA_ARGS=("--class=yorushika-player")
 
 # 检测 Ubuntu 24.04+ 等受限 user namespace 环境，若 chrome-sandbox 权限不足则给出明确提示（不自动关闭沙盒）
