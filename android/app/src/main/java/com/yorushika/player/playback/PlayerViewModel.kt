@@ -147,6 +147,10 @@ class PlayerController(
         _state.update { it.copy(statusMessage = null) }
     }
 
+    fun notifyStatus(message: String) {
+        _state.update { it.copy(statusMessage = message) }
+    }
+
     fun importTracks(entries: List<Pair<String, String>>) {
         if (entries.isEmpty()) return
         for ((rawName, uri) in entries) {

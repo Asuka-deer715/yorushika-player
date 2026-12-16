@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -83,26 +84,48 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val repository = SqlitePlayerRepository(this)
+        var pendingTrackToPlay: Pair<MediaTrack, Long>? = null
+
+        fun startOnController(mc: MediaController, track: MediaTrack, startPositionMs: Long = 0L) {
+            val item = MediaItem.Builder()
+                .setUri(track.uri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.title)
+                        .setArtist(track.artist)
+                        .build(),
+                )
+                .build()
+            mc.setMediaItem(item)
+            if (startPositionMs > 0L) mc.seekTo(startPositionMs)
+            mc.prepare()
+            mc.play()
+        }
+
         val engine = object : PlaybackEngine {
             override fun loadAndPlay(track: MediaTrack) {
-                val mc = mediaController ?: return
-                val item = MediaItem.Builder()
-                    .setUri(track.uri)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(track.title)
-                            .setArtist(track.artist)
-                            .build(),
-                    )
-                    .build()
-                mc.setMediaItem(item)
-                mc.prepare()
-                mc.play()
+                val mc = mediaController
+                if (mc == null) {
+                    pendingTrackToPlay = track to 0L
+                    return
+                }
+                startOnController(mc, track, 0L)
             }
 
             override fun setPlaying(playing: Boolean) {
                 val mc = mediaController ?: return
-                if (playing) mc.play() else mc.pause()
+                if (playing) {
+                    if (mc.mediaItemCount == 0) {
+                        val restored = playerController.state.value.currentTrack
+                        if (restored != null) {
+                            startOnController(mc, restored, playerController.state.value.positionMs)
+                            return
+                        }
+                    }
+                    mc.play()
+                } else {
+                    mc.pause()
+                }
             }
 
             override fun seekTo(positionMs: Long) {
@@ -120,7 +143,21 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, token).buildAsync()
         mediaControllerFuture = future
         future.addListener({
-            mediaController = runCatching { future.get() }.getOrNull()
+            val mc = runCatching { future.get() }.getOrNull()
+            mediaController = mc
+            if (mc != null) {
+                mc.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) {
+                            playerController.skipNext()
+                        }
+                    }
+                })
+                pendingTrackToPlay?.let { (track, pos) ->
+                    pendingTrackToPlay = null
+                    startOnController(mc, track, pos)
+                }
+            }
         }, ContextCompat.getMainExecutor(this))
 
         lifecycleScope.launch {
@@ -174,10 +211,13 @@ class MainActivity : ComponentActivity() {
                     )
                     val outDir = File(getExternalFilesDir(null) ?: filesDir, "lyric-cards").apply { mkdirs() }
                     val outFile = File(outDir, "yorushika-card-${System.currentTimeMillis()}.png")
-                    runCatching {
+                    val saved = runCatching {
                         FileOutputStream(outFile).use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    }
+                    }.isSuccess
                     card.recycle()
+                    playerController.notifyStatus(
+                        if (saved) "已导出歌词分享卡：${outFile.name}" else "歌词分享卡导出失败",
+                    )
                 },
             )
         }

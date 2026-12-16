@@ -11,7 +11,8 @@ interface OnlineLyricsService {
 }
 
 /**
- * Pure Kotlin LRCLIB public lyrics search client (same upstream API as desktop `src/main/online/online-lyrics.ts`).
+ * Pure Kotlin LRCLIB public lyrics search client.
+ * Always executes HTTP I/O on a worker thread so Android never throws NetworkOnMainThreadException.
  */
 class LrclibOnlineLyricsService : OnlineLyricsService {
     override fun search(title: String, artist: String): List<OnlineLyricCandidate> {
@@ -26,19 +27,30 @@ class LrclibOnlineLyricsService : OnlineLyricsService {
                 append(URLEncoder.encode(artist.trim(), "UTF-8"))
             }
         }
-        val conn = (URL(query).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 12_000
-            setRequestProperty("User-Agent", "YorushikaPlayerAndroid/0.1.7 (https://github.com/Asuka-deer715/yorushika-player)")
+        var results: List<OnlineLyricCandidate> = emptyList()
+        val worker = Thread {
+            results = runCatching {
+                val conn = (URL(query).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 9_000
+                    readTimeout = 10_000
+                    setRequestProperty("User-Agent", "YorushikaPlayerAndroid/0.1.7 (https://github.com/Asuka-deer715/yorushika-player)")
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        parseResponseJson(body)
+                    } else {
+                        emptyList()
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrDefault(emptyList())
         }
-        try {
-            if (conn.responseCode !in 200..299) return emptyList()
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            return parseResponseJson(body)
-        } finally {
-            conn.disconnect()
-        }
+        worker.start()
+        runCatching { worker.join(11_000L) }
+        return results
     }
 
     companion object {
