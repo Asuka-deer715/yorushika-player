@@ -5,6 +5,7 @@ import { mountMiniBackground } from './mini-background.js';
 import { mountLyricsLock } from './lyrics/desktop-lyrics-lock.js';
 import { t, translateStaticUI } from '../../dist/browser/desktop/localization/i18n.js';
 
+const isMac = navigator.platform.startsWith('Mac');
 const icons = {
   previous: '<path d="m19 5-11 7 11 7ZM5 5v14"/>',
   next: '<path d="m5 5 11 7-11 7ZM19 5v14"/>',
@@ -75,8 +76,8 @@ if (mode === 'mini') {
     ("<button type=\"button\" class=\"lyric-pill-btn\" data-translation aria-pressed=\"true\" title=\"" + uiTextTW("开关中文译文") + "\">" + uiTextTW("译") + "</button>") +
     ("<button type=\"button\" class=\"lyric-pill-btn\" data-orientation title=\"" + uiTextTW("切换横排 / 竖排") + "\">" + uiTextTW("竖") + "</button>") +
     ("<button type=\"button\" class=\"lyric-pill-btn\" data-tone title=\"" + uiTextTW("切换歌词配色（纯白 / 主题 / 暖金）") + "\">白</button>") +
-    ("<button type=\"button\" class=\"lyric-pill-btn\" data-size=\"smaller\" title=\"" + uiTextTW("缩小字号（也可 Ctrl+滚轮）") + "\" aria-label=\"" + uiTextTW("缩小歌词") + "\">A−</button>") +
-    ("<button type=\"button\" class=\"lyric-pill-btn\" data-size=\"larger\" title=\"" + uiTextTW("放大字号（也可 Ctrl+滚轮）") + "\" aria-label=\"" + uiTextTW("放大歌词") + "\">A+</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-size=\"smaller\" title=\"" + uiTextTW(isMac ? "缩小字号（⌘ + 滚轮）" : "缩小字号（也可 Ctrl+滚轮）") + "\" aria-label=\"" + uiTextTW("缩小歌词") + "\">A−</button>") +
+    ("<button type=\"button\" class=\"lyric-pill-btn\" data-size=\"larger\" title=\"" + uiTextTW(isMac ? "放大字号（⌘ + 滚轮）" : "放大字号（也可 Ctrl+滚轮）") + "\" aria-label=\"" + uiTextTW("放大歌词") + "\">A+</button>") +
     '<i></i>' +
     ("<button type=\"button\" class=\"lyric-pill-btn lyric-nudge\" data-action=\"earlier\" title=\"" + uiTextTW("歌词提前 0.5 秒") + "\" aria-label=\"" + uiTextTW("歌词提前") + "\">−0.5s</button>") +
     ("<button type=\"button\" class=\"lyric-pill-btn lyric-nudge\" data-action=\"later\" title=\"" + uiTextTW("歌词延后 0.5 秒") + "\" aria-label=\"" + uiTextTW("歌词延后") + "\">+0.5s</button>") +
@@ -104,7 +105,7 @@ if (mode === 'mini') {
   root.addEventListener(
     'wheel',
     event => {
-      if (!event.ctrlKey) return;
+      if (!(isMac ? event.metaKey : event.ctrlKey)) return;
       event.preventDefault();
       stepSize(event.deltaY < 0 ? 2 : -2);
     },
@@ -172,9 +173,12 @@ let lastLyricLine = '';
 
 window.auxiliary.onState(state => {
   applyThemeVars(root, state.theme);
+  for (const btn of root.querySelectorAll('[data-action="previous"],[data-action="next"],[data-action="earlier"],[data-action="later"]')) {
+    btn.disabled = Boolean(state.bilibili);
+  }
 
   if (mode === 'mini') {
-    const parsed = splitTrackTitle(state.title);
+    const parsed = state.bilibili ? { artist: 'Bilibili', title: state.title } : splitTrackTitle(state.title);
     const artistEl = root.querySelector('.mini-artist');
     const titleEl = root.querySelector('.mini-title');
     if (artistEl) artistEl.textContent = parsed.artist;

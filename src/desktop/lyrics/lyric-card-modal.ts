@@ -3,6 +3,7 @@ import {loadCardCover} from './card-cover.js';
 import {ensureCardFonts} from './card-font-loading.js';
 import type { Lyrics } from '../../shared/collection.js';
 import type { LyricCardAssetsApi } from '../../shared/sharing.js';
+import { isOfficialMarkSrc } from '../shell/official-mark.js';
 import { syncDialogTitlebar } from '../shell/dialog-titlebar.js';
 void (0 as unknown as LyricCardAssetsApi);
 import { analyzeCover, FALLBACK_SEED } from './card-generator/color.js';
@@ -167,7 +168,7 @@ export function buildInitialCardLyrics(
 async function loadUntaintedCoverImage(
   sourceUrl: string | undefined
 ): Promise<{ element: HTMLImageElement | HTMLCanvasElement; revoke?: () => void }> {
-  if (!sourceUrl || sourceUrl.endsWith('yorushika-official-mark.svg')) {
+  if (!sourceUrl || isOfficialMarkSrc(sourceUrl)) {
     return { element: makeDefaultCover() as HTMLCanvasElement };
   }
 
@@ -272,7 +273,7 @@ export function openLyricCardModal(input: LyricCardLaunchInput): void {
     <div class="lyric-card-head">
       <div>
         <h2>${uiTextTW("生成歌词分享卡片")}</h2>
-        <small>${uiTextTW("点击左侧预览中的任意歌词可设为「重点句」高亮 · 支持直接 Ctrl+V 粘贴新封面")}</small>
+        <small>${uiTextTW("点击左侧预览中的任意歌词可设为「重点句」高亮 · 支持直接 Ctrl+V 粘贴新封面").replace('Ctrl+V', window.macDesktop ? '⌘V' : 'Ctrl+V')}</small>
       </div>
       <button type="button" class="together-close" data-lc-close aria-label="${uiTextTW("关闭窗口")}">×</button>
     </div>

@@ -47,7 +47,7 @@ export function onlineCover(
     let credit = actualTrack ?? cached;
     {
       if (!track.cover) {
-        const results = await (platform === 'netease' ? api.searchPlatformLyrics('netease', track.title, track.artist) : window.platformAccounts.search(platform, [track.title, track.artist].filter(Boolean).join(' '))).catch(() => []);
+        const results = await (platform === 'netease' ? api.searchPlatformLyrics('netease', track.title, track.artist) : window.platformAccounts.search(platform, [track.title, track.artist].filter(Boolean).join(' '), 'background')).catch(() => []);
         const exact = results.find(item => item.id === id);
         if (exact) {
           track = exact;

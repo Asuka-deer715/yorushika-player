@@ -1,5 +1,5 @@
 import type { MediaRecord } from '../../shared/library.js';
-import { sessionRecord, restoreSessionRecord } from './playback-session.js';
+import { sessionRecord, restoreSessionRecord, restoreSessionQueue } from './playback-session.js';
 import { isLinkedLyricsOptInCategory } from '../lyrics/video-lyrics-preference.js';
 
 export interface SerializedMvOrigin {
@@ -39,7 +39,7 @@ export function serializeMvOrigin(
   if (!origin) return undefined;
   return {
     origin: sessionRecord(origin),
-    queue: queue.slice(0, 1000).map(sessionRecord),
+    queue: queue.map(sessionRecord),
     position: Number.isFinite(position) ? Math.max(0, position) : 0,
   };
 }
@@ -49,10 +49,7 @@ export function restoreMvOrigin(raw: unknown, records: MediaRecord[]): RestoredM
   if (!raw || typeof raw !== 'object') return { origin: null, queue: [], position: 0 };
   const data = raw as { origin?: unknown; queue?: unknown; position?: unknown };
   const origin = restoreSessionRecord(data.origin, records);
-  const queue = (Array.isArray(data.queue) ? data.queue : [])
-    .slice(0, 1000)
-    .map(item => restoreSessionRecord(item, records))
-    .filter((item): item is MediaRecord => Boolean(item && !item.missing));
+  const queue = restoreSessionQueue(data.queue, records).filter(item => !item.missing);
   const position = typeof data.position === 'number' && Number.isFinite(data.position) ? Math.max(0, data.position) : 0;
   if (!origin || origin.missing) return { origin: null, queue: [], position: 0 };
   return { origin, queue: queue.length ? queue : [origin], position };

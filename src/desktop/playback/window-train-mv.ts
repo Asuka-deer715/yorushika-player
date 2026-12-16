@@ -22,9 +22,9 @@ export function isLocalVideoRecord(record: MediaRecord): boolean {
 }
 
 /** 仅在无可用本地 MV（或本地 MV 解码失败）时按音源顺位解析在线 MV 兜底地址。 */
-export async function resolveOnlineWindowMv(item: MediaRecord): Promise<string | null> {
+export async function resolveOnlineWindowMv(item: MediaRecord, intent?: 'background'): Promise<string | null> {
   if (item.kind === 'mv' && !isLocalVideoRecord(item)) return item.url;
-  if(typeof window.platformAccounts?.songMv==='function')return resolveOnlineMv(item);
+  if(typeof window.platformAccounts?.songMv==='function')return resolveOnlineMv(item, intent);
   try {
     let songId = item.id.startsWith('netease:') ? item.id.slice(8) : null;
     if (!songId) {
@@ -65,7 +65,7 @@ export async function resolveLocalMvCandidates(
     candidates.push({ url: record.url, source: 'local', label: record.name, record });
   };
 
-  const localVideos = records.filter(isLocalVideoRecord);
+  let localVideos = records.filter(isLocalVideoRecord);
   const item = options?.item;
 
   // 1. 当前播放项本身就是本地 MV
@@ -94,25 +94,23 @@ export async function resolveLocalMvCandidates(
       window.collection.catalogVideos?.() ?? Promise.resolve([]),
       window.collection.catalogAssignments?.() ?? Promise.resolve([]),
     ]);
-    if (item) {
-      const assignment = assignments.find(a => a.mediaId === item.id);
-      if (assignment) {
-        assignedTrack = assignment.track;
-        for (const cv of catalogVideos) {
-          if (cv.releaseId === assignment.releaseId && cv.track === assignment.track) {
-            pushLocal(localVideos.find(v => v.id === cv.videoId));
-          }
-        }
-      }
+    const assignment = item && assignments.find(a => a.mediaId === item.id);
+    assignedTrack = assignment?.track ?? null;
+    const album = item?.actualTrack?.album || item?.routing?.album;
+    const releaseId = options?.releaseId ?? assignment?.releaseId ?? (album ? releases.find(r => r.name === album)?.id : undefined);
+    const scoped = releaseId ? catalogVideos.filter(cv => cv.releaseId === releaseId) : catalogVideos;
+    if (releaseId) {
+      // A title-only pass must not reintroduce a video explicitly assigned to a different release.
+      const elsewhere = new Set(catalogVideos.map(cv => cv.videoId));
+      for (const cv of scoped) elsewhere.delete(cv.videoId);
+      localVideos = localVideos.filter(v => !elsewhere.has(v.id));
     }
-    const queryNames = [trackName, assignedTrack].filter((v): v is string => Boolean(v));
+    const queryNames = [assignedTrack, trackName].filter((v): v is string => Boolean(v));
     for (const qName of queryNames) {
-      const matchedCatalog = catalogVideos.filter(cv => {
-        if (options?.releaseId && cv.releaseId === options.releaseId && cv.track === qName) return true;
-        return matchingVideos(qName, [{ id: cv.videoId, name: cv.track }]).length > 0;
-      });
-      for (const cv of matchedCatalog) {
-        pushLocal(localVideos.find(v => v.id === cv.videoId));
+      for (const cv of scoped) {
+        if (cv.track === qName || matchingVideos(qName, [{ id: cv.videoId, name: cv.track }]).length) {
+          pushLocal(localVideos.find(v => v.id === cv.videoId));
+        }
       }
     }
   } catch {
@@ -170,7 +168,7 @@ export async function resolveWindowMvCandidates(
   if (candidates.length) return candidates;
 
   // 本地无可用 MV 时才回退查询在线 MV
-  const onlineUrl = await resolveOnlineWindowMv(item);
+  const onlineUrl = await resolveOnlineWindowMv(item, 'background');
   if (onlineUrl) {
     candidates.push({ url: onlineUrl, source: 'online' });
   }

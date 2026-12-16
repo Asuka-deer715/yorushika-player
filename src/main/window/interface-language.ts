@@ -10,6 +10,8 @@ export function setNativeInterfaceLanguage(language: string): void {
   currentLanguage = language;
 }
 
-export function nativeInterfaceText(simplified: string, traditional: string): string {
+export function nativeInterfaceText(simplified: string, traditional: string, japanese = simplified, english = simplified): string {
+  if (currentLanguage === 'ja') return japanese;
+  if (currentLanguage === 'en') return english;
   return currentLanguage === 'zh-TW' ? traditional : simplified;
 }
