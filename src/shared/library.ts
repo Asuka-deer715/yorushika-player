@@ -10,6 +10,8 @@ export interface MediaRecord {
   missing: boolean;
   /** 在线找源时保留原始曲目身份和发行提示，切源后继续沿用。 */
   routing?: {title:string;artist:string;album?:string};
+  /** 本次图录点播的来源页和版本约束，不用于故事解锁。 */
+  atlas?: {releaseId:string;exactAlbum:boolean};
   /** 当前平台实际返回的录音，可能与找源时请求的发行不同。 */
   actualTrack?: {title:string;artist:string;album?:string};
   videoCategory?: VideoCategory;

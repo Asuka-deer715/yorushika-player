@@ -3,6 +3,10 @@ import type { MediaRecord } from '../../shared/library.js';
 import { releases } from './catalog-data.js';
 import { albumKeys, artistSignature, exactTitleRank, matchedAlbumRank, preparedSourceTitle, preparedTrackTitle } from './catalog-match-keys.js';
 
+export function catalogAudioRequest(releaseId:string,album:string,artist:string,track:string,index:number):MediaRecord {
+ return {id:'catalog-audio:'+releaseId+':'+index,name:artist+' - '+displayCatalogTitle(track),routing:{title:track,artist,album},kind:'audio',url:'',missing:true};
+}
+
 /** Keep original album order. A unique exact tagged edition can disambiguate a filename-only duplicate. */
 export function buildAlbumQueue(releaseId:string,album:string,artist:string,tracks:string[],matches:(track:string)=>MediaRecord[]):MediaRecord[]{
  const release=releases.find(candidate=>candidate.id===releaseId);
@@ -17,6 +21,6 @@ export function buildAlbumQueue(releaseId:string,album:string,artist:string,trac
     matchedAlbumRank(albumIdentity,tags.album)>0&&exactTitleRank(expected,preparedSourceTitle(tags.title))>0);
    if(verified.length===1)return verified[0];
   }
-  return {id:'catalog-audio:'+releaseId+':'+index,name:artist+' - '+displayCatalogTitle(track),routing:{title:track,artist,album},kind:'audio',url:'',missing:true};
+  return catalogAudioRequest(releaseId,album,artist,track,index);
  });
 }

@@ -22,7 +22,7 @@ export class Player extends EventTarget implements PlaybackController {
   queue: MediaRecord[] = [];
   current: MediaRecord | null = null;
   private generation = 0;
-  private preparingGeneration=0;
+  private preparing?: { generation:number; item:MediaRecord };
   restoring = false;
   private passiveRestore = false;
   startPosition=0;
@@ -37,7 +37,7 @@ export class Player extends EventTarget implements PlaybackController {
     });
   }
   private async reportMediaError(media:HTMLMediaElement){
-    if(media!==this.media||this.passiveRestore||this.preparingGeneration===this.generation)return;
+    if(media!==this.media||this.passiveRestore||this.preparing?.generation===this.generation)return;
     const id=this.current?.id,generation=this.generation;
     if(!id)return;
     const platform=id.match(/^(qq|kugou):(.+)$/);
@@ -61,9 +61,9 @@ export class Player extends EventTarget implements PlaybackController {
     // 所有请求先通知恢复链重置尝试记录；有效条目绝不交给 prepare 改源。
     this.dispatchEvent(new CustomEvent('play-request',{detail:item}));
     if(item.missing&&this.prepare){
-      this.preparingGeneration=generation;
+      this.preparing={generation,item};
       let resolved:MediaRecord|null;
-      try{resolved=await this.prepare(item);}finally{if(this.preparingGeneration===generation)this.preparingGeneration=0;}
+      try{resolved=await this.prepare(item);}finally{if(this.preparing?.generation===generation)this.preparing=undefined;}
       if(generation!==this.generation)return;
       if(!resolved){onUnavailable?.();return;}
       queue=replaceQueueSource(queue,item,resolved);item=resolved;
@@ -91,7 +91,7 @@ export class Player extends EventTarget implements PlaybackController {
     this.dispatchEvent(new CustomEvent(error.name==='NotAllowedError'?'playback-blocked':'failure',{detail:error.message}));
   }
   toggle(){if(!this.current)return;
-    if(this.preparingGeneration===this.generation){++this.generation;this.preparingGeneration=0;}
+    if(this.preparing?.generation===this.generation){++this.generation;this.preparing=undefined;}
     this.dispatchEvent(new Event('transport-intent'));
     const wasPassive=this.passiveRestore;const position=this.sessionPosition;
     this.passiveRestore=false;

@@ -160,6 +160,13 @@ async function checkStoryAtlas(cdp, file) {
   const track = await cdp.eval(`document.querySelector('${atlas} .atlas-track').textContent.trim()`);
   if (track !== '春泥棒') throw new Error(`图录未定位到预置曲目：${track}`);
 
+  // 夹具只有《春泥棒》。翻到无本地文件的另一页也应能原地点播。
+  await click(`${atlas} .atlas-index[data-atlas-track="強盗と花束"]`);
+  await visible(`${atlas} .atlas-listen:enabled`, '未播放曲目的播放键');
+  const label = await cdp.eval(`document.querySelector('${atlas} .atlas-listen').textContent.trim()`);
+  if (label !== '播放') throw new Error(`翻页后播放键状态错误：${label}`);
+  await click(`${atlas} .atlas-index[data-atlas-track="春泥棒"]`);
+
   // 预置音频仅 12 秒，预览使测试不依赖播放解锁的时机。
   await click(`${atlas} .atlas-preview[aria-pressed="false"]`);
   await visible(`${atlas} .atlas-interview`, '本曲故事与出处入口');

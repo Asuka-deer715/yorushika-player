@@ -11,7 +11,8 @@ import type { MediaRecord } from '../../shared/library.js';
 import type { CatalogAssignment } from '../../shared/collection.js';
 import { displayCatalogTitle } from '../../shared/song-aliases.js';
 import { catalogExcluded } from '../catalog/catalog-exclusions.js';
-import { atlasArtist, atlasDate, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, type AtlasPage as Page } from './atlas-editions.js';
+import { catalogAudioRequest } from '../catalog/album-queue.js';
+import { atlasArtist, atlasDate, catalogPages, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, type AtlasPage as Page } from './atlas-editions.js';
 import { mountDirectory } from './atlas-directory.js';
 import { recordPrint, recordInscription } from './atlas-records.js';
 import { soloPrint, soloInscription } from './atlas-solo.js';
@@ -106,15 +107,31 @@ export function atlasAudio(records: MediaRecord[], assignments: CatalogAssignmen
   return found;
 }
 
-// Only offer the live platform recording while it is current. A page turn
-// cannot enqueue an online search or replace the playing stream with a file.
-export function atlasPlayback(page: Page, current: MediaRecord | null, local: ReadonlyMap<Page, MediaRecord | null>) {
-  if (current && !current.missing && isOnlineAudio(current) && playingAtlas(current, []) === page) return current;
+// Only a click creates a request. Browsing never probes accounts or starts a search.
+export function atlasRequest(page: Page) {
+  const { album, track, index } = page;
+  const name = album.album ?? album.name;
+  const item = catalogAudioRequest(album.id, name, atlasArtist(album), track, index);
+  const exactAlbum = catalogPages().some(other => other.artist === page.artist && other.track === track &&
+    (other.album.album ?? other.album.name) !== name);
+  item.atlas = { releaseId: album.id, exactAlbum };
+  return item;
+}
+
+export function atlasPlayback(page: Page, current: MediaRecord | null, local: ReadonlyMap<Page, MediaRecord | null>,
+  assignments: CatalogAssignment[] = []) {
+  if (current?.kind === 'audio' && !current.missing) {
+    // A service may supply a single. Keep its controls on the requesting page,
+    // while chapter unlocks still depend on the recording's actual credits.
+    const online = isOnlineAudio(current);
+    if (online && current.atlas?.releaseId === page.album.id && current.routing?.title === page.track) return current;
+    if ((online || current.url === 'local-media://library/' + current.id) && listeningPage(current, assignments) === page) return current;
+  }
   return local.get(page);
 }
 
 export function listenInAtlas(player: Player, item: MediaRecord) {
-  if (player.current?.id === item.id) {
+  if (player.current?.id === item.id && !player.media?.error) {
     player.toggle();
     return;
   }
@@ -122,7 +139,7 @@ export function listenInAtlas(player: Player, item: MediaRecord) {
   const index = queue.findIndex(row => row.id === item.id);
   if (index >= 0) queue[index] = item;
   else queue.splice(queue.findIndex(row => row.id === player.current?.id) + 1, 0, item);
-  void player.play(item, queue);
+  return player.play(item, queue);
 }
 
 const number = (n: number) => String(n).padStart(2, '0');
@@ -292,6 +309,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
 
   const { player } = actions;
   let local = new Map<Page, MediaRecord | null>();
+
   const listening = new WeakMap<HTMLButtonElement, Page>();
   let lookup: AbortController | undefined;
   function cancelLookup() {
@@ -322,7 +340,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
       }
       notice.textContent = blocked();
       if (notice.textContent) return;
-      const current = atlasPlayback(page, player.current, local);
+      const current = atlasPlayback(page, player.current, local, assignments);
       if (current && current.id === player.current?.id) { listenInAtlas(player, current); return; }
 
       const job = lookup = new AbortController();
@@ -361,7 +379,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   function syncAudio() {
     for (const control of root.querySelectorAll<HTMLButtonElement>('.atlas-listen')) {
       const page = listening.get(control)!;
-      const item = atlasPlayback(page, player.current, local);
+      const item = atlasPlayback(page, player.current, local, assignments);
       const playing = Boolean(item && item.id === player.current?.id && !player.media.paused);
       const label = playing ? t('暂停') : storyText(['播放此曲', 'この曲を再生', 'Play this song']);
       if (control.textContent !== label) {
@@ -374,6 +392,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
 
   function useAssignments(rows: CatalogAssignment[]) {
     if (signal.aborted) return;
+    assignments = rows;
     local = atlasAudio(actions.records, rows);
     syncAudio();
   }

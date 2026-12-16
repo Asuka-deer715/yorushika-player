@@ -2319,6 +2319,7 @@ export const supplementalTranslations:Record<string,readonly [string,string]> = 
   "B站已登录 · 退出": ["Bilibili ログイン済み · ログアウト", "Bilibili Signed In · Sign Out"],
   "当前音源不可用，": ["現在の音源は利用できません。", "Current source unavailable; "],
   "没有可播放的完整音源。": ["再生可能なフル音源がありません。", "No playable full audio source available."],
+  "未找到可播放的版本，请检查音乐账号或导入本地歌曲。": ["再生できる音源が見つかりません。アカウントを確認するか、ローカルの曲を読み込んでください。", "No playable version found. Check your music accounts or import a local track."],
   "正在尝试": ["試行中：", "Trying "],
   "点击切换到这一帧": ["クリックしてこのフレームへ切替", "Click to switch to this frame"],
   "返回播放页": ["再生画面に戻る", "Back to Player"],
