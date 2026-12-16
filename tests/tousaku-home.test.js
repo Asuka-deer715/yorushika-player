@@ -69,7 +69,7 @@ test('album request remains visible when strict playback resolves to the officia
   routing:{artist:'ヨルシカ',album:'幻燈',title:'ブレーメン'},
   actualTrack:{artist:'ヨルシカ',album:'ブレーメン',title:'ブレーメン'}};
  assert.deepEqual(requestedExhibit(item),{releaseId:'30',track:'ブレーメン'});
- assert.equal(currentExhibit(item),null,'actual release is not reported as the requested album');
+ assert.deepEqual(currentExhibit(item),{releaseId:'band-advance-23',track:'ブレーメン'},'actual verified single is not reported as the requested album');
  for(const actualTrack of [{...item.actualTrack,artist:'Piano Echoes'},{...item.actualTrack,album:'Piano Instrumental'},{...item.actualTrack,title:'ブレーメン (Live)'}]){
   assert.equal(requestedExhibit({...item,actualTrack}),null);
  }

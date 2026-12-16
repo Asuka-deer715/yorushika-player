@@ -15,6 +15,10 @@ function groupOf(palette: Palette): ThemeGroup {
   return 'songs';
 }
 
+export function visibleThemePalettes(palettes: readonly Palette[]) {
+  return palettes.filter(p => p.id !== '451' || is451ThemeUnlocked());
+}
+
 export function mountThemeSettings(host: HTMLElement, manager: ThemeManager) {
   host.className = 'theme-settings';
   host.innerHTML = translateMarkup(
@@ -71,8 +75,7 @@ export function mountThemeSettings(host: HTMLElement, manager: ThemeManager) {
   }
 
   function render() {
-    const unlocked451 = is451ThemeUnlocked();
-    const visibleAll = manager.all.filter(p => p.id !== '451' || unlocked451);
+    const visibleAll = visibleThemePalettes(manager.all);
     const counts: Record<ThemeGroup, number> = { base: 0, songs: 0, custom: 0 };
     for (const p of visibleAll) counts[groupOf(p)]++;
 
