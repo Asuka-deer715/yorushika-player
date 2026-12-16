@@ -8,8 +8,6 @@ src/renderer/logo-data.js
 
 .runtime/
 
-.runtime/
-
 font-candidates/
 .impeccable/
 .env
@@ -29,3 +27,11 @@ Yorushika-Dev.exe
 *.md
 !/README.md
 !/README.en.md
+
+# Local browser profile, diagnostics and Python caches
+/profile/
+/error.txt
+__pycache__/
+
+# Maintainer entry point
+!/docs/developer/desktop-maintenance-map.md

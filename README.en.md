@@ -2,8 +2,6 @@
 
 # Yorushika Player
 
-<img src="src/desktop/assets/elma.svg" width="128" alt="Elma">
-
 **A place for the sounds you love.**<br>
 A local-first Windows / Linux music player centered on ヨルシカ and your own collection.
 
@@ -137,7 +135,5 @@ The current source references `src/renderer/yorushika-official-mark.svg` and `sr
 Project-owned code is licensed under the [MIT License](LICENSE), permitting use, modification, distribution and commercial use with copyright and permission notices retained. Publishing modified source is not required.
 
 This is an unofficial fan project, not affiliated with ヨルシカ or music platforms. Music, video, lyrics, artwork, trademarks and fonts belong to their respective rights holders and are excluded from this project's MIT grant. Third-party code and dependencies retain their own licenses. MIT does not replace the lyric-card component's AGPL-3.0 license or separately granted author permissions; distributions of the integrated application must still comply with applicable third-party terms. Official release information is available from the [Yorushika website](https://yorushika.com/discography/).
-
-The interface organization takes inspiration from [Twilight Echo](https://github.com/Px-asen/Twilight_Echo); its source code was not copied.
 
 Lyric cards integrate [spacedge / Lyrics 4U](https://github.com/spacedge/lyric-card-generator) with the maintainer's cooperation authorization. Upstream AGPL-3.0 text, attribution and [third-party notices](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt) are retained.

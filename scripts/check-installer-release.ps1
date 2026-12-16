@@ -38,6 +38,7 @@ try {
   $first = Install-Case 'fresh'; if ($first.ExitCode -ne 0) { throw '首次安装失败，请查看 fresh.log' }
   $second = Install-Case 'upgrade'; if ($second.ExitCode -ne 0) { throw '覆盖安装失败，请查看 upgrade.log' }
   if ([IO.File]::ReadAllText($marker) -ne 'keep-user-data') { throw '测试用户数据被修改' }
+  if (-not (Test-Path -LiteralPath (Join-Path $target 'Yorushika.exe') -PathType Leaf)) { throw '安装后缺少主程序' }
   if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw '安装包缺少 d3dcompiler_47.dll' }
   # 独占模拟文件占用；不得让安装器关闭任何真实进程。
   $handle = [IO.File]::Open($dll, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
@@ -77,3 +78,6 @@ try {
   }
   $env:TEMP = $previousTemp; $env:TMP = $previousTmp
 }
+if (Test-Path -LiteralPath $registryKey) { throw '测试卸载未清除本次注册记录' }
+if (Test-Path -LiteralPath (Join-Path $target 'Yorushika.exe')) { throw '测试卸载未清除主程序' }
+if ([IO.File]::ReadAllText($marker) -ne 'keep-user-data') { throw '测试卸载更改了测试用户数据' }
