@@ -1,8 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import type { MediaKind, VideoCategory } from '../../shared/library';
+import type { CatalogTags, MediaKind, VideoCategory } from '../../shared/library';
 
-export interface StoredMedia { id: string; name: string; kind: MediaKind; path: string }
+export interface StoredMedia { id: string; name: string; kind: MediaKind; path: string; tagArtist?:string; tagAlbum?:string; tagTitle?:string }
 
 // 数据库只负责记录，不执行文件操作或控制播放器。
 export class LibraryStore {
@@ -16,10 +16,11 @@ export class LibraryStore {
         path TEXT NOT NULL COLLATE NOCASE UNIQUE
       );
       CREATE TABLE IF NOT EXISTS video_categories (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,category TEXT NOT NULL CHECK(category IN ('official','live','unclassified')));
-      CREATE TABLE IF NOT EXISTS video_sources (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,self_made INTEGER NOT NULL DEFAULT 0 CHECK(self_made IN (0,1)));`);
+      CREATE TABLE IF NOT EXISTS video_sources (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,self_made INTEGER NOT NULL DEFAULT 0 CHECK(self_made IN (0,1)));
+      CREATE TABLE IF NOT EXISTS catalog_file_tags (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, artist TEXT NOT NULL, album TEXT NOT NULL, title TEXT NOT NULL);`);
   }
   list(): StoredMedia[] {
-    return this.db.prepare('SELECT * FROM media ORDER BY rowid').all() as unknown as StoredMedia[];
+    return this.db.prepare('SELECT m.*, t.artist AS tagArtist,t.album AS tagAlbum,t.title AS tagTitle FROM media m LEFT JOIN catalog_file_tags t ON t.media_id=m.id ORDER BY m.rowid').all() as unknown as StoredMedia[];
   }
   get(id: string): StoredMedia {
     const row = this.db.prepare('SELECT * FROM media WHERE id = ?').get(id);
@@ -29,6 +30,10 @@ export class LibraryStore {
   add(path: string, name: string, kind: MediaKind): void {
     this.db.prepare('INSERT INTO media VALUES (?, ?, ?, ?) ON CONFLICT(path) DO NOTHING')
       .run(randomUUID(), name, kind, path);
+  }
+  setCatalogTags(path:string,tags:CatalogTags|null):void {
+    if(!tags){this.db.prepare("DELETE FROM catalog_file_tags WHERE media_id IN (SELECT id FROM media WHERE kind='audio' AND path=?)").run(path);return;}
+    this.db.prepare("INSERT INTO catalog_file_tags(media_id,artist,album,title) SELECT id,?,?,? FROM media WHERE kind='audio' AND path=? ON CONFLICT(media_id) DO UPDATE SET artist=excluded.artist,album=excluded.album,title=excluded.title WHERE artist<>excluded.artist OR album<>excluded.album OR title<>excluded.title").run(tags.artist,tags.album,tags.title,path);
   }
   videoCategory(id:string):VideoCategory {return (this.db.prepare('SELECT category FROM video_categories WHERE media_id=?').get(id)?.category as VideoCategory|undefined)??'unclassified';}
   setVideoCategory(id:string,category:VideoCategory):void {if(this.get(id).kind!=='mv')throw new Error('请选择本地视频');this.db.prepare('INSERT INTO video_categories VALUES(?,?) ON CONFLICT(media_id) DO UPDATE SET category=excluded.category').run(id,category);}
@@ -64,7 +69,12 @@ export class LibraryStore {
   }
   relink(id: string, path: string): void {
     this.get(id);
-    this.db.prepare('UPDATE media SET path = ? WHERE id = ?').run(path, id);
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('UPDATE media SET path = ? WHERE id = ?').run(path, id);
+      this.db.prepare('DELETE FROM catalog_file_tags WHERE media_id=?').run(id);
+      this.db.exec('COMMIT');
+    } catch(error){this.db.exec('ROLLBACK');throw error;}
   }
   close(): void { this.db.close(); }
 }

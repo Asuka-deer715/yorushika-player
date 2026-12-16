@@ -4,9 +4,9 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {probeSubtitleInfo}=require('../../../dist/main/subtitles/video-subtitles.js');
-const {resolveFfmpegBinary}=require('../../../dist/main/platform.js');
+const {ffmpegNotAvailable}=require('../../../dist/main/ffmpeg/optional-ffmpeg.js');
 
-function registerSubtitleOverlay(root,entryUrl,store){
+function registerSubtitleOverlay(root,entryUrl,store,ffmpeg){
  const directory=path.join(root,'subtitle-overlays');let active=null;
  const trimCache=async keep=>{
   const entries=(await fs.readdir(directory)).filter(name=>/^[a-f0-9]{64}\.webm$/.test(name));
@@ -20,8 +20,7 @@ function registerSubtitleOverlay(root,entryUrl,store){
   if(job.cancelled){reject(new Error('字幕准备已取消'));return;}
   const child=spawn(binary,args,{cwd,windowsHide:true,stdio:['ignore','ignore','pipe']});job.child=child;let log='',pending='';child.stderr.on('data',data=>{const chunk=data.toString();log=(log+chunk).slice(-5000);if(onProgress){pending+=chunk;const lines=pending.split(/\r?\n/);pending=lines.pop();for(const line of lines){const match=/^out_time_us=(\d+)$/.exec(line);if(match)onProgress(Number(match[1])/1000000);}}});
   child.on('error',error=>{
-   // 系统缺少 ffmpeg 时返回明确提示，方便 Linux 用户安装依赖
-   if(error&&error.code==='ENOENT'){reject(new Error('未找到 FFmpeg，无法渲染特效字幕。请先安装系统 ffmpeg 或通过 YORUSHIKA_FFMPEG 指定路径。'));return;}
+   if(error?.code==='ENOENT'){reject(new Error(ffmpegNotAvailable));return;}
    reject(error);
   });child.on('close',code=>{job.child=null;if(job.cancelled)reject(new Error('字幕准备已取消'));else if(code===0)resolve();else reject(new Error('字幕渲染失败：'+log.trim()));});
  });
@@ -32,7 +31,8 @@ function registerSubtitleOverlay(root,entryUrl,store){
   let temp='';
   try{
    const item=store.get(id);if(item.kind!=='mv')throw new Error('请选择本地视频');
-   const binary=resolveFfmpegBinary({isPackaged:app.isPackaged});
+   const binary=(await ffmpeg.lookup())?.path;
+   if(!binary)throw new Error(ffmpegNotAvailable);
    const {tracks,duration}=await probeSubtitleInfo(binary,item.path);const track=tracks.find(row=>row.index===index);
    if(!track||!['bitmap','styled'].includes(track.render))throw new Error('该字幕轨道无法渲染');
    const stat=await fs.stat(item.path);const token=crypto.createHash('sha256').update(JSON.stringify([item.path,stat.size,stat.mtimeMs,index,2])).digest('hex');

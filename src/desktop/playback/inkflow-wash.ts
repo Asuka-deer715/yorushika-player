@@ -7,7 +7,7 @@
  * - destroy() 主动释放 WebGL Program/Buffer/Shader 并触发 loseContext，关闭即归还显存。
  * 视觉与乐理特性：
  * - 湿画法幕布平推（Wet-on-Wet Curtain Bleed）：双色接力顺纸面平铺推进，交界处形成深一度减色叠染带与顺流羽毛状纤维渗墨；
- * - 实时 BPM 驱动小节节奏（铺开 2 小节 / 褪淡 2.5 小节 / 干水痕 8 小节），慢歌舒缓、快歌灵动；
+ * - 实时 BPM 驱动小节节奏（铺开约 2 小节 / 主墨与干水痕按各自曲线褪淡），慢歌舒缓、快歌灵动；
  * - 复用歌词卡片 OKLCH 封面取色引擎，融合页面主题色与封面色，并保留夜鹿代表作专属色板；
  * - 严格控制在 1/2 画面内留白 + 计白当黑避让当前书写列 + 意象字微晕 + 尾声晾干。
  */
@@ -24,7 +24,7 @@ interface InkWave {
   seed: number;
   bornAt: number;
   spreadMs: number;
-  fadeStartAt: number | null;
+  holdMs: number;
   bodyFadeMs: number;
   ringFadeMs: number;
 }
@@ -37,9 +37,14 @@ interface FocalRipple {
   rgb: RGB;
 }
 
-/** 最多保留 4 层记录（最多 2 团活跃主墨 + 2 道往期干水痕历史） */
-const MAX_SLOTS = 4;
-const MAX_ACTIVE_BODY = 2;
+/** 正在铺开的墨、渐淡的墨和残余水痕共用五个槽，干透前不腾位。 */
+const MAX_SLOTS = 5;
+// 只限制正在推移的前沿，不限制已入画的主墨。五个间距均值为 1，交错开合而不逐帧抽签。
+const MAX_SPREADING = 2;
+const WASH_SPACING = [0.85, 1.04, 0.96, 1.13, 1.02] as const;
+// 退到 60% 时主墨仍有原浓度的 25%；干水痕不算可见主墨。新墨提前铺开，避免只在画外有颜色。
+const BODY_HANDOFF = 0.60;
+const ENTRY_FRACTION = 0.65;
 /** 内部渲染分辨率上限（水墨为柔和背景层，限制像素数可降低 85%+ GPU 与显存占用） */
 const MAX_RENDER_WIDTH = 768;
 const MAX_RENDER_HEIGHT = 432;
@@ -67,13 +72,13 @@ const SIGNATURE_PALETTES: ReadonlyArray<{ pattern: RegExp; colors: ReadonlyArray
     ],
   },
   {
-    // 《春泥棒 / 樱花》系：樱灰粉 + 淡茶墨 + 浅花青 + 柔樱
+    // 《春泥棒 / 樱花》系：取 3D 花瓣内侧根部、外侧根部、内侧尖端、外侧主体，保留色相和色度提亮。
     pattern: /春泥棒|桜|花|風を食む|晴る/,
     colors: [
-      [0.74, 0.34, 0.44],
-      [0.48, 0.34, 0.32],
-      [0.28, 0.44, 0.62],
-      [0.64, 0.42, 0.48],
+      [1.000, 0.446, 0.540],
+      [1.000, 0.743, 0.774],
+      [1.000, 0.567, 0.622],
+      [1.000, 0.816, 0.836],
     ],
   },
   {
@@ -389,8 +394,11 @@ export class InkflowWashLayer {
   private coverSeq = 0;
   private lastAngle: number | null = null;
   private lastSpawnAt = 0;
-  private lastDrawAt = 0;
+  private lastDrawAt = -Infinity;
+  private lyricAt = -Infinity;
+  private lyricX?: number;
   private paletteIndex = 0;
+  private spacingPhase = 0;
   private width = 0;
   private height = 0;
   private darkSurface = false;
@@ -422,7 +430,7 @@ export class InkflowWashLayer {
     this.onContextRestoredRef = () => {
       this.initWebGL();
       this.syncDimensions();
-      this.lastDrawAt = 0;
+      this.lastDrawAt = -Infinity;
     };
     this.canvas.addEventListener('webglcontextlost', this.onContextLostRef);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestoredRef);
@@ -456,7 +464,7 @@ export class InkflowWashLayer {
     this.canvas = fallback;
     this.fallbackCtx = fallback.getContext('2d');
     this.syncDimensions();
-    this.lastDrawAt = 0;
+    this.lastDrawAt = -Infinity;
   }
 
   private initWebGL(): void {
@@ -553,6 +561,10 @@ export class InkflowWashLayer {
     this.signatureLocked = Boolean(signature);
     this.palette = signature ?? buildFallbackAccentPalette(this.host);
     this.paletteIndex = 0;
+    this.spacingPhase = (trackId.charCodeAt(trackId.length - 1) || 0) % WASH_SPACING.length;
+    this.lyricAt = -Infinity;
+    this.lastDrawAt = -Infinity;
+    this.lastSpawnAt = 0;
     this.waves.length = 0;
     this.focal = null;
     this.finaleMode = false;
@@ -624,15 +636,10 @@ export class InkflowWashLayer {
     }
   }
 
-  setFinale(active: boolean, nowMs = performance.now()): void {
-    if (this.finaleMode === active) return;
+  setFinale(active: boolean): void {
+    // 尾声只停止落新墨，不缩短已经铺开的墨迹寿命。
     this.finaleMode = active;
-    if (active) {
-      for (const w of this.waves) {
-        if (w.fadeStartAt === null) w.fadeStartAt = nowMs;
-        w.bodyFadeMs = Math.min(w.bodyFadeMs, 2600);
-      }
-    }
+    if (active) this.lyricAt = -Infinity;
   }
 
   setEnabled(on: boolean): void {
@@ -640,6 +647,7 @@ export class InkflowWashLayer {
     this.enabled = on;
     this.canvas.hidden = !on;
     if (!on) {
+      this.lyricAt = -Infinity;
       this.waves.length = 0;
       this.focal = null;
       this.clear();
@@ -648,13 +656,14 @@ export class InkflowWashLayer {
     this.syncDimensions();
     if (wasOff) {
       this.lastSpawnAt = 0;
-      this.lastDrawAt = 0;
-      this.trigger(performance.now(), undefined, true);
+      this.lastDrawAt = -Infinity;
+      // 等下一帧确认正在播放；暂停或尾声中重新打开时不抢先落墨。
     }
   }
 
   pulseFocal(normX: number, normY: number, nowMs = performance.now()): void {
     if (!this.enabled || this.finaleMode) return;
+    if (this.focal && nowMs < this.focal.bornAt + this.focal.durationMs) return;
     const beatMs = 60_000 / this.bpm;
     const rgb = this.palette[this.paletteIndex % this.palette.length];
     this.focal = {
@@ -677,48 +686,96 @@ export class InkflowWashLayer {
     return nowMs - this.silentSince < 1500;
   }
 
-  /** 按实时 BPM 小节拍 + 音乐能量 + 避让留白触发新一波平铺水墨（force=true 用于手动重新开启时即时反馈）。 */
-  trigger(nowMs = performance.now(), avoidX?: number, force = false): void {
-    if (!this.enabled || this.finaleMode) return;
+  /** 换句只是一笔额外的落墨机会；常驻底色由播放帧接力，无歌词或低音量也不会断。 */
+  trigger(nowMs = performance.now(), avoidX?: number): void {
+    if (!this.enabled || this.finaleMode || document.hidden) return;
+    // 场景在 render 前通知换句；等本帧的暂停/尾声状态确定后再落笔，不补排队的旧句。
+    this.lyricAt = nowMs;
+    this.lyricX = avoidX;
+  }
+
+  /** 同方向叠在一起仍像一团。只在落笔时挑选角度，保留原本的歌词避让与相邻偏转。 */
+  private pickWaveAngle(nowMs: number, avoidX?: number): number {
+    if (this.reducedMotion || this.waves.length < 2) return pickSmartAngle(this.lastAngle, avoidX);
+    let best = 0, widest = -1;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const angle = pickSmartAngle(this.lastAngle, avoidX);
+      let gap = Math.PI;
+      for (const w of this.waves) {
+        if (nowMs >= w.bornAt + w.spreadMs + w.holdMs + w.bodyFadeMs * BODY_HANDOFF) continue;
+        const diff = Math.abs(angle - w.angle);
+        gap = Math.min(gap, diff, 2 * Math.PI - diff);
+      }
+      if (gap > widest) { best = angle; widest = gap; }
+      if (widest >= Math.PI / 7) break;
+    }
+    return best;
+  }
+
+  private trySpawn(nowMs: number, avoidX: number | undefined, lyric: boolean): void {
+    let count = 0;
+    let spreading = 0;
+    let visibleUntil = -Infinity;
+    let firstFree = Infinity;
+    // 先回收自然干透的记录，长时间切到后台后也能在首帧直接补位。
+    for (const w of this.waves) {
+      const spreadEnd = w.bornAt + w.spreadMs;
+      const dryStart = spreadEnd + w.holdMs;
+      const dryEnd = dryStart + w.ringFadeMs;
+      if (nowMs >= dryEnd) continue;
+      this.waves[count++] = w;
+      if (nowMs < spreadEnd) spreading++;
+      visibleUntil = Math.max(visibleUntil, dryStart + w.bodyFadeMs * BODY_HANDOFF);
+      firstFree = Math.min(firstFree, dryEnd);
+    }
+    this.waves.length = count;
+    if (count >= MAX_SLOTS || spreading >= MAX_SPREADING) return;
+
+    const barMs = 240_000 / this.bpm;
     const audioEffective = this.isAudioEffective(nowMs);
-    if (!force && audioEffective && this.smoothEnergy < 0.035) return;
-
-    const barMs = (60_000 / this.bpm) * 4; // 1 小节（4 拍）时长
-    const minCooldown = Math.max(1400, Math.min(2800, barMs * 0.85));
-    if (!force && nowMs - this.lastSpawnAt < minCooldown && this.waves.length > 0) return;
-    this.lastSpawnAt = nowMs;
-
     const rel = audioEffective
       ? Math.max(0, Math.min(1, (this.smoothEnergy - this.baselineEnergy * 0.55) / Math.max(0.08, this.baselineEnergy * 0.85)))
       : 0.48;
     const isChorus = rel > 0.65;
 
-    // 始终保留最多 2 层活跃湿画法幕布（前色作底、新色顺势漫过交界叠染），第 3 层起自然褪淡为干水痕
-    let activeCount = 0;
-    for (let i = this.waves.length - 1; i >= 0; i--) {
-      const prev = this.waves[i];
-      if (prev.fadeStartAt === null) {
-        activeCount++;
-        if (activeCount >= MAX_ACTIVE_BODY) {
-          prev.fadeStartAt = nowMs;
-        }
+    const spreadMs = this.reducedMotion
+      ? 1000
+      : Math.max(2400, Math.min(7200, barMs * (isChorus ? 1.7 : 2.2)));
+    const ringFadeMs = Math.max(12000, Math.min(24000, barMs * 8));
+    // 普通模式延长主墨的自然淡出，避免五个位置大半只有干痕；不延长整层寿命。
+    const bodyFadeMs = this.reducedMotion ? Math.max(3200, Math.min(7800, barMs * 2.7)) : ringFadeMs;
+
+    const leadMs = Math.ceil(spreadMs * ENTRY_FRACTION);
+    const lastSlot = count === MAX_SLOTS - 1;
+    const remaining = Math.max(0, visibleUntil - nowMs);
+    if (remaining > leadMs + 2 * RECORDING_FRAME_INTERVAL_MS) {
+      const interval = (spreadMs + ringFadeMs) / MAX_SLOTS;
+      if (this.reducedMotion) {
+        // 减少动态沿用原来的间距与末格保留策略。
+        const cooldown = lyric ? interval : Math.max(2800, Math.min(6800, barMs * 2));
+        if (lastSlot || nowMs - this.lastSpawnAt < cooldown || (audioEffective && this.smoothEnergy < (lyric ? 0.035 : 0.055))) return;
+      } else {
+        // 按一层的完整寿命错开五次落墨；歌词只能在节拍将到时略微提前。
+        const spacing = WASH_SPACING[(this.spacingPhase + this.paletteIndex) % WASH_SPACING.length];
+        const accent = lyric && (!audioEffective || this.smoothEnergy >= 0.035);
+        if (nowMs - this.lastSpawnAt < interval * spacing * (accent ? 0.94 : 1)) return;
       }
     }
 
+    // 暂停晾干、回拖、掉帧或突然变速时，让新墨从足以接上旧墨的位置起步。
+    const bornAt = nowMs - (count ? Math.max(0, leadMs - remaining) : 0);
+    // 极端变速或减少动态时，若五格都会被长水痕占住，仅让新墨铺满后稍驻。
+    // 落笔时就定下时长；此后换句、尾声或变速都不改动任何旧墨的衰减曲线。
+    const holdMs = lastSlot ? Math.max(0, firstFree + leadMs - bornAt - spreadMs - bodyFadeMs * BODY_HANDOFF) : 0;
+    this.lastSpawnAt = nowMs;
     const wasEmpty = this.waves.length === 0;
-    const angle = pickSmartAngle(this.lastAngle, avoidX);
+    const angle = this.pickWaveAngle(nowMs, avoidX);
     this.lastAngle = angle;
     const rgb = this.palette[this.paletteIndex % this.palette.length];
     this.paletteIndex++;
 
     // 单波覆盖严格不过画面 1/2（frontPos < 0）；铺开时长按 2 小节（8 拍）随 BPM 同步呼吸
     const maxReach = isChorus ? 0.10 + Math.random() * 0.14 : 0.20 + Math.random() * 0.18;
-    const spreadMs = this.reducedMotion
-      ? 1000
-      : Math.max(2400, Math.min(7200, barMs * (isChorus ? 1.7 : 2.2)));
-    const bodyFadeMs = Math.max(3200, Math.min(7800, barMs * 2.7));
-    const ringFadeMs = Math.max(12000, Math.min(24000, barMs * 8));
-
     // 首波入场时自动铺垫一道偏转约 18° 的伴生底色墨浪（略微靠前），开篇即呈现双色湿画法交界羽化感
     if (wasEmpty && this.palette.length > 1) {
       const underRgb = this.palette[this.paletteIndex % this.palette.length];
@@ -730,9 +787,9 @@ export class InkflowWashLayer {
         rgb: underRgb,
         intensity: (0.64 + rel * 0.30) * 0.86,
         seed: Math.random() * 100,
-        bornAt: nowMs - Math.round(spreadMs * 0.18),
+        bornAt: nowMs - Math.ceil(spreadMs * 1.15 * ENTRY_FRACTION),
         spreadMs: Math.round(spreadMs * 1.15),
-        fadeStartAt: null,
+        holdMs: 0,
         bodyFadeMs,
         ringFadeMs,
       });
@@ -744,20 +801,17 @@ export class InkflowWashLayer {
       rgb,
       intensity: 0.72 + rel * 0.34,
       seed: Math.random() * 100,
-      bornAt: nowMs,
+      bornAt,
       spreadMs,
-      fadeStartAt: null,
+      holdMs,
       bodyFadeMs,
       ringFadeMs,
     });
-
-    if (this.waves.length > MAX_SLOTS) {
-      this.waves.splice(0, this.waves.length - MAX_SLOTS);
-    }
   }
 
   /** 30fps 限流（录制期自动降 20fps）+ 零分配渲染循环；后台或暂停静默时自动休眠（0% GPU）。 */
   render(nowMs: number, isPlaying: boolean, avoidX?: number): void {
+    if (!isPlaying || document.hidden) this.lyricAt = -Infinity;
     if (!this.enabled || document.hidden) return;
     const interval = this.recording ? RECORDING_FRAME_INTERVAL_MS : FRAME_INTERVAL_MS;
     if (nowMs - this.lastDrawAt < interval) return;
@@ -769,12 +823,10 @@ export class InkflowWashLayer {
       if (!this.width || !this.height) return;
     }
 
-    const barMs = (60_000 / this.bpm) * 4;
-    const audioEffective = this.isAudioEffective(nowMs);
-    const hasSound = !audioEffective || this.smoothEnergy >= 0.055;
-    const breathInterval = Math.max(2800, Math.min(6800, barMs * 2));
-    if (isPlaying && !this.finaleMode && hasSound && (this.waves.length === 0 || nowMs - this.lastSpawnAt > breathInterval)) {
-      this.trigger(nowMs, avoidX);
+    if (isPlaying && !this.finaleMode) {
+      const lyric = nowMs - this.lyricAt <= 2 * interval;
+      this.trySpawn(nowMs, lyric ? this.lyricX ?? avoidX : avoidX, lyric);
+      this.lyricAt = -Infinity;
     }
 
     const aspect = this.width / Math.max(1, this.height);
@@ -792,8 +844,9 @@ export class InkflowWashLayer {
       let ringFade = Math.min(1, spread * 1.2);
       let extraDrift = 0;
 
-      if (w.fadeStartAt !== null) {
-        const fadeAge = Math.max(0, nowMs - w.fadeStartAt);
+      // 每团墨各自铺满后自然晾干，后续换句、节拍变化和尾声都不重算。
+      const fadeAge = age - w.spreadMs - w.holdMs;
+      if (fadeAge > 0) {
         const bf = Math.min(1, fadeAge / w.bodyFadeMs);
         const rf = Math.min(1, fadeAge / w.ringFadeMs);
         if (bf >= 1 && rf >= 1) continue;
@@ -802,13 +855,17 @@ export class InkflowWashLayer {
         extraDrift = bf * 0.06;
       }
 
-      const startPos = -halfSpan * 1.05;
-      const endPos = -halfSpan * w.maxReach;
-      const frontPos = startPos + (endPos - startPos) * spread + extraDrift * halfSpan;
+      const dx = Math.cos(w.angle);
+      const dy = Math.sin(w.angle);
+      // 超宽/窄屏中接近垂直于长边的墨，按实际投影约束行程，防止已足够浓却仍在画外。
+      const span = Math.min(halfSpan, Math.abs(dx) * aspect + Math.abs(dy));
+      const startPos = -span * 1.05;
+      const endPos = -span * w.maxReach;
+      const frontPos = startPos + (endPos - startPos) * spread + extraDrift * span;
 
       if (writeIdx < MAX_SLOTS) {
-        this.geoBuf[writeIdx * 4] = Math.cos(w.angle);
-        this.geoBuf[writeIdx * 4 + 1] = Math.sin(w.angle);
+        this.geoBuf[writeIdx * 4] = dx;
+        this.geoBuf[writeIdx * 4 + 1] = dy;
         this.geoBuf[writeIdx * 4 + 2] = frontPos;
         this.geoBuf[writeIdx * 4 + 3] = w.seed;
 

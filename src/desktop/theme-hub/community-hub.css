@@ -1,0 +1,107 @@
+.theme-hub{padding:4px 0 24px;max-width:1260px}
+.theme-hub .hub-heading{margin:15px 0 22px}
+.theme-hub .hub-heading h1{margin:0;font-weight:500;letter-spacing:.045em}
+.theme-hub .hub-heading p{margin:7px 0 16px;font-size:13px;line-height:1.5;color:var(--muted)}
+.theme-hub .hub-heading .catalog-tabs{gap:7px}
+.theme-hub .hub-heading .catalog-tabs [aria-pressed=true]{border-color:var(--accent);color:var(--text);background:var(--soft)}
+.theme-hub .hub-section-intro{
+  display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+  padding:12px 15px;border:1px solid var(--line);border-radius:8px;background:var(--surface)
+}
+.theme-hub .hub-section-intro .hub-current{flex:1 1 230px;align-items:center;gap:7px 13px;min-width:0}
+.theme-hub .hub-current strong{font-weight:500;color:var(--text);overflow-wrap:anywhere}
+.theme-hub .hub-section-intro>.hub-actions{max-width:100%;gap:8px 12px}
+.theme-hub .hub-creator{position:relative;font-size:12px}
+.theme-hub .hub-creator>summary{white-space:nowrap;cursor:pointer;color:var(--muted)}
+.theme-hub .hub-creator>div{
+  position:absolute;z-index:4;right:0;top:calc(100% + 10px);width:max-content;
+  max-width:min(240px,80vw);display:grid;gap:4px;padding:8px 10px;
+  background:var(--surface);border:1px solid var(--line);border-radius:7px;box-shadow:0 5px 15px #0002
+}
+.theme-hub .hub-creator>div button{text-align:start}
+.theme-hub .hub-browse-tools{
+  margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 14px
+}
+.theme-hub .hub-filters,.theme-hub .hub-search-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.theme-hub .hub-search-controls>input,.theme-hub [data-kind]{
+  min-width:0;max-width:100%;font:inherit;font-size:12px;line-height:1.3;color:var(--text);background:var(--surface);
+  border:1px solid var(--line);border-radius:5px;padding:8px 9px
+}
+.theme-hub .hub-search-controls{flex:0 1 340px;justify-content:flex-end}
+.theme-hub .hub-search-controls>input{flex:1 1 180px;width:auto}
+.theme-hub [data-kind]{flex:0 0 auto}
+.theme-hub .hub-filter{
+  border:1px solid transparent;border-radius:5px;color:var(--muted);background:transparent;font-size:12px;padding:7px 10px
+}
+.theme-hub .hub-filter[aria-pressed=true]{border-color:var(--line);color:var(--text);background:var(--soft)}
+.theme-hub .hub-status-row{
+  display:flex;gap:6px 18px;justify-content:space-between;align-items:center;flex-wrap:wrap;
+  font-size:12px;color:var(--muted);padding:7px 0 11px;border-bottom:1px solid var(--line);margin-bottom:14px
+}
+.theme-hub .hub-status-row .hub-actions{gap:8px 12px}
+.theme-hub .hub-catalog-status{line-height:1.45}
+.theme-hub .hub-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,214px),1fr));gap:15px}
+.theme-hub .hub-grid .hub-card,.theme-hub .timing-rows .hub-card{
+  min-width:0;gap:10px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)
+}
+.theme-hub .hub-card-open{
+  display:block;padding:0;width:100%;height:auto;background:transparent;border:none;border-radius:5px
+}
+.theme-hub .hub-print{padding:12px;aspect-ratio:1.92;border-radius:5px;pointer-events:none}
+.theme-hub .hub-print .hub-name{
+  max-width:76%;font-size:clamp(15px,1.65vw,22px);line-height:1.25
+}
+.theme-hub .hub-print .theme-swatches{gap:4px;padding:4px}
+.theme-hub .hub-print .theme-swatches i{width:10px;height:10px}
+.theme-hub .hub-details{gap:4px;padding:0 2px;overflow-wrap:anywhere}
+.theme-hub .hub-details strong{font-size:14px;line-height:1.35}
+.theme-hub .hub-details small{font-size:12px;line-height:1.4}
+.theme-hub .hub-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.theme-hub .hub-badges span{
+  font-size:10px;color:var(--muted);background:var(--bg);padding:2px 6px;
+  border:1px solid var(--line);border-radius:4px;line-height:1.3
+}
+.theme-hub .hub-badges span.is-current{border-color:var(--accent);color:var(--accent)}
+.theme-hub .hub-grid .hub-actions{margin-top:auto;justify-content:flex-end;padding:0 2px 2px}
+.theme-hub .hub-grid .hub-actions button{padding:6px 10px;min-height:30px;font-size:12px}
+.theme-hub .timing-rows{display:grid;gap:8px}
+.theme-hub .timing-rows .hub-card{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:11px 13px}
+.theme-hub .timing-rows .hub-details{flex:1 1 250px}
+.theme-hub .timing-rows .hub-details .hub-badges span{font-size:10px;color:var(--muted)}
+.theme-hub .hub-empty{
+  grid-column:1 / -1;min-width:0;padding:18px;
+  border:1px dashed var(--line);border-radius:8px;background:var(--surface)
+}
+.theme-hub .hub-empty h3{margin:0 0 7px;font-size:15px;font-weight:500}
+.theme-hub .hub-empty p{margin:0 0 11px;font-size:13px;line-height:1.5;color:var(--muted);max-width:64ch}
+.theme-hub .hub-empty button{padding:6px 0}
+.theme-hub .hub-empty button.secondary{padding:6px 10px}
+.theme-hub .hub-foot{margin-top:18px}
+.theme-hub [hidden]{display:none!important}
+.hub-dialog{
+  box-sizing:border-box;width:min(460px,calc(100vw - 28px));max-width:none;
+  max-height:calc(100dvh - 28px);overflow:auto;padding:20px 23px 18px
+}
+.hub-dialog .hub-print.is-detail{aspect-ratio:2.36;padding:15px}
+.hub-dialog-body{display:grid;gap:9px}
+.hub-dialog .hub-detail-note,.hub-dialog .hub-detail-status{
+  margin:0;font-size:12px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere
+}
+.hub-dialog .hub-detail-status{color:var(--text)}
+.hub-dialog .hub-detail-status:empty{display:none}
+.hub-dialog .hub-facts{margin:0;display:grid}
+.hub-dialog .hub-facts>div{
+  display:grid;grid-template-columns:72px minmax(0,1fr);gap:9px;padding:6px 0;
+  border-bottom:1px solid var(--line);font-size:12px;line-height:1.4
+}
+.hub-dialog .hub-facts dt{color:var(--muted)}
+.hub-dialog .hub-facts dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.hub-dialog .hub-dialog-actions{flex-wrap:wrap;gap:6px;margin-top:13px;padding-top:10px}
+.hub-dialog .hub-dialog-actions button{font-size:12px;padding:6px 10px;min-width:0}
+.hub-dialog .hub-dialog-actions button:disabled{opacity:.55;cursor:default}
+@media (max-width:520px){
+  .theme-hub .hub-search-controls{width:100%;flex:1 1 100%}
+  .theme-hub .hub-search-controls>input{flex:1}
+  .theme-hub .hub-section-intro{padding:10px}
+  .hub-dialog{padding:16px}
+}

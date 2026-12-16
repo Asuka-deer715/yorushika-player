@@ -13,7 +13,7 @@ function registerAuxiliaryWindows(mainWindow, defaultLanguage, diagnostics){
  function publish(){for(const win of Object.values(windows))if(win&&!win.isDestroyed())win.webContents.send('aux:state',state);}
  function open(kind){let win=windows[kind];if(win&&!win.isDestroyed()){win.show();win.focus();return;}
   const position=kind==='lyrics'?positions.load():null;
-  win=new BrowserWindow({...position,width:kind==='mini'?520:760,height:kind==='mini'?130:130,minWidth:kind==='mini'?400:360,minHeight:100,show:false,frame:false,transparent:platformAux.transparent,...(platformAux.backgroundColor?{backgroundColor:platformAux.backgroundColor}:{}),alwaysOnTop:true,resizable:true,skipTaskbar:true,webPreferences:{additionalArguments:[`--yorushika-default-language=${defaultLanguage}`],preload:path.join(__dirname,'auxiliary-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});windows[kind]=win;
+  win=new BrowserWindow({...position,width:kind==='mini'?432:760,height:kind==='mini'?84:130,minWidth:360,minHeight:kind==='mini'?78:100,show:false,frame:false,transparent:platformAux.transparent,...(platformAux.backgroundColor?{backgroundColor:platformAux.backgroundColor}:{}),alwaysOnTop:true,resizable:true,skipTaskbar:true,webPreferences:{additionalArguments:[`--yorushika-default-language=${defaultLanguage}`],preload:path.join(__dirname,'auxiliary-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});windows[kind]=win;
   if(kind==='lyrics'){
    const keepTop=()=>{if(!win.isDestroyed()){win.setAlwaysOnTop(true,'screen-saver');win.moveTop();}};
    win.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});

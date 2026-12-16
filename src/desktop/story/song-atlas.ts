@@ -3,6 +3,8 @@ import { albumCaption, enlargeArt, typesetTitle } from './atlas-jacket.js';
 import { catalogEntry } from '../search/catalog-index.js';
 import { icon } from '../components/icons.js';
 import type { Player } from '../playback/player.js';
+import type { RecoverySources } from '../online/source-recovery.js';
+import { atlasSourcePage, resolveAtlasAudio } from './atlas-playback.js';
 import { revealAtlas } from './story-animation.js';
 import { printMarkup, type PrintLayer } from './atlas-prints.js';
 import type { MediaRecord } from '../../shared/library.js';
@@ -28,6 +30,7 @@ import { canReadChapter, loadStoryUnlockState, type StoryChapterKey, type StoryL
 export interface AtlasActions {
   player: Player;
   records: MediaRecord[];
+  sources: RecoverySources;
   openRelease(id: string): void;
   mountStory(host: HTMLElement, signal: AbortSignal): void;
   mountWriting(host: HTMLElement): void;
@@ -67,7 +70,7 @@ export async function mountPlayingAtlas(host: HTMLElement, item: MediaRecord, sh
     const entry = button('open', t('作品图录'), () => show(page.album.id, page.track));
     entry.className = 'quiet now-atlas';
     entry.setAttribute('aria-haspopup', 'dialog');
-    host.insertBefore(entry, host.querySelector('#close-player'));
+    host.prepend(entry);
   } catch {
     // If local assignments or exclusions cannot be read, use the explicit album entry only.
   }
@@ -237,6 +240,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   const offsets = { songs: 0, story: 0, writing: 0 };
   let active: keyof typeof offsets = 'songs';
   function switchView(view: keyof typeof offsets) {
+    cancelLookup();
     offsets[active] = root.scrollTop;
     active = view;
     contents.open = false;
@@ -289,20 +293,66 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   const { player } = actions;
   let local = new Map<Page, MediaRecord | null>();
   const listening = new WeakMap<HTMLButtonElement, Page>();
-  function listenButton(page: Page) {
-    const listen = button('listen', '', () => {
-      const item = atlasPlayback(page, player.current, local);
-      if (!item) return;
-      if (document.querySelector('#listen-together-toggle[data-active="true"]')) {
-        notice.textContent = t('一起听时请使用播放栏。');
-        return;
-      }
-      if (document.body.classList.contains('bilibili-playing')) {
-        notice.textContent = t('请先关闭 B 站视频。');
-        return;
-      }
+  let lookup: AbortController | undefined;
+  function cancelLookup() {
+    if (lookup) {
+      lookup.abort();
+      lookup = undefined;
       notice.textContent = '';
-      listenInAtlas(player, item);
+    }
+  }
+  signal.addEventListener('abort', cancelLookup, { once: true });
+  player.addEventListener('play-request', cancelLookup, { signal });
+  player.addEventListener('transport-intent', cancelLookup, { signal });
+  player.addEventListener('source-unavailable', event => {
+    const item=(event as CustomEvent<MediaRecord>).detail;
+    if (!book.hidden && item===player.current && atlasSourcePage(item)===findPage(releaseId,track)) {
+      notice.textContent=t('关联曲目暂时无法播放，请稍后重试。');
+      syncAudio();
+    }
+  }, {signal});
+
+  function listenButton(page: Page) {
+    const listen = button('listen', '', async () => {
+      if (lookup || signal.aborted || !listen.isConnected) return;
+      function blocked() {
+        if (document.querySelector('#listen-together-toggle[data-active="true"]')) return t('一起听时请使用播放栏。');
+        if (document.body.classList.contains('bilibili-playing')) return t('请先关闭 B 站视频。');
+        return '';
+      }
+      notice.textContent = blocked();
+      if (notice.textContent) return;
+      const current = atlasPlayback(page, player.current, local);
+      if (current && current.id === player.current?.id) { listenInAtlas(player, current); return; }
+
+      const job = lookup = new AbortController();
+      listen.setAttribute('aria-busy', 'true');
+      job.signal.addEventListener('abort', () => listen.removeAttribute('aria-busy'), { once: true });
+      const missing = storyText(['未找到这个版本的可用音源。请在专辑中关联本地文件，或连接音乐账号。',
+        'この版の音源がありません。アルバムでファイルを関連付けるか、音楽サービスに接続してください。',
+        'No playable recording for this edition. Link a local file in Albums or connect a music account.']);
+      notice.textContent = storyText(['正在查找这个版本的音源…', 'この版の音源を確認中…', 'Checking this edition…']);
+      const deadline = setTimeout(() => {
+        if (job !== lookup) return;
+        cancelLookup();
+        notice.textContent = missing;
+      }, 18000);
+      try {
+        await ready;
+        if (job.signal.aborted) return;
+        const item = await resolveAtlasAudio(page, local.get(page), actions.sources, job.signal);
+        if (job.signal.aborted || !listen.isConnected || book.hidden || (modal && !modal.open)) return;
+        notice.textContent = blocked() || (item ? '' : missing);
+        if (item && !notice.textContent) listenInAtlas(player, item);
+      } catch {
+        if (!job.signal.aborted) notice.textContent = missing;
+      } finally {
+        clearTimeout(deadline);
+        if (lookup === job) {
+          listen.removeAttribute('aria-busy');
+          lookup = undefined;
+        }
+      }
     });
     listening.set(listen, page);
     return listen;
@@ -312,13 +362,12 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
     for (const control of root.querySelectorAll<HTMLButtonElement>('.atlas-listen')) {
       const page = listening.get(control)!;
       const item = atlasPlayback(page, player.current, local);
-      control.hidden = !item;
       const playing = Boolean(item && item.id === player.current?.id && !player.media.paused);
-      const label = playing ? t('暂停') : t('播放');
+      const label = playing ? t('暂停') : storyText(['播放此曲', 'この曲を再生', 'Play this song']);
       if (control.textContent !== label) {
         control.textContent = label;
         control.classList.toggle('is-playing', playing);
-        control.setAttribute('aria-label', label + ' · ' + displayCatalogTitle(page.track));
+        control.setAttribute('aria-label', [label, displayCatalogTitle(page.track), displayCatalogTitle(page.album.name)].join(' · '));
       }
     }
   }
@@ -328,8 +377,8 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
     local = atlasAudio(actions.records, rows);
     syncAudio();
   }
-  if (assignments) useAssignments(assignments);
-  else void window.collection.catalogAssignments().then(useAssignments).catch(() => { /* Manual matching remains available. */ });
+  const ready = assignments ? useAssignments(assignments) :
+    window.collection.catalogAssignments().then(useAssignments).catch(() => { /* No guessing local assignments. */ });
 
   function turn(page: Page) {
     releaseId = page.album.id;
@@ -347,6 +396,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   }
 
   function render(motion?: 'enter' | 'turn') {
+    cancelLookup();
     const current = atlasSpread(releaseId, track, previewAll)!;
     const { page, chapter, related, facing, unlocked, echoes } = current;
     const { album, index } = page;
@@ -525,7 +575,7 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
     }
   }
   window.addEventListener('story-reset', () => setPreview(false), { signal });
-  for (const name of ['play', 'pause']) player.audio.addEventListener(name, syncAudio, { signal });
+  for (const name of ['play', 'pause']) player.audio.addEventListener(name, () => { cancelLookup(); syncAudio(); }, { signal });
   player.addEventListener('play-session', syncAudio, { signal });
   window.addEventListener('story-unlock-updated', syncChapter, { signal });
   switchView('songs');

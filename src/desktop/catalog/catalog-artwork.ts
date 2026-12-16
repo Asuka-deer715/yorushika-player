@@ -4,6 +4,7 @@ import { sameSongTitle } from '../../shared/song-aliases.js';
 import {canonicalArtist,recoverySearchQuery} from '../online/track-editions.js';
 import {recoveryTrackCandidates} from '../online/track-identity.js';
 import {verifiedReleaseCovers} from './verified-release-covers.js';
+import {advanceSingleCovers} from './advance-singles.js';
 const cache = new Map<string, Promise<string>>();
 let running = 0;
 const waiting: Array<() => void> = [];
@@ -20,8 +21,9 @@ export function releaseCover(api: CollectionApi, release: Release): Promise<stri
     try {
       const saved = await window.catalogCoverCache.get(release.id).catch(() => '');
       if (saved) return saved;
-      const verified=verifiedReleaseCovers[release.id];
+      const verified=advanceSingleCovers[release.id] ?? verifiedReleaseCovers[release.id];
       if(verified){try{return await window.catalogCoverCache.save(release.id,verified);}catch{/* 官方图暂不可达时再查平台。 */}}
+      if (release.advanceSingleOf) return '';
       const title = baseTitle(release.tracks[0] ?? release.name);
       const artist = release.artist ?? (release.category === 'band' ? 'ヨルシカ' : release.category === 'nbuna' ? 'n-buna' : release.category === 'suis' ? 'suis' : '');
       const candidates = await api.searchPlatformLyrics('netease', title, artist).catch(()=>[]);

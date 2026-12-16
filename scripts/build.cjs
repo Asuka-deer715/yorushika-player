@@ -8,7 +8,7 @@ if (!fs.existsSync(path.join(modules, 'typescript'))) {
   modules = path.resolve(path.dirname(local.electronBinary), '../..');
 }
 const ts = require(path.join(modules, 'typescript'));
-const files = ['platform', 'online/online-sources-ipc', 'collection/collection-store', 'collection/collection-ipc', 'library/library-store', 'library/library-service', 'library/library-ipc', 'preload'].map(name => path.join(root, 'src/main', name + '.ts'));
+const files = ['platform', 'online/online-sources-ipc', 'collection/collection-store', 'collection/collection-ipc', 'library/library-store', 'library/library-service', 'library/library-ipc', 'ffmpeg/ffmpeg-ipc', 'preload'].map(name => path.join(root, 'src/main', name + '.ts'));
 const options = {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
   moduleResolution: ts.ModuleResolutionKind.Node10, ignoreDeprecations: '6.0',
@@ -31,7 +31,7 @@ if (diagnostics.length) {
 }
 
 // Preserve imported zero-dependency browser JS partners alongside the TS renderer graph.
-const uiOptions = { ...options, allowJs: true, checkJs: false, module: ts.ModuleKind.ES2022, outDir: path.join(root, 'dist/browser') };
+const uiOptions = { ...options, allowJs: true, checkJs: false, module: ts.ModuleKind.ESNext, resolveJsonModule:true, allowSyntheticDefaultImports:true, outDir: path.join(root, 'dist/browser') };
 const ui = ts.createProgram([path.join(root, 'src/desktop/app.ts')], uiOptions);
 const uiResult = ui.emit();
 const uiErrors = ts.getPreEmitDiagnostics(ui).concat(uiResult.diagnostics);

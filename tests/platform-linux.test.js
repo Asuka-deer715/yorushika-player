@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const {
   appIconPath,
   ffmpegExecutableName,
-  resolveFfmpegBinary,
+  ffmpegCandidates,
   biliCacheCandidateRoots,
   mainWindowFrameOptions,
   linuxTrayLikelyHidden,
@@ -22,42 +22,17 @@ test('appIconPath 在 Windows 使用 elma.ico，在 Linux/macOS 使用 elma.png'
   assert.equal(appIconPath('darwin', assets), path.join(assets, 'elma.png'));
 });
 
-test('ffmpegExecutableName 与 resolveFfmpegBinary 正确区分 Windows 与 Linux 打包/开发路径', () => {
+test('ffmpegExecutableName 与候选路径区分 Windows 与 Linux', () => {
   assert.equal(ffmpegExecutableName('win32'), 'ffmpeg.exe');
   assert.equal(ffmpegExecutableName('linux'), 'ffmpeg');
-
-  assert.equal(
-    resolveFfmpegBinary({ isPackaged: false, env: {}, platform: 'linux' }),
-    'ffmpeg',
-  );
-  assert.equal(
-    resolveFfmpegBinary({ isPackaged: false, env: { YORUSHIKA_FFMPEG: '/usr/local/bin/ffmpeg' }, platform: 'linux' }),
-    '/usr/local/bin/ffmpeg',
-  );
-  assert.equal(
-    resolveFfmpegBinary({ isPackaged: true, resourcesPath: '/opt/yorushika/resources', env: {}, platform: 'win32' }),
-    path.join('/opt/yorushika/resources', 'ffmpeg', 'ffmpeg.exe'),
-  );
-  assert.equal(
-    resolveFfmpegBinary({
-      isPackaged: true,
-      resourcesPath: '/opt/yorushika/resources',
-      env: {},
-      platform: 'linux',
-      fileExists: target => target === path.join('/opt/yorushika/resources', 'ffmpeg', 'ffmpeg'),
-    }),
-    path.join('/opt/yorushika/resources', 'ffmpeg', 'ffmpeg'),
-  );
-  assert.equal(
-    resolveFfmpegBinary({
-      isPackaged: true,
-      resourcesPath: '/opt/yorushika/resources',
-      env: {},
-      platform: 'linux',
-      fileExists: () => false,
-    }),
-    'ffmpeg',
-  );
+  assert.deepEqual(ffmpegCandidates({ isPackaged: false, env: {}, platform: 'linux' }), []);
+  assert.deepEqual(ffmpegCandidates({ isPackaged: true, resourcesPath: '/opt/resources', env: {
+    YORUSHIKA_FFMPEG: '/usr/local/bin/ffmpeg', PATH: '/usr/bin:.:relative',
+  }, platform: 'linux' }), [
+    { path: '/usr/local/bin/ffmpeg', source: 'environment' },
+    { path: '/opt/resources/ffmpeg/ffmpeg', source: 'bundled' },
+    { path: '/usr/bin/ffmpeg', source: 'path' },
+  ]);
 });
 
 test('biliCacheCandidateRoots 在 Linux 不包含 Windows 盘符路径并包含 Linux 候选路径', () => {

@@ -1,6 +1,7 @@
 export type VideoCategory = 'official'|'live'|'unclassified';
 export interface AudioInfo {path:string;format:string|null;codec:string|null;sampleRate:number|null;bitDepth:number|null;channels:string|null;bitrate:number|null}
 export type MediaKind = 'audio' | 'mv';
+export interface CatalogTags {artist:string;album:string;title:string}
 export interface MediaRecord {
   id: string;
   name: string;
@@ -14,6 +15,7 @@ export interface MediaRecord {
   videoCategory?: VideoCategory;
   selfMade?: boolean;
   sourcePath?: string;
+  catalogTags?: CatalogTags;
 }
 export interface ImportResult {
   items: MediaRecord[];
@@ -25,6 +27,7 @@ export interface ImportResult {
 export interface LibraryApi {
   audioInfo(id:string):Promise<AudioInfo>;
   list(): Promise<MediaRecord[]>;
+  rescanCatalogTags():Promise<MediaRecord[]>;
   rename(id:string,name:string):Promise<MediaRecord[]>;
   removeVideo(id:string):Promise<MediaRecord[]>;
   removeMedia(id:string):Promise<MediaRecord[]>;

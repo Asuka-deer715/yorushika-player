@@ -1,9 +1,8 @@
 import type { MediaRecord } from '../../shared/library.js';
 import type { TogetherTrack } from '../../shared/listen-together.js';
-import { sameSongTitle, songKey } from '../../shared/song-aliases.js';
-import { matchingVideos } from '../playback/mv-matching.js';
-import { findCatalogOnlineMatch } from './catalog-online-match.js';
-import { matchOnlineTrack } from './playback-fallback.js';
+import { songKey } from '../../shared/song-aliases.js';
+import { localRecording } from '../../shared/media-name.js';
+import { recoveryTrackCandidates } from './track-identity.js';
 
 /** 清理控制字符并限制最大长度，满足主进程 protocol.cjs 的严格字段白名单校验。 */
 export function sanitizeTogetherText(value: string, maxLength = 160): string {
@@ -113,10 +112,11 @@ export async function resolveRecordNeteaseId(
   const cachedById = cache.get(item.id);
   if (isValidNeteaseSongId(cachedById)) return cachedById;
 
-  const { artist, title } = parseArtistAndTitle(item.name);
-  if (!title || title === '未知曲目') return null;
+  const identity = roomRecording(item);
+  if (!identity.title || !identity.artist) return null;
+  const { artist, title, album } = identity;
 
-  const titleCacheKey = `meta:${songKey(title) || title.toLowerCase()}::${artist.toLowerCase()}`;
+  const titleCacheKey = 'meta:v2:' + JSON.stringify([title.normalize('NFKC').toLowerCase(), artist.normalize('NFKC').toLowerCase(), albumKey(album)]);
   const cachedByMeta = cache.get(titleCacheKey);
   if (isValidNeteaseSongId(cachedByMeta)) {
     cache.set(item.id, cachedByMeta);
@@ -134,9 +134,9 @@ export async function resolveRecordNeteaseId(
         album: c.album ?? '',
         cover: '',
       }));
-    const strictHit =
-      matchOnlineTrack(normalized, title, artist) ??
-      findCatalogOnlineMatch(normalized, title, artist || 'ヨルシカ');
+    const verified = recoveryTrackCandidates(normalized, title, artist, album);
+    const edition = album ? verified.filter(track => albumKey(track.album) === albumKey(album)) : [];
+    const strictHit = edition.length === 1 ? edition[0] : verified.length === 1 ? verified[0] : undefined;
     if (strictHit && isValidNeteaseSongId(strictHit.id)) {
       cache.set(item.id, strictHit.id);
       cache.set(titleCacheKey, strictHit.id);
@@ -153,31 +153,34 @@ export async function resolveRecordNeteaseId(
  * 命中本地音频（或本地 MV）时零流媒体消耗直接播放本机收藏。
  */
 export function matchLocalTogetherRecord(track: TogetherTrack, records: MediaRecord[]): MediaRecord | null {
-  const availableAudio = records.filter(r => r.kind === 'audio' && !r.missing);
-  const queryTitle = track.title.trim();
-  if (!queryTitle || queryTitle === '网易云曲目') return null;
-
-  // 1. 先利用曲名与中日英别名匹配器检索本地音频候选
-  const audioHits = matchingVideos(queryTitle, availableAudio);
-  if (audioHits.length === 1) return audioHits[0];
-  if (audioHits.length > 1) {
-    const artistNorm = track.artist.trim().toLowerCase();
-    if (artistNorm) {
-      const exactArtist = audioHits.find(item => item.name.toLowerCase().includes(artistNorm));
-      if (exactArtist) return exactArtist;
-    }
-    return audioHits[0];
+  const title = track.title.trim(), artist = track.artist.trim(), album = track.album?.trim();
+  if (!title || title === '网易云曲目' || !artist) return null;
+  const local = records.filter(record =>
+    !record.missing && record.url && !/^(?:netease|qq|kugou|online):/.test(record.id)
+  );
+  for (const kind of ['audio', 'mv'] as const) {
+    const candidates = local.filter(record => record.kind === kind).flatMap(record => {
+      const identity = roomRecording(record);
+      if (!identity.title || !identity.artist) return [];
+      if (album && identity.album && albumKey(identity.album) !== albumKey(album)) return [];
+      return [{ id: record.id, title: identity.title, artist: identity.artist, album: identity.album, record }];
+    });
+    const verified = recoveryTrackCandidates(candidates, title, artist, album);
+    if (verified.length > 1) return null;
+    if (verified.length === 1) return local.find(record => record.id === verified[0].id) ?? null;
   }
+  return null;
+}
 
-  // 2. 补充带歌手拼接的别名等价兜底匹配
-  const fallbackAudio = availableAudio.find(item => {
-    const parsed = parseArtistAndTitle(item.name);
-    return sameSongTitle(parsed.title, queryTitle) || songKey(parsed.title) === songKey(queryTitle);
+const albumKey = (album?: string) => (album ?? '').normalize('NFKC').trim().toLowerCase();
+
+function roomRecording(item: MediaRecord): {title:string;artist:string;album?:string} {
+  const verified = item.catalogTags ?? item.actualTrack ?? item.routing;
+  if (verified) return verified;
+  const removeVideoExtension = (value:string) => value.replace(/\.(mp4|mkv|webm|mov)$/i, '');
+  const identity = localRecording({
+    name: removeVideoExtension(item.name),
+    sourcePath: item.sourcePath ? removeVideoExtension(item.sourcePath) : undefined,
   });
-  if (fallbackAudio) return fallbackAudio;
-
-  // 3. 若本机未导入纯音频但导入了同曲本地 MV，也可直接用于跟听
-  const availableMv = records.filter(r => r.kind === 'mv' && !r.missing);
-  const mvHits = matchingVideos(queryTitle, availableMv);
-  return mvHits[0] ?? null;
+  return { ...identity, artist: identity.artist ?? '' };
 }

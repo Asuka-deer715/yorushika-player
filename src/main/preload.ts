@@ -1,9 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LibraryApi } from '../shared/library';
+import type { FfmpegApi } from '../shared/ffmpeg';
+import type { FfmpegDownloadApi } from '../shared/ffmpeg-download';
+import type { RoomAfterglowFontApi } from '../shared/room-afterglow-font';
+import type { SongVideoBackgroundApi } from '../shared/song-video-background';
+import type { FilmPackApi } from '../shared/film-pack';
 
 const library: LibraryApi = {
   audioInfo:id=>ipcRenderer.invoke('library:audio-info',id),
   list: () => ipcRenderer.invoke('library:list'),
+  rescanCatalogTags:()=>ipcRenderer.invoke('library:rescan-catalog-tags'),
   rename:(id,name)=>ipcRenderer.invoke('library:rename',id,name),
   removeVideo:id=>ipcRenderer.invoke('library:remove-video',id),
   removeMedia:id=>ipcRenderer.invoke('library:remove-media',id),
@@ -19,6 +25,37 @@ const library: LibraryApi = {
   relink: id => ipcRenderer.invoke('library:relink', id),
 };
 contextBridge.exposeInMainWorld('library', library);
+const ffmpeg: FfmpegApi = {
+  status: () => ipcRenderer.invoke('ffmpeg:status'),
+  choose: () => ipcRenderer.invoke('ffmpeg:choose'),
+  reset: () => ipcRenderer.invoke('ffmpeg:reset'),
+  openDownload: () => ipcRenderer.invoke('ffmpeg:open-download'),
+};
+contextBridge.exposeInMainWorld('ffmpeg', ffmpeg);
+const ffmpegDownload: FfmpegDownloadApi = {
+  state: () => ipcRenderer.invoke('ffmpeg-download:state'),
+  start: () => ipcRenderer.invoke('ffmpeg-download:start'),
+  cancel: () => ipcRenderer.invoke('ffmpeg-download:cancel'),
+};
+contextBridge.exposeInMainWorld('ffmpegDownload', ffmpegDownload);
+const songVideoBackground: SongVideoBackgroundApi = {
+  get: id => ipcRenderer.invoke('song-video-background:get',id),
+  pick: id => ipcRenderer.invoke('song-video-background:pick',id),
+  clear: id => ipcRenderer.invoke('song-video-background:clear',id),
+};
+contextBridge.exposeInMainWorld('songVideoBackground',songVideoBackground);
+const filmPack:FilmPackApi={
+  list:()=>ipcRenderer.invoke('film-pack:list'),
+  install:()=>ipcRenderer.invoke('film-pack:install'),
+  apply:(songId,imageId)=>ipcRenderer.invoke('film-pack:apply',songId,imageId),
+};
+contextBridge.exposeInMainWorld('filmPack',filmPack);
+const roomAfterglowFont:RoomAfterglowFontApi={
+  get:id=>ipcRenderer.invoke('room-afterglow-font:get',id),
+  install:id=>ipcRenderer.invoke('room-afterglow-font:install',id),
+  cancel:id=>ipcRenderer.invoke('room-afterglow-font:cancel',id),
+};
+contextBridge.exposeInMainWorld('roomAfterglowFont',roomAfterglowFont);
 contextBridge.exposeInMainWorld('interfacePreferences', {
   defaultLanguage: process.argv.includes('--yorushika-default-language=zh-TW') ? 'zh-TW' : 'zh-CN',
   setLanguage: (language: string) => ipcRenderer.send('window:interface-language', language),
@@ -125,6 +162,12 @@ const catalogUpdates: CatalogUpdatesApi = {
   sync: () => ipcRenderer.invoke('catalog:remote-updates'),
 };
 contextBridge.exposeInMainWorld('catalogUpdates', catalogUpdates);
+const themeHub:import('../shared/theme-pack').ThemeHubApi = {
+  list: () => ipcRenderer.invoke('theme-hub:list'),
+  exportPack: pack => ipcRenderer.invoke('theme-hub:export', pack),
+  exportTimingPack: pack => ipcRenderer.invoke('theme-hub:export-timing',pack),
+};
+contextBridge.exposeInMainWorld('themeHub',themeHub);
 const communityFanart: CommunityFanartApi = {
   list: () => ipcRenderer.invoke('fanart:community-list'),
   openSubmit: () => ipcRenderer.invoke('fanart:open-submit'),
@@ -150,3 +193,13 @@ const lyricCardAssets: LyricCardAssetsApi = {
 };
 contextBridge.exposeInMainWorld('projectLinks', projectLinks);
 contextBridge.exposeInMainWorld('lyricCardAssets', lyricCardAssets);
+contextBridge.exposeInMainWorld('localKana', {
+  ready: () => ipcRenderer.invoke('local-kana:ready'),
+  install: () => ipcRenderer.invoke('local-kana:install'),
+  annotate: (lines: string[]) => ipcRenderer.invoke('local-kana:annotate', lines),
+});
+
+contextBridge.exposeInMainWorld('onlineLyricDictionary', {
+  lookUp: (term:string) => ipcRenderer.invoke('lyric-word:online',term),
+  openSource: (revision:number) => ipcRenderer.invoke('lyric-word:source',revision),
+});

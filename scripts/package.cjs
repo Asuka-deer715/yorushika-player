@@ -4,12 +4,12 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const metadata = require('../package.json');
 const { fontFiles, copyFonts } = require('./package-fonts.cjs');
+const { configuredWindowsFfmpeg, copyWindowsFfmpeg } = require('./package-ffmpeg-windows.cjs');
+const ffmpeg = configuredWindowsFfmpeg();
 const local = path.join(root, '.local-electron.json');
 const executable = process.env.ELECTRON_BINARY || (fs.existsSync(path.join(root, 'node_modules/electron')) ? require(path.join(root, 'node_modules/electron')) : JSON.parse(fs.readFileSync(local, 'utf8')).electronBinary);
 const build = spawnSync(process.execPath, [path.join(__dirname, 'build.cjs')], { stdio: 'inherit' });
 if (build.status !== 0) process.exit(build.status || 1);
-const ffmpeg = process.env.YORUSHIKA_FFMPEG;
-if (!ffmpeg || !path.isAbsolute(ffmpeg) || !fs.existsSync(ffmpeg)) throw new Error('请通过 YORUSHIKA_FFMPEG 指定现有 ffmpeg.exe 的绝对路径');
 const suffix = process.env.YORUSHIKA_RELEASE_SUFFIX || '';
 if (suffix && !/^[a-zA-Z0-9.-]+$/.test(suffix)) throw new Error('Invalid release suffix');
 const destination = path.join(root, 'release', `Yorushika-${metadata.version}${suffix ? '-' + suffix : ''}-win-x64`);
@@ -32,10 +32,7 @@ for(const line of dependencies.stdout.split(/\r?\n/).slice(1).filter(Boolean)){
  if(!relative||relative.startsWith('..')||path.isAbsolute(relative))throw new Error('无效的依赖路径');
  const target=path.join(app,'node_modules',relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.cpSync(source,target,{recursive:true});
 }
-const ffmpegDir = path.join(destination, 'resources', 'ffmpeg');
-fs.mkdirSync(ffmpegDir, { recursive: true });
-fs.copyFileSync(ffmpeg, path.join(ffmpegDir, 'ffmpeg.exe'));
-for (const name of ['NOTICE.txt', 'COPYING.GPLv3']) { const file = path.join(path.dirname(ffmpeg), name); if (fs.existsSync(file)) fs.copyFileSync(file, path.join(ffmpegDir, name)); }
+if (!copyWindowsFfmpeg(ffmpeg, destination)) console.log('Windows 发行包未内置 FFmpeg；普通播放不依赖此组件。');
 fs.copyFileSync(path.join(root, 'dist/package.json'), path.join(app, 'dist/package.json'));
 fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: metadata.name, productName: 'Yorushika', version: metadata.version, main: metadata.main, type: 'module' }));
 // Keep the approved visual assets in the application bundle.

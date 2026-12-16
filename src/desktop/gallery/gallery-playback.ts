@@ -28,7 +28,7 @@ export function galleryTrack(id:string,name:string):GalleryTrack|null {
  }
  if(!title)return null;
  // 整张画集/专辑没有唯一“画中歌曲”，明确以发行目录首曲为入口，不随机选曲。
- const matches=releases.filter(row=>album?normalize(row.name)===normalize(title):(row.tracks.some(track=>normalize(track)===normalize(title))||(row.tracks.length===1&&normalize(row.name)===normalize(title))));
+ const matches=releases.filter(row=>album?!row.advanceSingleOf&&normalize(row.name)===normalize(title):(row.tracks.some(track=>normalize(track)===normalize(title))||(row.tracks.length===1&&normalize(row.name)===normalize(title))));
  const targets=matches.flatMap(row=>{
   const artist=artistOf(row),song=album?row.tracks[0]:row.tracks.find(track=>normalize(track)===normalize(title))??(row.tracks.length===1?title:undefined);
   return artist&&song?[{title:song,artist,...(album?{album:row.album??row.name}:{})}]:[];

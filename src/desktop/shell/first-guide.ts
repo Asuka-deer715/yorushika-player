@@ -3,6 +3,7 @@ export async function scheduleFirstGuide(options: {
   demo: boolean;
   pending: () => Promise<boolean>;
   complete: () => Promise<void>;
+  returning?: () => void;
   show: (persist:boolean, done?:()=>void) => void;
   schedule: (callback:()=>void, delay:number) => void;
 }): Promise<void> {
@@ -10,4 +11,5 @@ export async function scheduleFirstGuide(options: {
   let pending = false;
   try { pending = await options.pending(); } catch { return; }
   if (pending) options.schedule(()=>options.show(true,()=>{void options.complete().catch(()=>{});}), 1800);
+  else options.returning?.();
 }

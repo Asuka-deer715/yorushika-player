@@ -6,7 +6,7 @@ import {favoriteReleases} from './catalog-favorites.js';
 import {addAlbumToPlaylist} from './album-playlist.js';
 import {mountCatalogGrid} from './catalog-grid.js';
 import {mountCatalogTimeline} from './catalog-timeline.js';
-import {catalogExcluded,excludeCatalogMatch,hasCatalogExclusions,restoreCatalogMatches} from './catalog-exclusions.js';
+import {catalogExcluded,excludeCatalogMatch,restoreCatalogMatches} from './catalog-exclusions.js';
 import {playlistSongMenu} from '../playlists/playlist-song-menu.js';
 import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {t,formatText} from '../localization/i18n.js';
@@ -16,7 +16,8 @@ import {hasVerifiedOfficialVideo} from './official-mv.js';
 import type {CatalogVideo} from '../../shared/collection.js';
 import {enhanceSelect} from '../components/soft-select.js';
 import type {CatalogAssignment} from '../../shared/collection.js';
-import {catalogMatches} from './catalog-matching.js';
+import {catalogMatchWithOverrides} from './catalog-matching.js';
+import {CatalogRematch,catalogPendingMessage,catalogRemainder} from './catalog-rematch.js';
 import {releaseCover} from './catalog-artwork.js';
 import type {CollectionApi} from '../../shared/collection.js';
 import {releases,type Category,type Release} from './catalog-data.js';
@@ -31,18 +32,49 @@ const categoryIntro:Record<Category,{title:string;description:string}>={
 };
 export class CatalogView {
  private cleanup:()=>void=()=>{};private favoritesOnly=false;
+ private rematch:CatalogRematch;
+ private assignmentsReady=false;
+ private activeOther?: {host:HTMLElement;records:MediaRecord[]};
  reset(){this.cleanup();this.selected=null;this.category='band';}
  private category:Category|'other'='band';private selected:Release|null=null;private assignments:CatalogAssignment[]=[];private videos:CatalogVideo[]=[];private loaded=false;
- private matches(record:MediaRecord,release:Release,track:string){if(catalogExcluded(record.id,release.id,track))return false;const assigned=this.assignments.find(item=>item.mediaId===record.id);return assigned?assigned.releaseId===release.id&&assigned.track===track:catalogMatches(record,release,track);}
+ private matches(record:MediaRecord,release:Release,track:string){return catalogMatchWithOverrides(record,release,track,this.assignments.find(item=>item.mediaId===record.id),catalogExcluded(record.id,release.id,track));}
  openRelease(id:string){const release=releases.find(item=>item.id===id);if(release){this.category=release.category;this.selected=release;}}
  constructor(private play:(item:MediaRecord,queue:MediaRecord[])=>void,private api:CollectionApi,private playOnline:(title:string,artist:string,album?:string,queue?:MediaRecord[],index?:number)=>void,private playOnlineMv:(title:string,artist:string,releaseId?:string)=>void,
-  private showAtlas:(releaseId:string,track:string)=>void){}
+  private showAtlas:(releaseId:string,track:string)=>void,rescanTags:()=>Promise<MediaRecord[]>){this.rematch=new CatalogRematch(rescanTags);}
  mount(host:HTMLElement,records:MediaRecord[]){
-  if(!this.loaded){this.loaded=true;void Promise.all([this.api.catalogAssignments(),this.api.catalogVideos()]).then(([items,videos])=>{this.assignments=items;this.videos=videos;if(host.isConnected)this.mount(host,records)}).catch(()=>{this.loaded=false;if(host.isConnected)host.textContent=t('无法读取手动归类，请重新打开作品目录。');});}
+  if(!this.loaded){this.loaded=true;void Promise.all([this.api.catalogAssignments(),this.api.catalogVideos()]).then(([items,videos])=>{this.assignments=items;this.videos=videos;this.assignmentsReady=true;const current=this.activeOther;if(current?.host.isConnected)this.mount(current.host,current.records);else if(host.isConnected)this.mount(host,records)}).catch(()=>{this.loaded=false;if(host.isConnected)host.textContent=t('无法读取手动归类，请重新打开作品目录。');});}
+  this.activeOther=this.category==='other'?{host,records}:undefined;
   this.cleanup();this.cleanup=()=>{};host.replaceChildren();const heading=document.createElement('h1');heading.textContent=this.selected?displayCatalogTitle(this.selected.name):(this.category==='other'?t('其他'):categoryIntro[this.category].title);host.append(heading);
   if(!this.selected){const note=document.createElement('p');note.textContent=this.category==='other'?t('尚未匹配到作品目录的本地歌曲。'):categoryIntro[this.category].description;host.append(note);
   const tabs=document.createElement('div');tabs.className='catalog-tabs';for(const [id,label] of [...categories,['other','其他'] as const]){const button=document.createElement('button');button.className='quiet';button.textContent=t(label);button.setAttribute('aria-pressed',String(this.category===id));button.onclick=()=>{this.category=id;this.selected=null;this.mount(host,records)};tabs.append(button);}host.append(tabs);}
-  if(this.category==='other'){const other=records.filter(record=>record.kind==='audio'&&!releases.some(release=>release.tracks.some(track=>this.matches(record,release,track))));if(!other.length){const hint=document.createElement('p');hint.textContent=t('没有未匹配的本地歌曲。');host.append(hint);}for(const item of other){const row=document.createElement('div');row.className='catalog-track';const name=document.createElement('span');name.textContent=item.name;const play=document.createElement('button');play.className='quiet';play.textContent=item.missing?t('文件不可用'):t('播放');play.disabled=false;play.onclick=()=>this.play(item,other.filter(record=>!record.missing));const assign=document.createElement('button');assign.className='quiet';assign.textContent=t('归类到作品');assign.onclick=()=>this.showAssignment(host,records,item,row);const actions=document.createElement('div');actions.className='catalog-track-actions';if(hasCatalogExclusions(item.id)){const restore=document.createElement('button');restore.className='quiet';restore.textContent=t('恢复自动匹配');restore.onclick=()=>{restoreCatalogMatches(item.id);this.mount(host,records);};actions.append(restore);}actions.append(assign,play,playlistSongMenu(this.api,item.id,message=>{this.reportMessage(host,message);}));row.append(name,actions);host.append(row);}return;}
+  if(this.category==='other'){
+   const {pending}=catalogRemainder(records,this.assignments);
+   this.rematch.mount(host,this.assignmentsReady,pending,()=>this.assignments,next=>{
+    const current=this.activeOther;
+    if(current?.host.isConnected && this.category==='other')this.mount(current.host,next??current.records);
+   });
+   const playable=pending.map(item=>item.record).filter(item=>!item.missing);
+   for(const pendingItem of pending){
+    const item=pendingItem.record;
+    const row=document.createElement('div');row.className='catalog-track';
+    const text=document.createElement('div');
+    const name=document.createElement('div');name.textContent=item.name;
+    const reason=document.createElement('small');reason.textContent=catalogPendingMessage(pendingItem);
+    text.append(name,reason);
+    const play=document.createElement('button');play.className='quiet';play.textContent=item.missing?t('文件不可用'):t('播放');
+    play.onclick=()=>this.play(item,playable);
+    const assign=document.createElement('button');assign.className='quiet';assign.textContent=t('归类到作品');
+    assign.onclick=()=>this.showAssignment(host,records,item,row);
+    const actions=document.createElement('div');actions.className='catalog-track-actions';
+    if(pendingItem.excluded){
+     const restore=document.createElement('button');restore.className='quiet';restore.textContent=t('恢复自动匹配');
+     restore.onclick=()=>{restoreCatalogMatches(item.id);this.mount(host,records);};actions.append(restore);
+    }
+    actions.append(assign,play,playlistSongMenu(this.api,item.id,message=>this.reportMessage(host,message)));
+    row.append(text,actions);host.append(row);
+   }
+   return;
+  }
   if(this.selected){const release=this.selected;const back=document.createElement('button');back.className='quiet';back.textContent=t('返回作品列表');back.onclick=()=>{this.selected=null;this.mount(host,records)};host.append(back);const scroll=host.closest('main');const topButton=document.createElement('button');topButton.className='catalog-back-to-top';topButton.type='button';topButton.setAttribute('aria-label',t('回到顶部'));topButton.title=t('回到顶部');topButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';topButton.hidden=true;host.append(topButton);topButton.onclick=()=>scroll?.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});const syncTop=()=>{if(!back.isConnected){scroll?.removeEventListener('scroll',syncTop);return;}const bounds=scroll?.getBoundingClientRect();topButton.hidden=back.getBoundingClientRect().bottom>=(bounds?.top??0);};scroll?.addEventListener('scroll',syncTop,{passive:true});this.cleanup=()=>scroll?.removeEventListener('scroll',syncTop);requestAnimationFrame(syncTop);const detail=document.createElement('section');detail.className='catalog-detail-intro';const artwork=document.createElement('div');artwork.className='catalog-detail-art';const cover=document.createElement('img');cover.className='catalog-detail-cover';
    if (hasSongAtlas(release.id, release.tracks[0])) {
     // If a remote cover fails, keep the local illustration available.
@@ -57,8 +89,9 @@ export class CatalogView {
     };
    }
    cover.src=OFFICIAL_MARK_DATA_URL;cover.alt=formatText('{1} 封面',displayCatalogTitle(release.name));artwork.append(cover);void releaseCover(this.api,release).then(url=>{if(url&&cover.isConnected){cover.src=url;cover.classList.add('has-artwork');}});const info=document.createElement('div');info.className='catalog-detail-copy';const title=document.createElement('h2');title.textContent=t('关于这张作品');const description=document.createElement('p');description.textContent=describeRelease(release,'catalog');const meta=document.createElement('p');meta.className='catalog-detail-meta';meta.textContent=formatText('发行日期 · {1}　 /　 曲目 · {2}',release.date,release.tracks.length);
-   const collection = collections[release.id] ?? release.album;
-   const byline = release.credit?.replace('致敬专辑', uiTextTW('致敬专辑')) ?? release.artist;
+   const parentAlbum = releases.find(row => row.id === release.advanceSingleOf);
+   const collection = parentAlbum?.name ?? collections[release.id] ?? release.album;
+   const byline = release.advanceSingleOf ? uiTextTW('先行数字单曲') : release.credit?.replace('致敬专辑', uiTextTW('致敬专辑')) ?? release.artist;
    if (byline) {
     const credit = document.createElement('p');
     credit.textContent = [byline, collection !== release.name ? collection : ''].filter(Boolean).join(' · ');
@@ -75,7 +108,7 @@ export class CatalogView {
     appleLink.onclick = () => { void window.playlistImport?.openExternal(appleUrl); };
     info.append(appleLink);
    }
-   detail.append(artwork,info);host.append(detail);const list=document.createElement('div');list.className='catalog-track-list';const playable=release.tracks.flatMap(track=>records.filter(record=>!record.missing&&this.matches(record,release,track)));const albumArtist=release.artist??(release.category==='band'?'ヨルシカ':release.category==='nbuna'?'n-buna':release.category==='suis'?'suis':'');const albumQueue=buildAlbumQueue(release.id,release.name,albumArtist,release.tracks,track=>playable.filter(item=>this.matches(item,release,track)));const addAlbum=document.createElement('button');addAlbum.type='button';addAlbum.className='quiet catalog-add-album';addAlbum.textContent=t('收藏到歌单');addAlbum.onclick=()=>{const ids=release.tracks.map(track=>playable.find(item=>item.kind==='audio'&&this.matches(item,release,track))?.id).filter((id):id is string=>!!id);if(!ids.length){this.reportMessage(host,t('请先导入并匹配专辑中的本地歌曲。'));return;}void addAlbumToPlaylist(this.api,release.name,[...new Set(ids)],release.tracks.length,message=>this.reportMessage(host,message)).catch(()=>this.reportMessage(host,t('无法读取歌单，请重试。')));};host.append(addAlbum);for(const [index,track] of release.tracks.entries()){const row=document.createElement('div');row.className='catalog-track';const label=document.createElement('span');label.textContent=String(index+1).padStart(2,'0')+'  '+displayCatalogTitle(track);row.append(label);const actions=document.createElement('div');actions.className='catalog-track-actions';row.append(actions);const matches=playable.filter(item=>this.matches(item,release,track));if(release.category==='band'&&hasVerifiedOfficialVideo(track)){const official=document.createElement('small');official.textContent=t('有官方 MV');official.title=t('依据乐队官方网站公开资料；并非完整名单');actions.append(official);}if(!matches.length){const status=document.createElement('small');status.textContent=t('待收录');actions.append(status);const search=document.createElement('button');search.className='quiet';search.textContent=t('在线收听');search.onclick=()=>this.playOnline(track,albumArtist,release.name,albumQueue,index);actions.append(search);}else for(const item of matches){const play=document.createElement('button');play.className='quiet catalog-match-play';play.textContent=matches.length>1?`${t('核对并播放')} · ${matches.indexOf(item)+1}`:t('核对并播放');play.title=matches.length>1&&item.sourcePath?`${t('已匹配本地文件：')}${item.name}\n${item.sourcePath}`:`${t('已匹配本地文件：')}${item.name}`;play.setAttribute('aria-label',`${t('核对并播放')}：${item.name}`);play.onclick=()=>this.play(item,albumQueue.map((row,i)=>i===index?item:row));actions.append(play);}
+   detail.append(artwork,info);host.append(detail);const list=document.createElement('div');list.className='catalog-track-list';const playable=release.tracks.flatMap(track=>records.filter(record=>!record.missing&&this.matches(record,release,track)));const albumArtist=release.artist??(release.category==='band'?'ヨルシカ':release.category==='nbuna'?'n-buna':release.category==='suis'?'suis':'');const albumQueue=buildAlbumQueue(release.id,release.album??release.name,albumArtist,release.tracks,track=>playable.filter(item=>this.matches(item,release,track)));const addAlbum=document.createElement('button');addAlbum.type='button';addAlbum.className='quiet catalog-add-album';addAlbum.textContent=t('收藏到歌单');addAlbum.onclick=()=>{const ids=release.tracks.map(track=>playable.find(item=>item.kind==='audio'&&this.matches(item,release,track))?.id).filter((id):id is string=>!!id);if(!ids.length){this.reportMessage(host,t('请先导入并匹配专辑中的本地歌曲。'));return;}void addAlbumToPlaylist(this.api,release.name,[...new Set(ids)],release.tracks.length,message=>this.reportMessage(host,message)).catch(()=>this.reportMessage(host,t('无法读取歌单，请重试。')));};host.append(addAlbum);for(const [index,track] of release.tracks.entries()){const row=document.createElement('div');row.className='catalog-track';const label=document.createElement('span');label.textContent=String(index+1).padStart(2,'0')+'  '+displayCatalogTitle(track);row.append(label);const actions=document.createElement('div');actions.className='catalog-track-actions';row.append(actions);const matches=playable.filter(item=>this.matches(item,release,track));if(release.category==='band'&&hasVerifiedOfficialVideo(track)){const official=document.createElement('small');official.textContent=t('有官方 MV');official.title=t('依据乐队官方网站公开资料；并非完整名单');actions.append(official);}if(!matches.length){const status=document.createElement('small');status.textContent=t('待收录');actions.append(status);const search=document.createElement('button');search.className='quiet';search.textContent=t('在线收听');search.onclick=()=>this.playOnline(track,albumArtist,release.album??release.name,albumQueue,index);actions.append(search);}else for(const item of matches){const play=document.createElement('button');play.className='quiet catalog-match-play';play.textContent=matches.length>1?`${t('核对并播放')} · ${matches.indexOf(item)+1}`:t('核对并播放');play.title=matches.length>1&&item.sourcePath?`${t('已匹配本地文件：')}${item.name}\n${item.sourcePath}`:`${t('已匹配本地文件：')}${item.name}`;play.setAttribute('aria-label',`${t('核对并播放')}：${item.name}`);play.onclick=()=>this.play(item,albumQueue.map((row,i)=>i===index?item:row));actions.append(play);}
    if (hasSongAtlas(release.id, track)) {
     const atlas = document.createElement('button');
     atlas.type = 'button';
