@@ -1,0 +1,358 @@
+import SwiftUI
+import YorushikaCore
+
+struct PlaylistsView: View {
+    @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
+    let store: YorushikaAppStore
+    @State private var selectedPlaylistId: String?
+    @State private var showCreateAlert = false
+    @State private var draftName = ""
+    @State private var pendingDeletePlaylist: Playlist?
+
+    var body: some View {
+        Group {
+            if let playlistId = selectedPlaylistId,
+               let playlist = store.playlists.first(where: { $0.id == playlistId }) {
+                SpotifyPlaylistDetailView(playlist: playlist, store: store) {
+                    selectedPlaylistId = nil
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text(strings.playlistsTitle)
+                                .font(.system(.title3).weight(.bold))
+                                .foregroundStyle(palette.text)
+                            Spacer()
+                            Button {
+                                draftName = ""
+                                showCreateAlert = true
+                            } label: {
+                                Label(strings.createPlaylist, systemImage: "plus")
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(palette.primary)
+                                    .foregroundStyle(palette.onPrimary)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if store.playlists.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("还没有个人歌单")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(palette.text.opacity(0.86))
+                                Text("点击右上角「新建歌单」，将本地收藏按心情或季节整理。")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                            }
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else {
+                            ForEach(store.playlists) { playlist in
+                                let tracks = playlist.trackIds.compactMap { id in store.tracks.first { $0.id == id } }
+                                Button {
+                                    selectedPlaylistId = playlist.id
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        PlaylistSquareMosaic(tracks: tracks, size: 56)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(playlist.name)
+                                                .font(.system(.subheadline).weight(.medium))
+                                                .foregroundStyle(palette.text.opacity(0.86))
+                                                .lineLimit(1)
+                                            Text("\(playlist.trackIds.count) 首歌曲" + (playlist.description.isEmpty ? "" : " · \(playlist.description)"))
+                                                .font(.caption)
+                                                .foregroundStyle(palette.muted)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Button {
+                                            pendingDeletePlaylist = playlist
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .foregroundStyle(palette.muted)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(12)
+                                    .background(palette.surface)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(18)
+                }
+                .background(palette.background.ignoresSafeArea())
+            }
+        }
+        .alert("新建歌单", isPresented: $showCreateAlert) {
+            TextField("输入歌单名", text: $draftName)
+            Button("取消", role: .cancel) { draftName = "" }
+            Button("创建") {
+                if !draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    store.createPlaylist(name: draftName, description: "")
+                }
+                draftName = ""
+            }
+        }
+        .alert(
+            "确认删除歌单？",
+            isPresented: Binding(
+                get: { pendingDeletePlaylist != nil },
+                set: { if !$0 { pendingDeletePlaylist = nil } }
+            ),
+            presenting: pendingDeletePlaylist
+        ) { target in
+            Button("取消", role: .cancel) { pendingDeletePlaylist = nil }
+            Button("确认删除", role: .destructive) {
+                store.deletePlaylist(target.id)
+                pendingDeletePlaylist = nil
+            }
+        } message: { target in
+            Text("将删除歌单「\(target.name)」，此操作无法撤销（不会删除本地音频文件）。")
+        }
+    }
+}
+
+/// Spotify 风格歌单详情页：渐变头图 + 居中正方形四宫格封面 + 随机/大圆形播放栏 + 紧凑封面曲目行
+private struct SpotifyPlaylistDetailView: View {
+    @Environment(\.yorushikaPalette) private var palette
+    let playlist: Playlist
+    let store: YorushikaAppStore
+    let onBack: () -> Void
+    @State private var showAddPicker = false
+
+    var body: some View {
+        let tracks = playlist.trackIds.compactMap { id in store.tracks.first { $0.id == id } }
+        let totalMinutes = Int(tracks.reduce(0.0) { $0 + max($1.durationSeconds, 180) } / 60.0)
+        let isPlaylistPlaying = store.isPlaying && (store.currentTrackId.map { playlist.trackIds.contains($0) } ?? false)
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Button(action: onBack) {
+                            Image(systemName: "arrow.left")
+                                .font(.title3)
+                                .foregroundStyle(palette.text)
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        Button {
+                            store.deletePlaylist(playlist.id)
+                            onBack()
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(palette.text)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack {
+                        Spacer()
+                        PlaylistSquareMosaic(tracks: tracks, size: 204)
+                            .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+
+                    Text(playlist.name)
+                        .font(.system(.title, design: .serif).weight(.semibold))
+                        .foregroundStyle(palette.text)
+
+                    if !playlist.description.isEmpty {
+                        Text(playlist.description)
+                            .font(.subheadline)
+                            .foregroundStyle(palette.muted)
+                    }
+
+                    HStack(spacing: 8) {
+                        Image("ic_elma")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 22, height: 22)
+                            .clipShape(Circle())
+                        Text("Yorushika · \(tracks.count) 首歌曲" + (tracks.isEmpty ? "" : " · 约 \(totalMinutes) 分钟"))
+                            .font(.caption)
+                            .foregroundStyle(palette.muted)
+                    }
+
+                    HStack {
+                        Button {
+                            showAddPicker.toggle()
+                        } label: {
+                            Image(systemName: "text.badge.plus")
+                                .font(.title3)
+                                .foregroundStyle(palette.text)
+                                .frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button {
+                            let shuffled = tracks.map(\.id).shuffled()
+                            if let first = shuffled.first {
+                                store.playTrack(first, queue: shuffled)
+                            }
+                        } label: {
+                            Image(systemName: "shuffle")
+                                .font(.title3)
+                                .foregroundStyle(palette.primary)
+                                .frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(tracks.isEmpty)
+
+                        Button {
+                            if let first = tracks.first {
+                                store.playTrack(first.id, queue: tracks.map(\.id))
+                            }
+                        } label: {
+                            Image(systemName: isPlaylistPlaying ? "pause.fill" : "play.fill")
+                                .font(.title2)
+                                .foregroundStyle(palette.onPrimary)
+                                .frame(width: 54, height: 54)
+                                .background(palette.primary)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(tracks.isEmpty)
+                    }
+                }
+                .padding(18)
+                .background(
+                    LinearGradient(
+                        colors: [palette.primaryContainer.opacity(0.85), palette.background],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                if showAddPicker {
+                    let candidates = store.tracks.filter { !playlist.trackIds.contains($0.id) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("从本地曲库添加")
+                            .font(.headline)
+                            .foregroundStyle(palette.text)
+                        if candidates.isEmpty {
+                            Text("所有本地曲目均已在此歌单中。")
+                                .font(.subheadline)
+                                .foregroundStyle(palette.muted)
+                        } else {
+                            ForEach(candidates) { candidate in
+                                Button {
+                                    store.addTrack(candidate.id, to: playlist.id)
+                                } label: {
+                                    HStack {
+                                        Text(candidate.title)
+                                            .font(.subheadline)
+                                            .foregroundStyle(palette.text)
+                                        Spacer()
+                                        Image(systemName: "plus")
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                    .padding(.vertical, 6)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 10)
+                }
+
+                if tracks.isEmpty {
+                    Text("歌单暂无歌曲，点击上方「+」从本地曲库添加。")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.muted)
+                        .padding(18)
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(tracks) { track in
+                            let release = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
+                            let isCurrent = store.currentTrackId == track.id
+                            HStack(spacing: 12) {
+                                SquareCoverImage(assetName: release?.coverAssetName, size: 48)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(track.title)
+                                        .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                                        .foregroundStyle(isCurrent ? palette.primary : palette.text)
+                                        .lineLimit(1)
+                                    Text([track.artist, release?.title ?? track.album].filter { !$0.isEmpty }.joined(separator: " · "))
+                                        .font(.caption)
+                                        .foregroundStyle(palette.muted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Button {
+                                    store.toggleLike(track.id)
+                                } label: {
+                                    Image(systemName: track.liked ? "heart.fill" : "heart")
+                                        .foregroundStyle(track.liked ? palette.primary : palette.muted)
+                                }
+                                .buttonStyle(.plain)
+
+                                Menu {
+                                    Button("移出歌单", role: .destructive) {
+                                        store.removeTrack(track.id, from: playlist.id)
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .foregroundStyle(palette.muted)
+                                        .frame(width: 28, height: 28)
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                store.playTrack(track.id, queue: tracks.map(\.id))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .background(palette.background.ignoresSafeArea())
+    }
+}
+
+private struct PlaylistSquareMosaic: View {
+    let tracks: [MediaTrack]
+    let size: CGFloat
+
+    var body: some View {
+        let covers: [String] = Array(NSOrderedSet(array: tracks.compactMap { track in
+            track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id }?.coverAssetName }
+        }).compactMap { $0 as? String })
+
+        if covers.count >= 4 {
+            let half = size / 2
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    SquareCoverImage(assetName: covers[0], size: half)
+                    SquareCoverImage(assetName: covers[1], size: half)
+                }
+                HStack(spacing: 0) {
+                    SquareCoverImage(assetName: covers[2], size: half)
+                    SquareCoverImage(assetName: covers[3], size: half)
+                }
+            }
+            .frame(width: size, height: size)
+        } else {
+            SquareCoverImage(assetName: covers.first, size: size)
+        }
+    }
+}

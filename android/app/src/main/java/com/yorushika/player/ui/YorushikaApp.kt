@@ -1,0 +1,312 @@
+package com.yorushika.player.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import com.yorushika.player.core.AppStringsCatalog
+import com.yorushika.player.core.AppTab
+import com.yorushika.player.core.LocalAppStrings
+import com.yorushika.player.core.SecondaryDestination
+import com.yorushika.player.playback.PlayerController
+import com.yorushika.player.ui.components.MiniPlayerBar
+import com.yorushika.player.ui.components.ThemeAtmosphereOverlay
+import com.yorushika.player.ui.screens.BookmarksScreen
+import com.yorushika.player.ui.screens.CatalogScreen
+import com.yorushika.player.ui.screens.GalleryScreen
+import com.yorushika.player.ui.screens.HomeScreen
+import com.yorushika.player.ui.screens.LibraryScreen
+import com.yorushika.player.ui.screens.MvScreen
+import com.yorushika.player.ui.screens.NowPlayingScreen
+import com.yorushika.player.ui.screens.OnlineScreen
+import com.yorushika.player.ui.screens.PlaylistsScreen
+import com.yorushika.player.ui.screens.SettingsScreen
+import com.yorushika.player.ui.screens.StoryScreen
+import com.yorushika.player.ui.theme.YorushikaTheme
+
+@Composable
+fun YorushikaApp(
+    controller: PlayerController,
+    onRequestImportAudio: () -> Unit,
+    onRequestImportLyrics: () -> Unit,
+    onRequestImportGalleryImage: () -> Unit = {},
+    onRequestImportMv: () -> Unit = {},
+    onExportLyricCard: (List<String>) -> Unit = {},
+) {
+    val state by controller.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.statusMessage) {
+        val message = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(message)
+        controller.clearStatusMessage()
+    }
+
+    val canNavigateBack = state.nowPlayingOpen ||
+        state.secondaryDestination != null ||
+        (state.activeTab == AppTab.CATALOG && state.selectedReleaseId != null) ||
+        (state.activeTab == AppTab.PLAYLISTS && state.selectedPlaylistId != null) ||
+        state.activeTab != AppTab.HOME
+
+    BackHandler(enabled = canNavigateBack) {
+        when {
+            state.nowPlayingOpen -> controller.openNowPlaying(false)
+            state.secondaryDestination != null -> controller.openSecondary(null)
+            state.activeTab == AppTab.CATALOG && state.selectedReleaseId != null -> controller.selectRelease(null)
+            state.activeTab == AppTab.PLAYLISTS && state.selectedPlaylistId != null -> controller.selectPlaylist(null)
+            state.activeTab != AppTab.HOME -> controller.selectTab(AppTab.HOME)
+        }
+    }
+
+    val strings = AppStringsCatalog.forLanguage(state.appLanguage)
+
+    YorushikaTheme(preset = state.themePreset) {
+        CompositionLocalProvider(LocalAppStrings provides strings) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                ThemeAtmosphereOverlay(
+                    preset = state.themePreset,
+                    enabled = state.themeEffectsEnabled,
+                )
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        Column {
+                            MiniPlayerBar(
+                                state = state,
+                                onOpenNowPlaying = { controller.openNowPlaying(true) },
+                                onTogglePlayPause = controller::togglePlayPause,
+                                onSkipNext = controller::skipNext,
+                            )
+                            NavigationBar {
+                                AppTab.entries.forEach { tab ->
+                                    val icon = when (tab) {
+                                        AppTab.HOME -> Icons.Rounded.Home
+                                        AppTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                        AppTab.CATALOG -> Icons.Rounded.Album
+                                        AppTab.PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
+                                        AppTab.SETTINGS -> Icons.Rounded.Settings
+                                    }
+                                    val tabLabel = when (tab) {
+                                        AppTab.HOME -> strings.tabHome
+                                        AppTab.LIBRARY -> strings.tabLibrary
+                                        AppTab.CATALOG -> strings.tabCatalog
+                                        AppTab.PLAYLISTS -> strings.tabPlaylists
+                                        AppTab.SETTINGS -> strings.tabSettings
+                                    }
+                                    NavigationBarItem(
+                                        selected = state.activeTab == tab && state.secondaryDestination == null,
+                                        onClick = { controller.selectTab(tab) },
+                                        icon = { Icon(icon, contentDescription = tabLabel) },
+                                        label = { Text(tabLabel) },
+                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ) { innerPadding ->
+                    val navKey = Triple(
+                        state.secondaryDestination,
+                        state.activeTab,
+                        when (state.activeTab) {
+                            AppTab.CATALOG -> state.selectedReleaseId
+                            AppTab.PLAYLISTS -> state.selectedPlaylistId
+                            else -> null
+                        },
+                    )
+                    AnimatedContent(
+                        targetState = navKey,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                        },
+                        label = "tab_content_transition",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) { (secondary, tab, _) ->
+                        when (secondary) {
+                            SecondaryDestination.STORY -> StoryScreen(
+                                state = state,
+                                onBack = { controller.openSecondary(null) },
+                                onToggleSkipLock = controller::toggleSkipStoryLock,
+                                onOpenRelease = { releaseId ->
+                                    controller.openSecondary(null)
+                                    controller.selectTab(AppTab.CATALOG)
+                                    controller.selectRelease(releaseId)
+                                },
+                            )
+                            SecondaryDestination.GALLERY -> GalleryScreen(
+                                state = state,
+                                onBack = { controller.openSecondary(null) },
+                                onImportImage = onRequestImportGalleryImage,
+                                onToggleFavorite = controller::toggleGalleryFavorite,
+                                onOpenRelease = { releaseId ->
+                                    controller.openSecondary(null)
+                                    controller.selectTab(AppTab.CATALOG)
+                                    controller.selectRelease(releaseId)
+                                },
+                            )
+                            SecondaryDestination.BOOKMARKS -> BookmarksScreen(
+                                state = state,
+                                onBack = { controller.openSecondary(null) },
+                                onPlayBookmark = controller::playFromBookmark,
+                                onDeleteBookmark = controller::deleteBookmark,
+                            )
+                            SecondaryDestination.MV -> MvScreen(
+                                state = state,
+                                onBack = { controller.openSecondary(null) },
+                                onImportMv = onRequestImportMv,
+                                onSelectMv = controller::selectActiveMv,
+                                onDeleteMv = controller::deleteMvItem,
+                                onLinkTrack = controller::linkMvToTrack,
+                                loadLyricsForTrack = controller::loadLyricsForTrack,
+                            )
+                            SecondaryDestination.ONLINE -> OnlineScreen(
+                                state = state,
+                                onBack = { controller.openSecondary(null) },
+                                onSelectPlatform = controller::selectOnlinePlatform,
+                                onQueryChange = controller::updateOnlineQuery,
+                                onSearch = { controller.searchOnlineTracks() },
+                                onFetchPlaylist = controller::fetchOnlinePlaylist,
+                                onImportPlaylistToLocal = controller::importOnlinePlaylistToLocal,
+                                onPlayTrackWithFailover = { controller.playOnlineTrackWithFailover(it) },
+                                onMovePriority = controller::moveSourcePriority,
+                                onToggleRespectOrder = controller::toggleRespectUserSourceOrder,
+                                onSaveCredential = controller::saveOnlineCredential,
+                                onClearCredential = controller::clearOnlineCredential,
+                            )
+                            null -> when (tab) {
+                                AppTab.HOME -> HomeScreen(
+                                    state = state,
+                                    onImportAudio = onRequestImportAudio,
+                                    onOpenCatalogRelease = { release ->
+                                        controller.selectTab(AppTab.CATALOG)
+                                        controller.selectRelease(release.id)
+                                    },
+                                    onPlayTrack = { controller.playTrack(it) },
+                                    onOpenFavorites = {
+                                        controller.selectTab(AppTab.LIBRARY)
+                                        if (!state.libraryFavoritesOnly) controller.toggleLibraryFavoritesOnly()
+                                    },
+                                    onOpenSecondary = controller::openSecondary,
+                                    onPlayBookmark = controller::playFromBookmark,
+                                )
+                                AppTab.LIBRARY -> LibraryScreen(
+                                    state = state,
+                                    onQueryChange = controller::updateLibraryQuery,
+                                    onToggleFavoritesOnly = controller::toggleLibraryFavoritesOnly,
+                                    onImportAudio = onRequestImportAudio,
+                                    onPlayTrack = { controller.playTrack(it) },
+                                    onToggleLike = controller::toggleLike,
+                                    onDeleteTrack = controller::deleteTrack,
+                                    onAddTrackToPlaylist = controller::addTrackToPlaylist,
+                                )
+                                AppTab.CATALOG -> CatalogScreen(
+                                    state = state,
+                                    onSelectCategory = controller::selectCatalogCategory,
+                                    onSelectViewMode = controller::setCatalogViewMode,
+                                    onSelectRelease = controller::selectRelease,
+                                    onPlayTrack = { controller.playTrack(it) },
+                                )
+                                AppTab.PLAYLISTS -> PlaylistsScreen(
+                                    state = state,
+                                    onSelectPlaylist = controller::selectPlaylist,
+                                    onCreatePlaylist = controller::createPlaylist,
+                                    onDeletePlaylist = controller::deletePlaylist,
+                                    onPlayTrack = { trackId, queue -> controller.playTrack(trackId, queue) },
+                                    onToggleLike = controller::toggleLike,
+                                    onAddTrackToPlaylist = controller::addTrackToPlaylist,
+                                    onRemoveFromPlaylist = controller::removeTrackFromPlaylist,
+                                )
+                                AppTab.SETTINGS -> SettingsScreen(
+                                    state = state,
+                                    onToggleRememberProgress = controller::toggleRememberProgress,
+                                    onCycleSleepTimer = controller::cycleSleepTimer,
+                                    onCyclePlaybackMode = controller::cyclePlaybackMode,
+                                    onCyclePortraitDefaultPage = controller::cyclePortraitDefaultPage,
+                                    onCycleLyricFontScale = controller::cycleLyricFontScale,
+                                    onRefreshMetadata = controller::refreshLocalMetadata,
+                                    onSelectTheme = controller::setThemePreset,
+                                    onToggleThemeEffects = controller::toggleThemeEffects,
+                                    onCyclePlaybackScene = controller::cyclePlaybackScene,
+                                    onSelectLanguage = controller::setAppLanguage,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.nowPlayingOpen,
+                    enter = slideInVertically(
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        initialOffsetY = { it },
+                    ) + fadeIn(animationSpec = tween(180)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetOffsetY = { it },
+                    ) + fadeOut(animationSpec = tween(150)),
+                ) {
+                    NowPlayingScreen(
+                        state = state,
+                        onCollapse = { controller.openNowPlaying(false) },
+                        onTogglePlayPause = controller::togglePlayPause,
+                        onSkipPrevious = controller::skipPrevious,
+                        onSkipNext = controller::skipNext,
+                        onSeek = controller::seekTo,
+                        onCycleMode = controller::cyclePlaybackMode,
+                        onToggleLike = controller::toggleLike,
+                        onImportLyrics = onRequestImportLyrics,
+                        onAdjustLyricsOffset = controller::adjustLyricsOffset,
+                        onBookmarkActiveLine = controller::addLyricBookmark,
+                        onSearchOnlineLyrics = controller::searchOnlineLyricsForCurrent,
+                        onApplyOnlineLyric = controller::applyOnlineLyricCandidate,
+                        onExportLyricCard = onExportLyricCard,
+                        onCyclePlaybackScene = controller::cyclePlaybackScene,
+                        onOpenLinkedMv = { mvId ->
+                            controller.openNowPlaying(false)
+                            controller.selectActiveMv(mvId)
+                            controller.openSecondary(SecondaryDestination.MV)
+                        },
+                        onSwitchOnlineSource = controller::switchCurrentTrackSource,
+                    )
+                }
+            }
+        }
+    }
+}

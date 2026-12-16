@@ -1,0 +1,194 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import YorushikaCore
+
+struct RootShellView: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Bindable var store: YorushikaAppStore
+    @State private var selectedRelease: YorushikaRelease?
+    @State private var importingAudio = false
+    @State private var importingLyrics = false
+    @State private var importingMv = false
+
+    private var palette: YorushikaPalette {
+        .forPreset(store.themePreset)
+    }
+
+    private var strings: AppStrings {
+        .forLanguage(store.appLanguage)
+    }
+
+    private func labelForTab(_ tab: AppTab) -> String {
+        switch tab {
+        case .home: return strings.tabHome
+        case .library: return strings.tabLibrary
+        case .catalog: return strings.tabCatalog
+        case .playlists: return strings.tabPlaylists
+        case .settings: return strings.tabSettings
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            palette.background.ignoresSafeArea()
+            ThemeAtmosphereView(preset: store.themePreset, enabled: store.themeEffectsEnabled)
+
+            Group {
+                if sizeClass == .regular {
+                    // iPadOS 原生侧边栏分栏壳层
+                    NavigationSplitView {
+                        List(AppTab.allCases, selection: Binding(
+                            get: { store.activeTab },
+                            set: {
+                                if let tab = $0 {
+                                    store.secondaryDestination = nil
+                                    store.activeTab = tab
+                                }
+                            }
+                        )) { tab in
+                            Label(labelForTab(tab), systemImage: tab.systemImage)
+                                .tag(tab)
+                        }
+                        .navigationTitle("Yorushika")
+                    } detail: {
+                        VStack(spacing: 0) {
+                            activePageView
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .animation(.easeInOut(duration: 0.2), value: store.activeTab)
+                                .animation(.easeInOut(duration: 0.2), value: store.secondaryDestination)
+                            MiniPlayerBar(store: store)
+                        }
+                        .background(Color.clear)
+                    }
+                } else {
+                    // iOS 竖屏底部 5 Tab + 悬浮迷你播放条
+                    VStack(spacing: 0) {
+                        activePageView
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .animation(.easeInOut(duration: 0.2), value: store.activeTab)
+                            .animation(.easeInOut(duration: 0.2), value: store.secondaryDestination)
+                        MiniPlayerBar(store: store)
+                        HStack {
+                            ForEach(AppTab.allCases) { tab in
+                                let selected = store.activeTab == tab && store.secondaryDestination == nil
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        store.secondaryDestination = nil
+                                        store.activeTab = tab
+                                    }
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Image(systemName: tab.systemImage)
+                                            .font(.system(size: 18))
+                                        Text(labelForTab(tab))
+                                            .font(.caption2)
+                                    }
+                                    .foregroundStyle(selected ? palette.primary : palette.muted)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .background(palette.surface.opacity(0.95))
+                    }
+                }
+            }
+        }
+        .environment(\.yorushikaPalette, palette)
+        .environment(\.yorushikaStrings, strings)
+        .preferredColorScheme(palette.colorScheme)
+        .fullScreenCover(isPresented: $store.nowPlayingPresented) {
+            NowPlayingView(store: store, onImportLyrics: { importingLyrics = true })
+                .environment(\.yorushikaPalette, palette)
+                .environment(\.yorushikaStrings, strings)
+                .preferredColorScheme(palette.colorScheme)
+        }
+        .fileImporter(
+            isPresented: $importingAudio,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                store.importAudioURLs(urls)
+            }
+        }
+        .fileImporter(
+            isPresented: $importingLyrics,
+            allowedContentTypes: [.plainText, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let first = urls.first {
+                store.importLyricsURL(first)
+            }
+        }
+        .fileImporter(
+            isPresented: $importingMv,
+            allowedContentTypes: [.movie, .mpeg4Movie, .video],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                store.importMvURLs(urls)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var activePageView: some View {
+        if let secondary = store.secondaryDestination {
+            switch secondary {
+            case .story:
+                StoryView(
+                    store: store,
+                    onBack: { store.secondaryDestination = nil },
+                    onOpenRelease: { releaseId in
+                        store.secondaryDestination = nil
+                        selectedRelease = CatalogData.release(for: releaseId)
+                        store.activeTab = .catalog
+                    }
+                )
+            case .gallery:
+                GalleryView(
+                    store: store,
+                    onBack: { store.secondaryDestination = nil },
+                    onOpenRelease: { releaseId in
+                        store.secondaryDestination = nil
+                        selectedRelease = CatalogData.release(for: releaseId)
+                        store.activeTab = .catalog
+                    }
+                )
+            case .bookmarks:
+                BookmarksView(store: store, onBack: { store.secondaryDestination = nil })
+            case .mv:
+                MvView(
+                    store: store,
+                    onBack: { store.secondaryDestination = nil },
+                    onImportMv: { importingMv = true }
+                )
+            case .online:
+                OnlineView(store: store, onBack: { store.secondaryDestination = nil })
+            }
+        } else {
+            switch store.activeTab {
+            case .home:
+                HomeView(
+                    store: store,
+                    onImportAudio: { importingAudio = true },
+                    onOpenRelease: { release in
+                        selectedRelease = release
+                        store.activeTab = .catalog
+                    }
+                )
+            case .library:
+                LibraryView(store: store, onImportAudio: { importingAudio = true })
+            case .catalog:
+                CatalogView(store: store, selectedRelease: $selectedRelease)
+            case .playlists:
+                PlaylistsView(store: store)
+            case .settings:
+                SettingsView(store: store)
+            }
+        }
+    }
+}

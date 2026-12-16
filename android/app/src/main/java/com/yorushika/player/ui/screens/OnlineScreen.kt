@@ -1,0 +1,477 @@
+package com.yorushika.player.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.OnlinePlatform
+import com.yorushika.player.core.OnlinePlaylistSummary
+import com.yorushika.player.core.OnlineTrack
+import com.yorushika.player.core.PlayerUiState
+
+@Composable
+fun OnlineScreen(
+    state: PlayerUiState,
+    onBack: () -> Unit,
+    onSelectPlatform: (OnlinePlatform) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onFetchPlaylist: (String) -> Unit,
+    onImportPlaylistToLocal: (OnlinePlaylistSummary) -> Unit,
+    onPlayTrackWithFailover: (OnlineTrack) -> Unit,
+    onMovePriority: (OnlinePlatform, Int) -> Unit,
+    onToggleRespectOrder: (Boolean) -> Unit,
+    onSaveCredential: (OnlinePlatform, String, String, String) -> Unit,
+    onClearCredential: (OnlinePlatform) -> Unit,
+) {
+    var playlistIdInput by remember { mutableStateOf("") }
+    var showRoutingPanel by remember { mutableStateOf(false) }
+    var editingCredentialPlatform by remember { mutableStateOf<OnlinePlatform?>(null) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("screen_online"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("online_back")) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                        }
+                        Text(
+                            text = "在线三平台",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showRoutingPanel = !showRoutingPanel },
+                        modifier = Modifier.testTag("online_toggle_routing"),
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("顺位与凭据")
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OnlinePlatform.entries.forEach { platform ->
+                        val connected = state.onlineAccounts[platform]?.connected == true
+                        FilterChip(
+                            selected = state.onlineActivePlatform == platform,
+                            onClick = { onSelectPlatform(platform) },
+                            label = {
+                                Text(if (connected) "${platform.shortLabel} · 已连" else platform.shortLabel)
+                            },
+                            modifier = Modifier.testTag("online_platform_${platform.name}"),
+                        )
+                    }
+                }
+            }
+
+            if (showRoutingPanel) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("online_routing_panel"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "多音源顺位与自动容灾切源",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            )
+                            Text(
+                                text = "当前顺位：${state.sourcePriority.joinToString(" → ") { it.shortLabel }}（主源受限时自动切至下一可用平台）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("严格按手动顺位优先", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = state.respectUserSourceOrder,
+                                    onCheckedChange = onToggleRespectOrder,
+                                    modifier = Modifier.testTag("online_respect_order"),
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            state.sourcePriority.forEachIndexed { index, platform ->
+                                val acc = state.onlineAccounts[platform]
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${index + 1}. ${platform.label}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = if (acc?.connected == true) acc.nickname.ifEmpty { "已连接" } else "游客",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (acc?.connected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    IconButton(
+                                        onClick = { editingCredentialPlatform = platform },
+                                        modifier = Modifier.testTag("online_cred_${platform.name}"),
+                                    ) {
+                                        Icon(Icons.Rounded.Key, contentDescription = "配置凭据", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onMovePriority(platform, -1) },
+                                        enabled = index > 0,
+                                        modifier = Modifier.testTag("online_move_up_${platform.name}"),
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onMovePriority(platform, 1) },
+                                        enabled = index < state.sourcePriority.lastIndex,
+                                        modifier = Modifier.testTag("online_move_down_${platform.name}"),
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = state.onlineQuery,
+                        onValueChange = onQueryChange,
+                        label = { Text("在 ${state.onlineActivePlatform.shortLabel} 搜索歌曲") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("online_search_input"),
+                    )
+                    Button(
+                        onClick = onSearch,
+                        enabled = !state.onlineLoading,
+                        modifier = Modifier.testTag("online_search_button"),
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = "搜索")
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "在线歌单导入",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = playlistIdInput,
+                                onValueChange = { playlistIdInput = it },
+                                label = { Text("输入${state.onlineActivePlatform.shortLabel}歌单 ID") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("online_playlist_id_input"),
+                            )
+                            Button(
+                                onClick = { onFetchPlaylist(playlistIdInput) },
+                                enabled = playlistIdInput.isNotBlank() && !state.onlineLoading,
+                                modifier = Modifier.testTag("online_playlist_fetch_button"),
+                            ) {
+                                Text("加载")
+                            }
+                        }
+                        state.onlinePlaylists.forEach { pl ->
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${pl.name} (${pl.platform.shortLabel})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pl.tracks.size} 首曲目" + if (pl.creator.isNotBlank()) " · ${pl.creator}" else "",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onImportPlaylistToLocal(pl) },
+                                    modifier = Modifier.testTag("online_import_pl_${pl.remoteId}"),
+                                ) {
+                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("导入本地")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.onlineSearchResults.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "搜索结果 (${state.onlineSearchResults.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                items(state.onlineSearchResults, key = { it.id }) { track ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onPlayTrackWithFailover(track) }
+                            .testTag("online_track_${track.remoteId}"),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (track.feeLimited) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "受限·可切源",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${track.artist} · ${track.platform.shortLabel}" + if (track.album.isNotBlank()) " · ${track.album}" else "",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "智能切源播放",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val credPlatform = editingCredentialPlatform
+        AnimatedVisibility(
+            visible = credPlatform != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f),
+        ) {
+            if (credPlatform != null) {
+                val existing = state.onlineAccounts[credPlatform]
+                var nickname by remember(credPlatform) { mutableStateOf(existing?.nickname.orEmpty()) }
+                var cookie by remember(credPlatform) { mutableStateOf("") }
+                var apiUrl by remember(credPlatform) { mutableStateOf(existing?.customApiBaseUrl.orEmpty()) }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { editingCredentialPlatform = null }
+                        .testTag("online_cred_dialog"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "${credPlatform.label} 凭据与接口",
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            Text(
+                                text = "Cookie 通过 Android Keystore AES-256-GCM 加密保存在本机。",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = nickname,
+                                onValueChange = { nickname = it },
+                                label = { Text("账号备注（可选）") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = cookie,
+                                onValueChange = { cookie = it },
+                                label = { Text("Cookie / Token") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("online_cred_cookie_input"),
+                            )
+                            OutlinedTextField(
+                                value = apiUrl,
+                                onValueChange = { apiUrl = it },
+                                label = { Text("自建 API 地址（可选，如 https://...）") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        onClearCredential(credPlatform)
+                                        editingCredentialPlatform = null
+                                    },
+                                ) {
+                                    Text("清除凭据")
+                                }
+                                Row {
+                                    TextButton(onClick = { editingCredentialPlatform = null }) { Text("取消") }
+                                    Spacer(Modifier.width(6.dp))
+                                    Button(
+                                        onClick = {
+                                            onSaveCredential(credPlatform, cookie, nickname, apiUrl)
+                                            editingCredentialPlatform = null
+                                        },
+                                        modifier = Modifier.testTag("online_cred_save"),
+                                    ) {
+                                        Text("加密保存")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

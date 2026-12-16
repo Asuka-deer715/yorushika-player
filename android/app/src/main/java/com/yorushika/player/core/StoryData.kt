@@ -1,0 +1,85 @@
+package com.yorushika.player.core
+
+object StoryData {
+    val chapters: List<StoryChapter> = listOf(
+        StoryChapter(
+            id = "ch-natsukusa",
+            era = "2017 · 序章",
+            title = "夏草与未寄出的夏天",
+            subtitle = "《夏草が邪魔をする》/《負け犬にアンコールはいらない》",
+            summary = "在盛夏的公交站与云朵之间，少年写下关于告别、透明感与夏末黄昏的最初旋律。",
+            letterExcerpt = "「あのね、私実は気付いてるの。ほら、君がいったこと。」",
+            releaseId = "natsukusa",
+            keyTracks = listOf("言って。", "ただ君に晴れ", "ヒッチコック", "雲と幽霊"),
+        ),
+        StoryChapter(
+            id = "ch-amy",
+            era = "2019.04 · 艾米篇",
+            title = "寄给艾尔玛的告别信",
+            subtitle = "《だから僕は音楽を辞めた》",
+            summary = "青年艾米离开日本前往瑞典，在旅途中写下十四封信与歌，装进木盒寄给了艾尔玛。",
+            letterExcerpt = "「エルマへ。僕は今日、音楽を辞めることにした。」",
+            releaseId = "dakara-boku-wa",
+            keyTracks = listOf("藍二乗", "八月、某、月明かり", "パレード", "だから僕は音楽を辞めた"),
+        ),
+        StoryChapter(
+            id = "ch-elma",
+            era = "2019.08 · 艾尔玛篇",
+            title = "沿着你的足迹在雨中漫步",
+            subtitle = "《エルマ》",
+            summary = "收到木盒后的艾尔玛踏上同一条瑞典路线，在哥德堡的咖啡馆与旧教堂里写下回信与日记。",
+            letterExcerpt = "「雨の匂いに懐かしくなるのは、何でなんでしょうね。」",
+            releaseId = "elma",
+            keyTracks = listOf("雨とカプチーノ", "心に穴が空いた", "エイミー", "ノーチラス"),
+        ),
+        StoryChapter(
+            id = "ch-plagiarism",
+            era = "2020.07 · 盗作篇",
+            title = "音乐盗窃者的自白",
+            subtitle = "《盗作》",
+            summary = "失去妻子的男人只剩下「破坏冲动」，在盗取与毁灭他人的旋律中寻找早已消逝的回声。",
+            letterExcerpt = "「美しいものを壊したい。それだけが僕を動かしていた。」",
+            releaseId = "plagiarism",
+            keyTracks = listOf("思想犯", "盗作", "夜行", "花に亡霊"),
+        ),
+        StoryChapter(
+            id = "ch-creation",
+            era = "2021.01 · 创作篇",
+            title = "春风掠过樱花枝头",
+            subtitle = "《創作》",
+            summary = "风从高架桥下吹过，把盛开的樱花一点点偷走。关于创作本身与时光流逝的五首短篇。",
+            letterExcerpt = "「花吹雪が舞う。春はまだ終わらない。」",
+            releaseId = "creation",
+            keyTracks = listOf("春泥棒", "風を食む", "嘘月"),
+        ),
+        StoryChapter(
+            id = "ch-gentou",
+            era = "2023.04 · 幻灯篇",
+            title = "文学与画册里的幻灯片",
+            subtitle = "《幻燈》",
+            summary = "以《华氏451》《献给阿尔吉侬的花束》《老人与海》等名篇为镜，用音乐投映文字的光影。",
+            letterExcerpt = "「左も右も分からないまま、ただ君の横顔だけを覚えている。」",
+            releaseId = "magic-lantern",
+            keyTracks = listOf("451", "左右盲", "アルジャーノン", "又三郎"),
+        ),
+        StoryChapter(
+            id = "ch-second-person",
+            era = "2026.03 · 二人称篇",
+            title = "清晨邮筒里的第二人称",
+            subtitle = "《二人称》",
+            summary = "从清晨邮筒里的一封信出发，用「你」的视角串联晴空、火星人与海边的漫长旅途。",
+            letterExcerpt = "「早朝の郵便受けに、まだインクの乾かない手紙があった。」",
+            releaseId = "second-person",
+            keyTracks = listOf("晴る", "太陽", "火星人", "修羅"),
+        ),
+    )
+
+    val defaultOfficialGallery: List<GalleryItem> = listOf(
+        GalleryItem("gal-elma", "エルマ", "2019 · 官方专辑封面", "官方封面", coverKey = "elma", releaseId = "elma"),
+        GalleryItem("gal-music", "だから僕は音楽を辞めた", "2019 · 官方专辑封面", "官方封面", coverKey = "music", releaseId = "dakara-boku-wa"),
+        GalleryItem("gal-plagiarism", "盗作", "2020 · 官方专辑封面", "官方封面", coverKey = "plagiarism", releaseId = "plagiarism"),
+        GalleryItem("gal-creation", "創作", "2021 · 官方 EP 封面", "官方封面", coverKey = "creation", releaseId = "creation"),
+        GalleryItem("gal-gentou", "幻燈", "2023 · 音乐画集封面", "官方封面", coverKey = "magic_lantern", releaseId = "magic-lantern"),
+        GalleryItem("gal-second", "二人称", "2026 · 概念专辑封面", "官方封面", coverKey = "second_person", releaseId = "second-person"),
+    )
+}
