@@ -197,6 +197,25 @@ class PlayerController(
 
     fun playTrack(trackId: String, queue: List<String>? = null) {
         val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
+        // If this is an imported online track with a placeholder online:// URI, resolve its real playable stream URL first!
+        if (track.uri.startsWith("online://")) {
+            val platformName = track.uri.removePrefix("online://").substringBefore("/")
+            val remoteId = track.uri.substringAfterLast("/")
+            val platform = OnlinePlatform.entries.firstOrNull { it.name.equals(platformName, ignoreCase = true) }
+                ?: OnlinePlatform.NETEASE
+            playOnlineTrackWithFailover(
+                OnlineTrack(
+                    id = track.id,
+                    platform = platform,
+                    remoteId = remoteId,
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album,
+                    durationMs = track.durationMs,
+                ),
+            )
+            return
+        }
         val nextQueue = queue ?: _state.value.tracks.map { it.id }
         val lyrics = repository.loadLyrics(track.id)
         engine.loadAndPlay(track)
@@ -603,10 +622,26 @@ class PlayerController(
 
     fun saveOnlineCredential(platform: OnlinePlatform, cookie: String, nickname: String, customApiBaseUrl: String) {
         credentialStore.saveCredential(platform, cookie, nickname, customApiBaseUrl)
-        _state.update {
-            it.copy(
+        var resolvedNick = nickname
+        var loadedUserPlaylists: List<OnlinePlaylistSummary> = emptyList()
+        if (platform == OnlinePlatform.NETEASE && cookie.isNotBlank()) {
+            val profile = runCatching { onlineMusicService.verifyNeteaseAccount() }.getOrNull()
+            if (profile != null) {
+                resolvedNick = if (profile.vipType > 0) "${profile.nickname} (VIP)" else profile.nickname
+                credentialStore.saveCredential(platform, cookie, resolvedNick, customApiBaseUrl)
+                loadedUserPlaylists = runCatching { onlineMusicService.fetchNeteaseUserPlaylists(profile.userId) }.getOrDefault(emptyList())
+            }
+        }
+        _state.update { current ->
+            val mergedPlaylists = if (loadedUserPlaylists.isNotEmpty()) {
+                loadedUserPlaylists + current.onlinePlaylists.filter { old -> loadedUserPlaylists.none { it.id == old.id } }
+            } else {
+                current.onlinePlaylists
+            }
+            current.copy(
                 onlineAccounts = credentialStore.loadAccountStates(),
-                statusMessage = "${platform.label} 凭据已加密保存",
+                onlinePlaylists = mergedPlaylists,
+                statusMessage = if (resolvedNick.isNotBlank()) "${platform.label} 已登录：$resolvedNick" else "${platform.label} 凭据已加密保存",
             )
         }
     }
@@ -657,8 +692,13 @@ class PlayerController(
     }
 
     fun importOnlinePlaylistToLocal(summary: OnlinePlaylistSummary) {
+        val resolvedSummary = if (summary.tracks.isEmpty()) {
+            runCatching { onlineMusicService.fetchPlaylist(summary.platform, summary.remoteId) }.getOrNull() ?: summary
+        } else {
+            summary
+        }
         val addedTrackIds = mutableListOf<String>()
-        for (online in summary.tracks) {
+        for (online in resolvedSummary.tracks) {
             val localTrack = MediaTrack(
                 id = online.id,
                 title = online.title,
@@ -673,8 +713,8 @@ class PlayerController(
         }
         val playlist = Playlist(
             id = UUID.randomUUID().toString(),
-            name = "${summary.name} (${summary.platform.shortLabel})",
-            description = "导入自${summary.platform.label}",
+            name = "${resolvedSummary.name} (${resolvedSummary.platform.shortLabel})",
+            description = "导入自${resolvedSummary.platform.label}",
             trackIds = addedTrackIds,
         )
         repository.upsertPlaylist(playlist)
@@ -682,7 +722,7 @@ class PlayerController(
             it.copy(
                 tracks = repository.loadTracks(),
                 playlists = repository.loadPlaylists(),
-                statusMessage = "已导入歌单「${summary.name}」到本地 (${addedTrackIds.size} 首)",
+                statusMessage = "已导入歌单「${resolvedSummary.name}」到本地 (${addedTrackIds.size} 首)",
             )
         }
     }

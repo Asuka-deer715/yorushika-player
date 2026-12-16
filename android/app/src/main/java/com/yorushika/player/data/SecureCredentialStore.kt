@@ -19,12 +19,36 @@ interface SecureCredentialStore {
     fun loadAccountStates(): Map<OnlinePlatform, OnlineAccountState>
 }
 
+object CookieNormalizer {
+    /**
+     * Users frequently paste a bare Netease MUSIC_U hex token without "MUSIC_U=".
+     * Normalize it automatically so eapi/weapi requests work out of the box.
+     */
+    fun normalize(platform: OnlinePlatform, raw: String): String {
+        val trimmed = raw.trim().removeSurrounding("\"").trim()
+        if (trimmed.isEmpty()) return ""
+        return when (platform) {
+            OnlinePlatform.NETEASE -> {
+                val base = if (trimmed.contains("=")) trimmed else "MUSIC_U=$trimmed"
+                val hasOs = base.contains("os=", ignoreCase = true)
+                val hasAppver = base.contains("appver=", ignoreCase = true)
+                buildString {
+                    append(base.trimEnd(';'))
+                    if (!hasOs) append("; os=pc")
+                    if (!hasAppver) append("; appver=2.9.7")
+                }
+            }
+            else -> trimmed
+        }
+    }
+}
+
 class InMemoryCredentialStore : SecureCredentialStore {
     private val cookies = mutableMapOf<OnlinePlatform, String>()
     private val states = OnlinePlatform.entries.associateWith { OnlineAccountState(it) }.toMutableMap()
 
     override fun saveCredential(platform: OnlinePlatform, cookie: String, nickname: String, customApiBaseUrl: String) {
-        val cleanCookie = cookie.trim()
+        val cleanCookie = CookieNormalizer.normalize(platform, cookie)
         val cleanUrl = customApiBaseUrl.trim().trimEnd('/')
         cookies[platform] = cleanCookie
         states[platform] = OnlineAccountState(
@@ -55,7 +79,7 @@ class AndroidKeystoreCredentialStore(context: Context) : SecureCredentialStore {
 
     override fun saveCredential(platform: OnlinePlatform, cookie: String, nickname: String, customApiBaseUrl: String) {
         val key = platform.name.lowercase()
-        val cleanCookie = cookie.trim()
+        val cleanCookie = CookieNormalizer.normalize(platform, cookie)
         val cleanUrl = customApiBaseUrl.trim().trimEnd('/')
         val cleanNick = nickname.trim().ifEmpty { if (cleanCookie.isNotEmpty()) "已绑定凭据" else "" }
         prefs.edit()

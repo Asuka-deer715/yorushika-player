@@ -70,8 +70,12 @@ class Batch3OnlineFeaturesTest {
 
         val credStore = AndroidKeystoreCredentialStore(context)
         credStore.clearCredential(OnlinePlatform.NETEASE)
-        credStore.saveCredential(OnlinePlatform.NETEASE, "MUSIC_U=secret_token_123", "Elma", "https://api.example.com")
-        assertEquals("MUSIC_U=secret_token_123", credStore.loadCookie(OnlinePlatform.NETEASE))
+        // Bare MUSIC_U hex token (without "MUSIC_U=" prefix) should be normalized automatically
+        credStore.saveCredential(OnlinePlatform.NETEASE, "secret_token_123", "Elma", "https://api.example.com")
+        val loadedCookie = credStore.loadCookie(OnlinePlatform.NETEASE)
+        assertTrue(loadedCookie.startsWith("MUSIC_U=secret_token_123"))
+        assertTrue(loadedCookie.contains("os=pc"))
+        assertTrue(MultiPlatformOnlineMusicService.eapiEncrypt("/api/nuser/account/get", "{}").isNotEmpty())
         val states = credStore.loadAccountStates()
         assertTrue(states[OnlinePlatform.NETEASE]!!.connected)
         assertTrue(states[OnlinePlatform.NETEASE]!!.hasMemberHint)
