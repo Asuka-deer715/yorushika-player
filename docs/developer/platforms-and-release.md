@@ -3,7 +3,7 @@
 ## 平台状态
 
 - **Windows**：已有正式 Release 安装包。覆盖升级前请完全退出播放器，包括托盘进程；安装和用户数据保留需要实机检查。
-- **Linux**：社区贡献的支持已合入主线，CI 会在 Ubuntu 上自动检查、构建应用目录并打包 `.tar.gz` 与 `.sha256` 校验文件，同时验证 `yorushika-player.sh` 与 `install-desktop.sh`（绝对路径桌面快捷方式安装/卸载）。默认使用系统原生标题栏（可用 `YORUSHIKA_LINUX_CUSTOM_TITLEBAR=1` 开启无边框），原生 GNOME 默认防托盘静默消失（可用 `YORUSHIKA_LINUX_FORCE_TRAY=1` 强制启用），无合成器 X11 出现透明浮窗黑底时可用 `YORUSHIKA_LINUX_OPAQUE_AUX=1` 回退。真实图形桌面、托盘、字幕渲染（依赖系统 `ffmpeg`）与在线播放仍需实机验证。
+- **Linux**：社区贡献的支持已合入主线，CI 会在 Ubuntu 上自动检查、构建应用目录并打包 `.tar.gz`、`.deb` 与 `.sha256` 校验文件，同时验证 `yorushika-player.sh` 与 `install-desktop.sh`（绝对路径桌面快捷方式安装/卸载）。默认使用系统原生标题栏（可用 `YORUSHIKA_LINUX_CUSTOM_TITLEBAR=1` 开启无边框），原生 GNOME 默认防托盘静默消失（可用 `YORUSHIKA_LINUX_FORCE_TRAY=1` 强制启用），无合成器 X11 出现透明浮窗黑底时可用 `YORUSHIKA_LINUX_OPAQUE_AUX=1` 回退。真实图形桌面、托盘、字幕渲染（依赖系统 `ffmpeg`）与在线播放仍需实机验证。
 - **macOS**：社区有独立移植探索，尚未合入本项目主线，也不是当前 Release 的正式平台包。要合入请先讨论范围、依赖、测试条件和维护方式。
 
 不要把某个平台构建成功等同于其他平台也已可用。无法实测时，应在 PR 和发行说明中写明。

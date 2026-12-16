@@ -121,6 +121,8 @@ python3 scripts/check_source_routing.py
 # Optional: bundle a specific ffmpeg binary; omit to use system ffmpeg
 # export YORUSHIKA_FFMPEG="/usr/bin/ffmpeg"
 npm run package:linux
+# Build a Debian / Ubuntu .deb package (requires dpkg-deb)
+npm run package:deb
 ```
 
 

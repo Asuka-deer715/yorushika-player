@@ -14,6 +14,12 @@ const {
   auxiliaryWindowPlatformOptions,
 } = require('../dist/main/platform.js');
 const { needsLinuxNoSandbox } = require('../scripts/start.cjs');
+const {
+  debArchitecture,
+  renderControlFile,
+  renderDesktopFile,
+  renderPostinstScript,
+} = require('../scripts/package-deb.cjs');
 
 test('appIconPath 在 Windows 使用 elma.ico，在 Linux/macOS 使用 elma.png', () => {
   const assets = '/app/src/desktop/assets';
@@ -144,4 +150,25 @@ test('auxiliaryWindowPlatformOptions 默认透明，Linux 支持 YORUSHIKA_LINUX
     transparent: false,
     backgroundColor: '#1f2830',
   });
+});
+
+test('package-deb 辅助函数正确生成 Debian 架构、control、desktop 与 postinst', () => {
+  assert.equal(debArchitecture('x64'), 'amd64');
+  assert.equal(debArchitecture('arm64'), 'arm64');
+  assert.throws(() => debArchitecture('riscv64'));
+
+  const control = renderControlFile({ version: '0.1.7', architecture: 'amd64', installedSizeKb: 123456 });
+  assert.match(control, /^Package: yorushika-player$/m);
+  assert.match(control, /^Version: 0\.1\.7$/m);
+  assert.match(control, /^Architecture: amd64$/m);
+  assert.match(control, /^Installed-Size: 123456$/m);
+  assert.match(control, /^Recommends:.*ffmpeg/m);
+
+  const desktop = renderDesktopFile();
+  assert.match(desktop, /^Exec=\/usr\/bin\/yorushika-player %U$/m);
+  assert.match(desktop, /^StartupWMClass=yorushika-player$/m);
+
+  const postinst = renderPostinstScript();
+  assert.match(postinst, /chown root:root \/opt\/yorushika-player\/chrome-sandbox/);
+  assert.match(postinst, /chmod 4755 \/opt\/yorushika-player\/chrome-sandbox/);
 });

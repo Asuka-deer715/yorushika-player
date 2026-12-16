@@ -49,6 +49,12 @@ jobs:
           test ! -f "$TMP_XDG/applications/yorushika-player.desktop"
           rm -rf "$TMP_XDG"
           (cd release && sha256sum -c Yorushika-*-linux-*.tar.gz.sha256)
+          npm run package:deb
+          DEB_FILE="$(ls release/yorushika-player_*.deb | head -n 1)"
+          dpkg-deb --info "$DEB_FILE"
+          dpkg-deb --contents "$DEB_FILE" | grep -q './usr/bin/yorushika-player'
+          dpkg-deb --contents "$DEB_FILE" | grep -q './usr/share/applications/yorushika-player.desktop'
+          (cd release && sha256sum -c yorushika-player_*.deb.sha256)
       - name: Linux GUI E2E test (Xvfb + audio + pages + QR)
         if: runner.os == 'Linux'
         run: |
