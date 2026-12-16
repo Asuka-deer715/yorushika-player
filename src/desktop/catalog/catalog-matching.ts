@@ -3,14 +3,26 @@ import {normalize,type Category,type Release} from './catalog-data.js';
 import type {MediaRecord} from '../../shared/library.js';
 import {sameSongTitle} from '../../shared/song-aliases.js';
 const artists:Record<string,Category[]>={'ヨルシカ':['band'],'yorushika':['band'],'夜鹿':['band'],'n-buna':['nbuna','collab-n'],'nabuna':['nbuna','collab-n'],'suis':['suis','collab-s']};
-const versionLabel=/\b(?:live|remix|mix|instrumental|off[\s-]?vocal|karaoke|acoustic|demo|cover|re[\s-]?recording|edit|version|ver|mono|stereo|dub|remaster(?:ed)?|extended|short)\b|ライブ|リミックス|インスト|カラオケ|弾き語り|アコースティック|デモ|カバー|再録|现场|混音|伴奏|纯音乐|翻唱|重编曲/iu;
+// Verified secondary spellings observed on imported files. A parenthetical
+// is title metadata only when both sides identify the same song.
+const filenameCaptions: Readonly<Record<string, readonly string[]>> = {
+ 'エイミー': ['Eimy'],
+ '夕凪、某、花惑い': ['傍晚风平浪静、某处、烟火'],
+ '海底、月明かり': ['海底，月光'],
+};
+function stripKnownCaption(value:string){
+ const match=value.normalize('NFKC').trim().match(/^(.+?)\s*\(([^()]+)\)$/u);
+ if(!match)return value;
+ const [,title,note]=match;
+ const exactCaptions=Object.hasOwn(filenameCaptions,title)?filenameCaptions[title]:[];
+ return sameSongTitle(title,note)||exactCaptions.some(caption=>normalize(caption)===normalize(note))?title:value;
+}
 function identify(record:MediaRecord){
  const credit=localRecording(record);
  let title=credit.title;
  const artist=credit.artist?.trim().toLowerCase()??'';
  const categories=artists[artist]??[];
- // Chinese translations and transliterations in trailing brackets are metadata; preserve version labels.
- title=title.replace(/\s*[（(]([^()（）]*)[)）]\s*$/u,(match,inner)=>{const text=inner.trim();return text&&!/^\d+$/u.test(text)&&!versionLabel.test(text)?'':match;}).trim();
+ title=stripKnownCaption(title);
  title=title.replace(/\s*[（(]re[\s-]?recording[)）]\s*$/iu,'').trim();
  return {key:normalize(title),categories,artist};
 }

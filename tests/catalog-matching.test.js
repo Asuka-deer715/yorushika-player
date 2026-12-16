@@ -31,6 +31,9 @@ test('strips trailing translations and transliterations and three-digit track nu
  assert.equal(catalogMatches(song('ヨルシカ - 夕凪、某、花惑い (傍晚风平浪静、某处、烟火)'),elma,'夕凪、某、花惑い'),true);
  assert.equal(catalogMatches(song('ヨルシカ - 海底、月明かり (海底，月光)'),elma,'海底、月明かり'),true);
  assert.equal(catalogMatches(song('ヨルシカ - エイミー (Live)'),elma,'エイミー'),false);
+ for(const suffix of ['Inst.','TVサイズ','弦楽版','unknown caption']){
+  assert.equal(catalogMatches(song('ヨルシカ - エイミー ('+suffix+')'),elma,'エイミー'),false,suffix);
+ }
  assert.equal(catalogMatches(song('ヨルシカ - 001-音楽泥棒の自白'),plagiarism,'音楽泥棒の自白'),true);
 });
 test('confirmed releases include multi-track works and both roles on B∀LK',async()=>{
