@@ -18,7 +18,7 @@ export async function searchRecoveryCandidates(search:Search,platform:SourceId,t
  for(const [queryTitle,queryArtist] of queries){
   try{
    const rows=await search(platform,queryTitle,queryArtist);succeeded=true;
-   const matches=recoveryTrackCandidates(rows,title,artist,album).filter(accept);
+   const matches=recoveryTrackCandidates(rows.filter(accept),title,artist,album);
    if(matches.length)return matches;
   }catch(error){lastError=error;}
  }

@@ -9,7 +9,8 @@ import type { MediaRecord } from '../../shared/library.js';
 import type { CatalogAssignment } from '../../shared/collection.js';
 import { displayCatalogTitle } from '../../shared/song-aliases.js';
 import { catalogExcluded } from '../catalog/catalog-exclusions.js';
-import { atlasArtist, atlasDate, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, type AtlasPage as Page } from './atlas-editions.js';
+import { catalogAudioRequest } from '../catalog/album-queue.js';
+import { atlasArtist, atlasDate, catalogPages, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, type AtlasPage as Page } from './atlas-editions.js';
 import { mountDirectory } from './atlas-directory.js';
 import { recordPrint, recordInscription } from './atlas-records.js';
 import { soloPrint, soloInscription } from './atlas-solo.js';
@@ -103,15 +104,31 @@ export function atlasAudio(records: MediaRecord[], assignments: CatalogAssignmen
   return found;
 }
 
-// Only offer the live platform recording while it is current. A page turn
-// cannot enqueue an online search or replace the playing stream with a file.
-export function atlasPlayback(page: Page, current: MediaRecord | null, local: ReadonlyMap<Page, MediaRecord | null>) {
-  if (current && !current.missing && isOnlineAudio(current) && playingAtlas(current, []) === page) return current;
+// Only a click creates a request. Browsing never probes accounts or starts a search.
+export function atlasRequest(page: Page) {
+  const { album, track, index } = page;
+  const name = album.album ?? album.name;
+  const item = catalogAudioRequest(album.id, name, atlasArtist(album), track, index);
+  const exactAlbum = catalogPages().some(other => other.artist === page.artist && other.track === track &&
+    (other.album.album ?? other.album.name) !== name);
+  item.atlas = { releaseId: album.id, exactAlbum };
+  return item;
+}
+
+export function atlasPlayback(page: Page, current: MediaRecord | null, local: ReadonlyMap<Page, MediaRecord | null>,
+  assignments: CatalogAssignment[] = []) {
+  if (current?.kind === 'audio' && !current.missing) {
+    // A service may supply a single. Keep its controls on the requesting page,
+    // while chapter unlocks still depend on the recording's actual credits.
+    const online = isOnlineAudio(current);
+    if (online && current.atlas?.releaseId === page.album.id && current.routing?.title === page.track) return current;
+    if ((online || current.url === 'local-media://library/' + current.id) && listeningPage(current, assignments) === page) return current;
+  }
   return local.get(page);
 }
 
 export function listenInAtlas(player: Player, item: MediaRecord) {
-  if (player.current?.id === item.id) {
+  if (player.current?.id === item.id && !player.media?.error) {
     player.toggle();
     return;
   }
@@ -119,7 +136,7 @@ export function listenInAtlas(player: Player, item: MediaRecord) {
   const index = queue.findIndex(row => row.id === item.id);
   if (index >= 0) queue[index] = item;
   else queue.splice(queue.findIndex(row => row.id === player.current?.id) + 1, 0, item);
-  void player.play(item, queue);
+  return player.play(item, queue);
 }
 
 const number = (n: number) => String(n).padStart(2, '0');
@@ -288,11 +305,13 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
 
   const { player } = actions;
   let local = new Map<Page, MediaRecord | null>();
+  let pending: { page: Page; item: MediaRecord } | undefined;
   const listening = new WeakMap<HTMLButtonElement, Page>();
   function listenButton(page: Page) {
-    const listen = button('listen', '', () => {
-      const item = atlasPlayback(page, player.current, local);
-      if (!item) return;
+    const listen = button('listen', '', async () => {
+      if (!assignments) await localReady;
+      if (signal.aborted || !listen.isConnected || book.hidden) return;
+      if (pending?.page === page) return;
       if (document.querySelector('#listen-together-toggle[data-active="true"]')) {
         notice.textContent = t('一起听时请使用播放栏。');
         return;
@@ -302,7 +321,24 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
         return;
       }
       notice.textContent = '';
-      listenInAtlas(player, item);
+      const current = player.media.error ? null : player.current;
+      const item = atlasPlayback(page, current, local, assignments) ?? atlasRequest(page);
+      pending = item.missing ? { page, item } : undefined;
+      syncAudio();
+      try {
+        await listenInAtlas(player, item);
+      } catch {
+        if (listen.isConnected && !book.hidden) notice.textContent = t('关联曲目暂时无法播放，请稍后重试。');
+      } finally {
+        // A successful session or a newer request clears this token first.
+        if (pending?.item === item) {
+          pending = undefined;
+          if (!signal.aborted && !book.hidden && page.album.id === releaseId && page.track === track) {
+            notice.textContent = t('未找到可播放的版本，请检查音乐账号或导入本地歌曲。');
+          }
+          syncAudio();
+        }
+      }
     });
     listening.set(listen, page);
     return listen;
@@ -311,10 +347,10 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   function syncAudio() {
     for (const control of root.querySelectorAll<HTMLButtonElement>('.atlas-listen')) {
       const page = listening.get(control)!;
-      const item = atlasPlayback(page, player.current, local);
-      control.hidden = !item;
-      const playing = Boolean(item && item.id === player.current?.id && !player.media.paused);
-      const label = playing ? t('暂停') : t('播放');
+      const item = atlasPlayback(page, player.current, local, assignments);
+      control.disabled = pending?.page === page;
+      const playing = Boolean(item && item.id === player.current?.id && !player.media.paused && !player.media.error);
+      const label = control.disabled ? t('正在查找…') : playing ? t('暂停') : t('播放');
       if (control.textContent !== label) {
         control.textContent = label;
         control.classList.toggle('is-playing', playing);
@@ -325,11 +361,12 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
 
   function useAssignments(rows: CatalogAssignment[]) {
     if (signal.aborted) return;
+    assignments = rows;
     local = atlasAudio(actions.records, rows);
     syncAudio();
   }
-  if (assignments) useAssignments(assignments);
-  else void window.collection.catalogAssignments().then(useAssignments).catch(() => { /* Manual matching remains available. */ });
+  const localReady = assignments ? useAssignments(assignments)
+    : window.collection.catalogAssignments().catch(() => []).then(useAssignments);
 
   function turn(page: Page) {
     releaseId = page.album.id;
@@ -526,7 +563,21 @@ function mountAtlas(root: HTMLElement, releaseId: string, track: string, actions
   }
   window.addEventListener('story-reset', () => setPreview(false), { signal });
   for (const name of ['play', 'pause']) player.audio.addEventListener(name, syncAudio, { signal });
-  player.addEventListener('play-session', syncAudio, { signal });
+  player.addEventListener('play-request', event => {
+    if (pending && pending.item !== (event as CustomEvent<MediaRecord>).detail) {
+      pending = undefined;
+      syncAudio();
+    }
+  }, { signal });
+  player.addEventListener('play-session', () => { pending = undefined; syncAudio(); }, { signal });
+  player.addEventListener('source-unavailable', event => {
+    const item = (event as CustomEvent<MediaRecord>).detail;
+    const page = findPage(releaseId, track);
+    if (!book.hidden && page && item === player.current && atlasPlayback(page, item, local, assignments) === item) {
+      notice.textContent = t('关联曲目暂时无法播放，请稍后重试。');
+      syncAudio();
+    }
+  }, { signal });
   window.addEventListener('story-unlock-updated', syncChapter, { signal });
   switchView('songs');
   modal?.showModal();
