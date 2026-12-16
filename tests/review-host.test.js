@@ -16,7 +16,7 @@ function load(name, mocks, proc = {}) {
   run(id => Object.hasOwn(mocks, id) ? mocks[id] : require(id), mod, path.dirname(file), proc);
   return mod.exports;
 }
-const entry = 'file:///mock/index.html';
+const entry = new URL('./mock/index.html', import.meta.url).href;
 function ipc() {
   const handlers = {};
   const ipcMain = new EventEmitter();
