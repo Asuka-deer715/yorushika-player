@@ -149,7 +149,7 @@ npm run package:deb
 
 这个项目还有许多地方需要打磨。如果你发现歌曲播放异常、界面问题，或者有想尝试的新点子，可以到 [Issues](https://github.com/Asuka-deer715/yorushika-player/issues) 留下描述；也可以在 QQ 群 **671581324** 和大家聊聊。
 
-想动手改进项目的话，可以从[开发者文档](docs/developer/README.md)了解项目结构，再参考[贡献指南](CONTRIBUTING.md)提交 Pull Request。我们欢迎不同平台的适配；macOS 支持目前仍在探索中，尚未合入主线。
+想动手改进项目的话，可以从[开发者文档](docs/developer/README.md)了解项目结构，再参考[贡献指南](CONTRIBUTING.md)提交 Pull Request。本分支提供 [macOS 本地试用与打包说明](docs/developer/platforms-and-release.md#macos-本地试用)，尚未发布正式 Mac 安装包。
 
 ## 致谢
 

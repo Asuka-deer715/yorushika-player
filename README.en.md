@@ -110,6 +110,8 @@ $env:YORUSHIKA_FFMPEG = "<full path to your ffmpeg.exe>"
 npm run package:win
 ```
 
+On macOS 13 or later, use Node.js 24 and run `npm ci`, `npm run verify:electron`, then `npm run package:mac`. The ad hoc signed app and DMG are for local review. The default data directory is `~/Library/Application Support/Yorushika Mac/`. Close the window to keep listening or press Command-Q to quit. See the [Mac build notes](docs/developer/platforms-and-release.md#macos-本地试用) for Intel and optional FFmpeg setup.
+
 Linux development and packaging (x64 / arm64; uses system `ffmpeg` on `PATH` by default, or bundles `YORUSHIKA_FFMPEG` if specified):
 
 ```bash
