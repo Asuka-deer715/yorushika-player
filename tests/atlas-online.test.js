@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onlineAudioRecord, recoverSource } from '../dist/browser/desktop/online/source-recovery.js';
 import { sessionRecord, restoreSessionRecord } from '../dist/browser/desktop/playback/playback-session.js';
-import { findPage } from '../dist/browser/desktop/story/atlas-editions.js';
-import { atlasPlayback, listenInAtlas, playingAtlas, listeningPage } from '../dist/browser/desktop/story/song-atlas.js';
+import { Player, replaceQueueSource } from '../dist/browser/desktop/playback/player.js';
+import { exhibition, atlasArtist, findPage } from '../dist/browser/desktop/story/atlas-editions.js';
+import { atlasRequest, atlasPlayback, listenInAtlas, playingAtlas, listeningPage } from '../dist/browser/desktop/story/song-atlas.js';
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 test.before(() => {
@@ -99,4 +100,105 @@ test('重启仍按实际在线版本定位，现场版和损坏的专辑信息�
     assert.deepEqual(restored.routing, item.routing);
     checkEdition(restored, expected);
   }
+});
+
+test('图录所有曲目都能按页构造请求，保留合作署名和实际发行，翻页本身不取流', () => {
+  for (const page of exhibition()) {
+    const item = atlasRequest(page);
+    assert.equal(item.id, `catalog-audio:${page.album.id}:${page.index}`);
+    assert.equal(item.missing, true);
+    assert.equal(item.url, '');
+    assert.deepEqual(item.routing, {
+      title: page.track, artist: atlasArtist(page.album), album: page.album.album ?? page.album.name,
+    });
+    assert.equal(listeningPage(item, []), undefined);
+  }
+});
+
+test('当前本地录音可直接暂停，曲库有多份时不猜；错绑文件不会接管按钮', () => {
+  const song = findPage('6', '藍二乗');
+  const file = { id: 'a', name: '夜鹿 - 蓝二乘', kind: 'audio', url: 'local-media://library/a', missing: false };
+  const ambiguous = new Map([[song, null]]);
+  assert.equal(atlasPlayback(song, file, ambiguous), file);
+  assert.equal(atlasPlayback(song, null, ambiguous), null);
+  const wrong = [{ releaseId: '6', track: song.track, mediaId: file.id }];
+  assert.equal(atlasPlayback(song, { ...file, name: 'ヨルシカ - 憂一乗' }, ambiguous, wrong), null);
+});
+
+test('图录同名曲跨站找对专辑，失败换源也不串版，普通专辑找源规则不变', async () => {
+  const page = findPage('15', '爆弾魔');
+  const meta = { title: page.track, artist: 'ヨルシカ' };
+  const deps = {
+    records: () => [], order: () => ['qq', 'netease'], connected: async () => true, prefetch() {},
+    search: async source => source === 'qq'
+      ? [{ ...meta, id: 'AAA', album: '負け犬にアンコールはいらない' }, { ...meta, id: 'BBB' }]
+      : [{ ...meta, id: '123' }, { ...meta, id: '123', album: '盗作' }],
+  };
+  const item = await recoverSource(atlasRequest(page), deps);
+  assert.equal(item.id, 'netease:123');
+  assert.equal(listeningPage(item, []), page);
+  assert.equal(await recoverSource(item, deps, new Set([item.id])), null);
+  const replacement = onlineAudioRecord('qq', { ...meta, id: 'CCC', album: '盗作' });
+  const next = { id: 'next' };
+  assert.deepEqual(replaceQueueSource([item, next, replacement], item, replacement), [next, replacement]);
+});
+
+test('平台单曲可在原图录里暂停，但播放请求不能代替实际署名解锁故事', async () => {
+  const page = findPage('70', '晴る');
+  const item = await recoverSource(atlasRequest(page), {
+    records: () => [], order: () => ['qq'], connected: async () => true, prefetch() {},
+    search: async () => [{ title: page.track, album: page.track, artist: 'ヨルシカ', id: 'ABC' }],
+  });
+  assert.equal(atlasPlayback(page, item, new Map()), item);
+  assert.equal(atlasPlayback(findPage('6', '藍二乗'), item, new Map()), undefined);
+  assert.equal(listeningPage(item, []), undefined);
+});
+
+test('在图录中来回切歌不重复插队，找源失败保留当前歌和队列', async t => {
+  class AudioStub extends EventTarget {
+    paused = true;
+    pause() { this.paused = true; }
+    async play() { this.paused = false; }
+  }
+  const globals = { Audio: AudioStub, document: { createElement: () => new AudioStub() } };
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
+  }
+  const player = new Player();
+  const page = findPage('6', '八月、某、月明かり');
+  const song = onlineAudioRecord('qq', { id: 'ABC', title: page.track, artist: 'ヨルシカ', album: page.album.name });
+  const other = { id: 'local', kind: 'audio', url: 'local-media://library/local', name: 'other' };
+  await player.play(other, [song, other]);
+  const originalQueue = player.queue;
+  player.prepare = async () => null;
+  await listenInAtlas(player, atlasRequest(page));
+  assert.equal(player.current, other);
+  assert.equal(player.queue, originalQueue);
+  assert.equal(player.media.paused, false);
+  player.prepare = async () => song;
+  await listenInAtlas(player, atlasRequest(page));
+  assert.equal(player.current, song);
+  assert.deepEqual(player.queue, [song, other]);
+  listenInAtlas(player, song);
+  assert.equal(player.media.paused, true);
+  listenInAtlas(player, song);
+  let finish;
+  player.prepare = () => new Promise(resolve => { finish = resolve; });
+  const lookup = listenInAtlas(player, atlasRequest(findPage('6', '藍二乗')));
+  listenInAtlas(player, song);
+  assert.equal(player.media.paused, true);
+  finish(onlineAudioRecord('qq', { id: 'DEF', title: '藍二乗', artist: 'ヨルシカ' }));
+  await lookup;
+  assert.equal(player.current, song);
+  assert.equal(player.media.paused, true);
+  assert.deepEqual(player.queue, [song, other]);
+  const retry = atlasRequest(page);
+  player.media.error = { code: 4 };
+  player.prepare = async () => ({ ...song, atlas: retry.atlas, routing: retry.routing });
+  await listenInAtlas(player, retry);
+  assert.match(player.media.src, /^local-media:\/\/qq\/ABC\?retry=\d+$/);
+  assert.equal(player.current.url, 'local-media://qq/ABC');
+  assert.deepEqual(player.queue.map(row => row.id), [song.id, other.id]);
 });

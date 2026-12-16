@@ -96,7 +96,7 @@ import { LyricsView } from './lyrics/lyrics-view.js';
 import { PlaylistsView } from './playlists/playlists-view.js';
 import type { CollectionApi } from '../shared/collection.js';
 import { icon } from './components/icons.js';
-import { Player } from './playback/player.js';
+import { Player, replaceQueueSource } from './playback/player.js';
 import type { LibraryApi, MediaRecord, MediaKind } from '../shared/library.js';
 declare global { interface Window { platformAccounts:import('../shared/platform-accounts.js').PlatformAccountsApi; netease:import('../shared/netease.js').NeteaseApi; storySources:{open(url:string):Promise<void>;details():Promise<Record<string,string>|null>}; homeGallery:{get():Promise<import('./home/home-gallery.js').HomeGalleryState>;set(state:import('./home/home-gallery.js').HomeGalleryState):Promise<import('./home/home-gallery.js').HomeGalleryState>}; catalogCoverCache:{get(id:string):Promise<string>;save(id:string,url:string):Promise<string>}; auxWindows:{unlockLyrics():Promise<void>;open(kind:'mini'|'lyrics'):Promise<void>;close(kind:'mini'|'lyrics'):Promise<void>;publish(state:unknown):void;onAction(callback:(action:string)=>void):void;onRequest(callback:()=>void):void;onClosed(callback:(kind:string)=>void):void}; catalogSearch:{open(title:string,artist:string):Promise<void>;official():Promise<void>}; closeDialog:{onRequest(callback:()=>void):void;respond(mode:'tray'|'quit'|'cancel',remember:boolean):Promise<void>}; windowSettings:{getCloseBehavior():Promise<'ask'|'tray'|'quit'>;setCloseBehavior(mode:'ask'|'tray'|'quit'):Promise<void>}; appearance:{firstGuide():Promise<boolean>;completeFirstGuide():Promise<void>;setDialogBackdrops(layers:{r:number;g:number;b:number;a:number}[]):Promise<void>;setIntro(active:boolean):Promise<void>;whenVisible():Promise<void>;setColors(background:string,foreground:string):Promise<void>}; sources: OnlineSourcesApi; library: LibraryApi; collection: CollectionApi } }
 const element = <T extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as T;
@@ -730,9 +730,12 @@ player.addEventListener('failure',event=>{if(recovering||!player.current)return;
  const position=Math.max(player.startPosition,Number.isFinite(player.media.currentTime)?player.media.currentTime:0);
  void recoverSource(item,recoverySources,attemptedSources).then(result=>{
   if(ticket!==recoveryTicket)return;recovering=false;
-  if(!result){recoveryMessage();return;}
+  if(!result){
+   player.dispatchEvent(new CustomEvent('source-unavailable',{detail:item}));
+   recoveryMessage();return;
+  }
   plannedRetry=result.id;if(result.kind==='mv')mvOrigin=recoveryOrigins.get(result.id)??mvOrigin;
-  void player.play(result,player.queue.map(row=>row.id===item.id?result:row),position);
+  void player.play(result,replaceQueueSource(player.queue,item,result),position);
  }).catch(()=>{if(ticket===recoveryTicket){recovering=false;recoveryMessage();}});
 });
 /** 视频元信息与底栏来自当前官方视频，而不是暂停在后台的上一首歌曲。 */
