@@ -1,6 +1,7 @@
 import {searchRecoveryCandidates} from './recovery-search.js';
 import {sourceNames,routingReason} from './routing-status.js';
 import type {MediaRecord} from '../../shared/library.js';
+import {songKey} from '../../shared/song-aliases.js';
 import type {NeteaseTrack} from '../../shared/netease.js';
 import type {SourceId} from './source-routing.js';
 import {trackIdentity} from './track-identity.js';
@@ -36,12 +37,14 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  const candidates:{platform:SourceId;track:NeteaseTrack}[]=[],reasons:string[]=[];
  const prefetch=(p:SourceId,track:NeteaseTrack)=>{try{deps.prefetch(p,track);}catch{/* 歌词预取失败不能否决可播放音源。 */}};
  const selected=(p:SourceId,track:NeteaseTrack,media:MediaRecord)=>{
+  if(item.atlas)media.atlas=item.atlas;
   media.routing=item.routing??{title,artist};
   prefetch(p,track);
   if(reasons.length)deps.onFallback?.(`${reasons.join('；')}，正在尝试${sourceNames[p]}。`);
   return media;
  };
  const audio=(platform:SourceId,track:NeteaseTrack):MediaRecord|null=>{
+  if(item.atlas?.exactAlbum&&(!track.album||songKey(track.album)!==songKey(item.routing?.album??'')))return null;
   const valid=platform==='netease'?/^\d{1,20}$/.test(track.id):platform==='qq'?/^[a-z0-9]{1,80}$/i.test(track.id):/^[a-f0-9]{32}$/i.test(track.id);
   const id=platform+':'+track.id;if(!valid||excluded.has(id))return null;
   // 保留目标原名 title，避免 QQ 音乐将 8/31 改写为 8I31 污染播放页标题
