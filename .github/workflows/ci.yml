@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      upload_mac_preview:
+        description: 'Retain a Mac DMG for maintainer validation (main only)'
+        type: boolean
+        default: false
       windows_tag:
         description: 'Published candidate tag for Windows installation smoke'
         type: string
@@ -81,7 +85,7 @@ jobs:
   macos:
     name: Apple Silicon DMG and playback
     needs: scope
-    if: needs.scope.outputs.package == 'true' || needs.scope.outputs.playback == 'true'
+    if: needs.scope.outputs.package == 'true' || needs.scope.outputs.playback == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_mac_preview && github.repository == 'Asuka-deer715/yorushika-player')
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -103,6 +107,7 @@ jobs:
         id: mac-smoke
         run: bash scripts/verify-mac.sh --preview
       - name: Upload verified macOS preview
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_mac_preview && github.repository == 'Asuka-deer715/yorushika-player'
         uses: actions/upload-artifact@v4
         with:
           name: Yorushika-macOS-arm64-preview
