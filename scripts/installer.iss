@@ -10,7 +10,8 @@ AppId={{6D2BFE84-6E27-45D3-B6BC-BC831DC72443}
 AppName=Yorushika Player
 AppVersion={#AppVersion}
 AppVerName=Yorushika Player {#AppVersion} ({#BuildLabel})
-DefaultDirName={code:DefaultInstallDirectory}
+DefaultDirName={localappdata}\Programs\Yorushika Player
+UsePreviousAppDir=yes
 DefaultGroupName=Yorushika Player
 PrivilegesRequired=lowest
 ; 覆盖安装时启用系统占用检测；不自动重启旧进程，避免和新安装冲突。
@@ -44,14 +45,6 @@ var
   InstallStarted: Boolean;
   InstallSucceeded: Boolean;
   LastStage: String;
-
-function DefaultInstallDirectory(Param: String): String;
-begin
-  if DirExists('G:\') then
-    Result := 'G:\Yorushika Player'
-  else
-    Result := ExpandConstant('{localappdata}\Programs\Yorushika Player');
-end;
 
 { 对 UTF-8 / ASCII 字符串进行 URL 编码，避免特殊字符破坏 GitHub Issue 预填链接。 }
 function UrlEncodeUtf8(const Text: String): String;

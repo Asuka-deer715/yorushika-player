@@ -48,6 +48,8 @@ git merge upstream/main
 
 ## 发布维护者检查
 
+Windows 安装器仅维护 `scripts/installer.iss`。后续安装包首次安装时默认使用 `%LOCALAPPDATA%\Programs\Yorushika Player`，可在向导中改选；同一应用覆盖升级时默认沿用现有安装目录，即使旧版装在 G 盘也不会自动搬迁。
+
 按 [贡献指南的分支与发布流程](../../CONTRIBUTING.md#分支与发布) 从稳定主线建立发行分支，明确纳入范围，冻结后只做必要修复。对适用平台执行构建、单测、主题和音源门禁；验证干净安装、旧版覆盖升级、退出托盘、用户数据保留和必要的回退风险。先提供候选包，确认后对准确提交打版本标签；正式 Release 复用已验证的文件和校验值。
 
 各平台从同一版本提交构建并分别验证，成熟后可将对应资产放在同一 Release；未完成的平台不应宣称已经发布。CI 在 Windows、Linux 和 macOS 上运行检查，还会构建 Linux 应用目录，并在 macOS 上挂载 DMG、验证签名和离线播放。**不会自动发布各平台安装包**。Windows 现有更新器识别 `Yorushika-<版本>-setup.exe`，更改发布资产名称前需核对旧版兼容性。
