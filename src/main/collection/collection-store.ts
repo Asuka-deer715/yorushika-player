@@ -1,14 +1,17 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import { BackupStore } from './backup-store';
 import {likedTrack} from '../../shared/liked-track';
 import type {MediaRecord} from '../../shared/library';
 import type { Playlist, Lyrics, LyricLanguage, LyricLine } from '../../shared/collection';
 export class CollectionStore {
+ readonly backup: BackupStore;
  private db: DatabaseSync;
  likedTracks():MediaRecord[]{return this.db.prepare('SELECT track FROM liked_tracks ORDER BY added_at DESC,rowid DESC').all().flatMap(row=>{try{return [likedTrack(JSON.parse(row.track as string))];}catch{return [];}});}
  setLikedTrack(input:unknown,liked:boolean){const track=likedTrack(input);if(liked)this.db.prepare('INSERT INTO liked_tracks VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET track=excluded.track').run(track.id,JSON.stringify(track),Date.now());else this.db.prepare('DELETE FROM liked_tracks WHERE id=?').run(track.id);return this.likedTracks();}
  constructor(filename: string) {
   this.db=new DatabaseSync(filename);
+  this.backup=new BackupStore(this.db);
   this.db.exec(`PRAGMA foreign_keys=ON;
    CREATE TABLE IF NOT EXISTS video_categories(media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,category TEXT NOT NULL CHECK(category IN ('official','live','unclassified')));
    CREATE TABLE IF NOT EXISTS media_video_links(audio_id TEXT NOT NULL REFERENCES media(id),video_id TEXT NOT NULL REFERENCES media(id),is_primary INTEGER NOT NULL DEFAULT 1 CHECK(is_primary IN (0,1)),selected_seq INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(audio_id,video_id));

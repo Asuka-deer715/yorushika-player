@@ -2,6 +2,7 @@ import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {mountLyricSettingsPreview} from '../lyrics/lyric-settings-preview.js';
 import {mountUpdateSettings} from './update-settings.js';
 import {mountFfmpegSettings} from './ffmpeg-settings.js';
+import {mountBackupSettings} from './backup-settings.js';
 import {mountSeekColors} from '../playback/seek-colors.js';
 import {mountSpectrumSettings} from '../playback/spectrum-settings.js';
 import {mountSeekAppearance} from '../playback/seek-appearance.js';
@@ -55,6 +56,7 @@ export class SettingsView {
      recRow.querySelector<HTMLButtonElement>('[data-open-rec-dir]')!.onclick=()=>{void window.sceneRecorder?.openSaveDir().catch(()=>{});};
      panel.append(recRow);
     }
+    mountBackupSettings(panel);
     mountFfmpegSettings(panel);
     this.cleanupUpdate=mountUpdateSettings(panel);
    }else if(this.category==='appearance'){

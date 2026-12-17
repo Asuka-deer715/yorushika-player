@@ -120,6 +120,16 @@ const collection: CollectionApi = {
 };
 contextBridge.exposeInMainWorld('collection',collection);
 
+import type { CollectionBackupApi } from '../shared/collection-backup';
+contextBridge.exposeInMainWorld('collectionBackup',{
+  save:settings=>ipcRenderer.invoke('collection-backup:save',settings),
+  open:()=>ipcRenderer.invoke('collection-backup:open'),
+  map:(token,index)=>ipcRenderer.invoke('collection-backup:map',token,index),
+  prepare:token=>ipcRenderer.invoke('collection-backup:prepare',token),
+  commit:token=>ipcRenderer.invoke('collection-backup:commit',token),
+  discard:token=>ipcRenderer.invoke('collection-backup:discard',token),
+} satisfies CollectionBackupApi);
+
 import type { OnlineSourcesApi } from '../shared/online-sources';
 const sources:OnlineSourcesApi={
  bilibiliVideoOpen:(key,bounds)=>ipcRenderer.invoke('sources:bilibili-video-open',key,bounds),
