@@ -2,21 +2,63 @@ name: CI
 on:
   push:
     branches: [main, 'codex/**', 'feature/**', 'release_**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_tag:
+        description: 'Published candidate tag for Windows installation smoke'
+        type: string
+      windows_sha256:
+        description: 'Expected SHA-256 of the Windows setup executable'
+        type: string
+      previous_windows_tag:
+        description: 'Optional previous version tag for upgrade smoke'
+        type: string
+      previous_windows_sha256:
+        description: 'Expected SHA-256 of the previous setup executable'
+        type: string
+
 permissions:
   contents: read
+
 jobs:
+  scope:
+    name: Classify changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      runtime: ${{ steps.scope.outputs.runtime }}
+      playback: ${{ steps.scope.outputs.playback }}
+      package: ${{ steps.scope.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ci-scope.test.js
+      - id: scope
+        env:
+          CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci-scope.mjs
+
   checks:
     name: Checks (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.runtime == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -25,19 +67,62 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
-      # 提前完成 Electron 首次解压，避免并行测试同时初始化造成目录冲突。
       - run: npm run verify:electron
       - run: npm run check
-      - run: npm test
+      - run: npm run build
+      - name: General automated tests
+        run: node scripts/ci-scope.mjs test general
+      - name: Playback regression tests
+        if: needs.scope.outputs.playback == 'true'
+        run: node scripts/ci-scope.mjs test playback
       - run: python scripts/check_theme_consistency.py
       - run: python scripts/check_source_routing.py
+
+  macos:
+    name: Apple Silicon DMG and playback
+    needs: scope
+    if: needs.scope.outputs.package == 'true' || needs.scope.outputs.playback == 'true'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:electron
+      - run: npm run check
+      - run: npm run build
+      - run: node scripts/ci-scope.mjs test general
+      - if: needs.scope.outputs.playback == 'true'
+        run: node scripts/ci-scope.mjs test playback
       - name: Package and test Apple Silicon app from mounted DMG
-        if: runner.os == 'macOS'
         run: bash scripts/verify-mac.sh
-      - name: Build and verify Linux release bundle
-        if: runner.os == 'Linux'
+
+  packages:
+    name: Linux package and GUI
+    needs: [scope, checks]
+    if: needs.scope.outputs.package == 'true' || needs.scope.outputs.playback == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:electron
+      - name: Build Linux application bundle
+        run: npm run package:linux
+      - name: Verify Linux package distribution
+        if: needs.scope.outputs.package == 'true'
         run: |
-          npm run package:linux
           BUNDLE_DIR="$(ls -d release/Yorushika-*-linux-* | grep -v '\.tar\.gz' | head -n 1)"
           test -x "$BUNDLE_DIR/yorushika-player.sh"
           test -x "$BUNDLE_DIR/install-desktop.sh"
@@ -59,7 +144,7 @@ jobs:
           dpkg-deb --contents "$DEB_FILE" | grep -q './usr/share/applications/yorushika-player.desktop'
           (cd release && sha256sum -c yorushika-player_*.deb.sha256)
       - name: Linux GUI E2E test (Xvfb + audio + pages + QR)
-        if: runner.os == 'Linux'
+        if: needs.scope.outputs.playback == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb openbox scrot fonts-noto-cjk ffmpeg
@@ -76,9 +161,71 @@ jobs:
           "
           rm -rf "$TMP_DATA"
       - name: Upload Linux GUI smoke screenshot
-        if: runner.os == 'Linux' && always()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: linux-gui-smoke
           path: release/linux-gui-smoke/
           if-no-files-found: ignore
+
+  windows-installer:
+    name: Windows installer checks
+    needs: [scope, checks]
+    if: needs.scope.outputs.package == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate installer test script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $script = Join-Path $PWD 'scripts/check-installer-release.ps1'
+          $null = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw ($errors -join [Environment]::NewLine) }
+      - name: Validate published installer inputs
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          WINDOWS_TAG: ${{ inputs.windows_tag }}
+          WINDOWS_SHA: ${{ inputs.windows_sha256 }}
+          PREVIOUS_TAG: ${{ inputs.previous_windows_tag }}
+          PREVIOUS_SHA: ${{ inputs.previous_windows_sha256 }}
+        run: |
+          if (!$env:WINDOWS_TAG -and ($env:WINDOWS_SHA -or $env:PREVIOUS_TAG -or $env:PREVIOUS_SHA)) { throw 'A candidate release tag is required' }
+          if ([bool]$env:WINDOWS_TAG -ne [bool]$env:WINDOWS_SHA) { throw 'Provide both the candidate tag and SHA-256' }
+          if ([bool]$env:PREVIOUS_TAG -ne [bool]$env:PREVIOUS_SHA) { throw 'Provide both the previous tag and SHA-256' }
+      - name: Install, upgrade and uninstall checksum-pinned release
+        if: github.event_name == 'workflow_dispatch' && inputs.windows_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          WINDOWS_TAG: ${{ inputs.windows_tag }}
+          WINDOWS_SHA: ${{ inputs.windows_sha256 }}
+          PREVIOUS_TAG: ${{ inputs.previous_windows_tag }}
+          PREVIOUS_SHA: ${{ inputs.previous_windows_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'yorushika-installers'
+          New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+          function Get-Installer([string]$tag, [string]$expected) {
+            if ($tag -notmatch '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$' -or $expected -notmatch '^[0-9a-fA-F]{64}$') {
+              throw 'Use a v-prefixed release tag and a SHA-256 digest'
+            }
+            $name = 'Yorushika-' + $tag.Substring(1) + '-setup.exe'
+            gh release download $tag --repo $env:RELEASE_REPO --pattern $name --dir $dir
+            if ($LASTEXITCODE -ne 0) { throw 'Installer asset download failed' }
+            $file = Join-Path $dir $name
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
+              throw 'Installer checksum mismatch'
+            }
+            return $file
+          }
+          $candidate = Get-Installer $env:WINDOWS_TAG $env:WINDOWS_SHA
+          $argsForSmoke = @{ Installer = $candidate; IsolatedMachine = $true }
+          if ($env:PREVIOUS_TAG) { $argsForSmoke.PreviousInstaller = Get-Installer $env:PREVIOUS_TAG $env:PREVIOUS_SHA }
+          & ./scripts/check-installer-release.ps1 @argsForSmoke

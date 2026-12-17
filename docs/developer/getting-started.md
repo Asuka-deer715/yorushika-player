@@ -27,7 +27,7 @@ python scripts/check_source_routing.py
 
 `build` 包含严格 TypeScript 编译；`test` 会先构建再运行全量单测。改主题或配色必须运行主题检查；改音源优先级、搜索、匹配、回退、美术馆或书签播放必须运行音源路由检查；这两个脚本应输出 `yes`，失败时可加 `--verbose`。
 
-CI 在 Windows、Linux 和 macOS 执行这些检查。Linux 还会构建应用目录，macOS 会挂载 Apple Silicon 安装镜像并验证离线播放。提交 PR 时请单独说明真实账号、升级安装和实机操作的验证范围。
+CI [按改动范围选择检查](ci-routing.md)。需要播放回归或打包时，Linux 会构建应用目录，macOS 会挂载 Apple Silicon 安装镜像并验证离线播放。提交 PR 时请单独说明真实账号、升级安装和实机操作的验证范围。
 
 ## 打包
 
