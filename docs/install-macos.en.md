@@ -1,22 +1,22 @@
-# Download and install Yorushika on macOS
+# macOS maintainer validation
 
 [简体中文](install-macos.md)
 
-## Download the DMG
+## Obtain the validation build
 
-Look for a compatible `.dmg` under **Assets** on [GitHub Releases](https://github.com/Asuka-deer715/yorushika-player/releases). If there is no Mac release asset, download the Apple Silicon preview from GitHub Actions.
+No official macOS installer has been released. This guide is for maintainer validation, not a public preview announcement.
 
 1. Open **Apple menu → About This Mac**. Choose `arm64` for a Mac with an Apple chip, such as M1, M2, or M3. The preview requires macOS 13 or later. For Intel Macs, see the [x64 build instructions](developer/platforms-and-release.md#macos-本地试用).
-2. Sign into GitHub and open the [CI runs for main](https://github.com/Asuka-deer715/yorushika-player/actions/workflows/ci.yml?query=branch%3Amain). Open a run with a successful **Apple Silicon DMG and playback** job and an **Artifacts** section.
-3. Download **Yorushika-macOS-arm64-preview** and unzip it. The archive contains the DMG and its SHA-256 checksum and is normally retained for 30 days. To check integrity, run `shasum -a 256 -c *.dmg.sha256` from the extracted folder.
+2. A maintainer runs the [upstream CI workflow](https://github.com/Asuka-deer715/yorushika-player/actions/workflows/ci.yml) manually on `main` with `upload_mac_preview` enabled. Sign into GitHub and open the run shared by the maintainer. Verify the commit and the successful Mac check; do not use downloads from unrelated PRs.
+3. Download **Yorushika-macOS-arm64-preview** and unzip it. The archive contains the DMG and its SHA-256 checksum and is normally retained for 30 days. Before installing, run `shasum -a 256 -c *.dmg.sha256` from the extracted folder.
 
-The preview is ready to install. Subtitle extraction and Bilibili cache merging require a separate [FFmpeg installation](developer/platforms-and-release.md#macos-本地试用).
+Intel Macs and live account login have not been validated. Subtitle extraction and Bilibili cache merging require a separate [FFmpeg installation](developer/platforms-and-release.md#macos-本地试用).
 
 ## Install and open the app
 
 1. Open the DMG and drag **Yorushika** to **Applications**. Before upgrading, quit the old version with **Command-Q**.
 2. Launch Yorushika from Applications. The preview is ad hoc signed and has not been notarized. If macOS blocks it because it cannot verify the developer, confirm you trust the download, then open **System Settings → Privacy & Security**. Find the Yorushika entry, select **Open Anyway**, and follow the prompts.
-3. Import a local song to start listening.
+3. Test local import, playback, switching tracks, Dock behavior, the works atlas, and the story view. Record live-account and Keychain results separately.
 
 ![The Yorushika installer with the Applications shortcut](images/macos-dmg.png)
 
