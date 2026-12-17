@@ -49,6 +49,9 @@ test('重启后已经取得时长但未点播放，迟到的流错误仍不能�
   assert.equal(failures, 0);
   player.toggle();
   await tick();
+  assert.equal(failures, 0);
+  assert.match(player.media.src, /[?]retry=/);
+  await player.media.fail();
   assert.equal(failures, 1);
 });
 
@@ -110,9 +113,10 @@ test('长队列保留有效重复项，拒绝损坏地址和缺失本地曲目',
   assert.equal(queue.at(-1).url, song.url);
 });
 
-test('切源后尚未取得时长也保留起播位置，写入配额不足时仅提示一次', () => {
+test('切源后尚未取得时长也保留起播位置，写入配额不足时仅提示一次', t => {
   let stored, errors = 0, exhausted = false;
-  const player = {current: song, queue: [song], startPosition: 63, media: new Media()};
+  const player = fixture(t);
+  player.current = song; player.queue = [song]; player.startPosition = 63;
   const save = runInNewContext(app.slice(app.indexOf('let sessionSaveFailed'), app.indexOf("window.addEventListener('theme-451-unlocked'")) + '\nsaveSession', {
     player, sessionRecord, notify: () => errors++, uiTextTW: s => s,
     localStorage: {setItem(_key, value) { if(exhausted)throw new Error('quota'); stored=JSON.parse(value); }},
@@ -165,8 +169,8 @@ test('official video has its own back button and never shows the background song
     const closePlayer = () => {};
     runInNewContext(tail, {
       route: 'now', officialSource, player: { current: song }, closePlayer,
-      document: { querySelectorAll: () => [], getElementById: () => null },
-      bindRows() {}, page: { querySelector: () => ({}) },
+      document: { querySelectorAll: () => [], getElementById: () => null, createElement: () => ({}) },
+      bindRows() {}, page: { querySelector: () => ({ append() {} }) },
       element: id => id === 'close-player' && !officialSource ? button : null,
       mountStoryCue: () => mounted.push('story'), mountPlayingAtlas: () => mounted.push('atlas'),
       showSongAtlas() {}, mountListeningMode: () => mounted.push('mode'),

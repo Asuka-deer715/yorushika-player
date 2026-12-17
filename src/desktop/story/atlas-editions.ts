@@ -56,6 +56,7 @@ export function catalogPages() {
     for (const page of pagesFor(releases[indexed])) {
       catalog.push(page);
       if (entry(page.album.id, page.index)) pages.push(page);
+      if(page.album.advanceSingleOf) continue;
       for (const alias of page.aliases) {
         if (!alias) continue;
         const matches = lookup.get(alias) ?? [];
@@ -75,18 +76,32 @@ export function exhibition() {
 
 export function findPage(releaseId: string, track: string) {
   const key = catalogTitleKey(track);
-  return exhibition().find(page => page.album.id === releaseId && page.track === key);
+  const editions = exhibition().filter(page => page.album.id === releaseId);
+  // Some catalogue rows already store the display spelling (e.g. #時をめくる指).
+  return editions.find(page => page.track === track) ??
+    editions.find(page => catalogTitleKey(page.track) === key);
 }
 
 // Never use catalogue order to settle a tie between recordings.
 export function uniqueEdition(credit: { artist?: string; title: string; album?: string }, releaseId?: string) {
   const all = catalogPages();
   const matches = lookup.get(songKey(credit.title)) ?? (credit.album
-    ? all.filter(p => editionTitleMatches(credit.title, credit.album, p.track)) : []);
+    ? all.filter(p => !p.album.advanceSingleOf && editionTitleMatches(credit.title, credit.album, p.track)) : []);
   const artist = credit.artist && canonicalArtist(credit.artist);
   const candidates = matches.filter(p => (!releaseId || p.album.id === releaseId) &&
-    (!artist || p.artist === artist) && (!credit.album || credit.album === (p.album.album ?? p.album.name)));
+    (!artist || p.artist === artist) && (!credit.album || credit.album === (p.album.album ?? p.album.name) ||
+      isNightJourneySingle(p, credit, artist)));
   if (candidates.length === 1 && pages.includes(candidates[0])) return candidates[0];
+}
+
+// The official digital single later appears as track 13 on 盗作.
+// https://yorushika.com/news/detail/11005
+// https://sp.universal-music.co.jp/yorushika/tousaku/
+// Do not accept arbitrary compilations, live takes, or backing tracks here.
+function isNightJourneySingle(page: AtlasPage, credit: { title: string; album?: string }, artist?: string) {
+  return page.album.id === '15' && page.index === 12 && artist === page.artist &&
+    songKey(credit.title) === songKey('夜行') &&
+    (credit.album === '夜行' || credit.album === '夜行 - Single');
 }
 
 // A search hit alone is not a recording credit. Only a confirmed catalogue

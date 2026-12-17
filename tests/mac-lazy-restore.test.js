@@ -66,6 +66,22 @@ test('Mac: moving the saved slider does not start a stream until play', t => {
   assert.equal(player.media.currentTime, 120);
 });
 
+test('Mac: an unavailable catalog selection preserves the deferred stream and saved position', async t => {
+  const player = setup(t), item = track('qq');
+  player.restore(item, [item], 63, 240);
+  player.seek(.5);
+  player.prepare = async () => null;
+  await player.play({id:'catalog-audio:unavailable', kind:'audio', missing:true}, []);
+  assert.equal(player.current, item);
+  assert.equal(player.sessionPosition, 120);
+  assert.equal(player.awaitingSource, true);
+  assert.deepEqual(player.media.loads, []);
+  player.toggle();
+  player.media.metadata();
+  assert.deepEqual(player.media.loads, [item.url]);
+  assert.equal(player.media.currentTime, 120);
+});
+
 test('Mac: selecting local audio discards a pending online restore', async t => {
   const player = setup(t), item = track('qq'), local = track('file');
   player.restore(item, [item,local], 63);

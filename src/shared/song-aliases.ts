@@ -76,6 +76,9 @@ const toCanonicalSearchKey=(value:string)=>{
 
 export const songKey=(value:string)=>value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
 
+/** Character-level forms for local catalog matching; does not pick a song or alter online identity. */
+export const catalogCharacterKey=(value:string)=>toCanonicalSearchKey(value);
+
 const yorushikaCanonicalMap=new Map<string,string>();
 for(const name of Object.keys(songTranslations)){
  yorushikaCanonicalMap.set(songKey(name),name);

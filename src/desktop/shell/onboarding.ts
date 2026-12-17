@@ -1,83 +1,90 @@
-import { t } from '../localization/i18n.js';
+import { recordGuideExit } from './theme-hint.js';
+import { interfaceLanguage, t } from '../localization/i18n.js';
+
+type GuideCopy = readonly [chinese: string, japanese: string, english: string];
+const guideText = ([zh, ja, en]: GuideCopy): string => {
+  const language = interfaceLanguage();
+  return language === 'ja' ? ja : language === 'en' ? en : t(zh);
+};
 
 interface TourStep {
   selector: string;
-  title: string;
-  body: string;
+  title: GuideCopy;
+  body: GuideCopy;
   placement?: 'right' | 'bottom' | 'top' | 'left';
 }
 
 const TOUR_STEPS: ReadonlyArray<TourStep> = [
   {
     selector: '.profile-avatar-button',
-    title: '个人主页与头像',
-    body: '左键点击左上角头像进入「我的个人主页」，统一查看你的私人歌单、听歌概览与多平台账号状态；右键头像可随时更换头像或管理主页。',
+    title: ["个人主页与头像", "プロフィールとアイコン", "Profile and avatar"],
+    body: ["左键点击左上角头像进入「我的个人主页」，统一查看你的私人歌单、听歌概览与多平台账号状态；右键头像可随时更换头像或管理主页。", "左上のアイコンをクリックすると、マイプレイリスト、リスニングの概要、各サービスのアカウントを確認できます。右クリックでアイコンの変更やプロフィールの管理ができます。", "Click the avatar in the upper-left to view your private playlists, listening activity, and connected accounts. Right-click it to change your avatar or manage your profile."],
     placement: 'bottom',
   },
   {
     selector: '#search-toggle',
-    title: '全局歌曲搜索',
-    body: '点击这枚夜鹿之眼，即可一键检索本地曲库与网易云、QQ 音乐、酷狗在线歌曲。',
+    title: ["全局歌曲搜索", "楽曲の横断検索", "Search songs"],
+    body: ["点击这枚夜鹿之眼，即可一键检索本地曲库与网易云、QQ 音乐、酷狗在线歌曲。", "ヨルシカの目のアイコンから、ローカルライブラリと網易雲音楽、QQ 音楽、酷狗音楽の楽曲をまとめて検索できます。", "Click the Yorushika eye icon to search your local library and tracks on NetEase Cloud Music, QQ Music, and KuGou."],
     placement: 'bottom',
   },
   {
     selector: '#navigation button[data-route="home"]',
-    title: '首页与「留住那一句」',
-    body: '集中展示最近常听、音源状态与你收藏的歌词书签；点击书签可直接跳到那一句继续聆听。',
+    title: ["首页与「留住那一句」", "ホームと歌詞ブックマーク", "Home and lyric bookmarks"],
+    body: ["集中展示最近常听、音源状态与你收藏的歌词书签；点击书签可直接跳到那一句继续聆听。", "よく聴く曲、音源の状態、保存した歌詞をまとめて確認できます。ブックマークを選ぶと、その一節から聴けます。", "See frequently played tracks, source availability, and saved lyrics in one place. Select a lyric bookmark to jump to that line."],
     placement: 'right',
   },
   {
     selector: '#navigation button[data-route="catalog"]',
-    title: '专辑与作品目录',
-    body: '按发行时间线或卡片浏览夜鹿全部专辑与单曲，点开即可查看曲目与关联版本。',
+    title: ["专辑与作品目录", "アルバムと作品一覧", "Albums and discography"],
+    body: ["按发行时间线或卡片浏览夜鹿全部专辑与单曲，点开即可查看曲目与关联版本。", "タイムラインやカードでヨルシカのアルバムとシングルを閲覧できます。作品を開くと、収録曲や関連バージョンを確認できます。", "Browse Yorushika albums and singles on the release timeline or in a card view. Open a release to see its tracks and related versions."],
     placement: 'right',
   },
   {
     selector: '#navigation .open-atlas',
-    title: '作品图录',
-    body: '翻看每首歌的插画与注解，听歌拾得篇章。切到「故事时间线」，可以读创作者访谈，也可以写下自己的故事。',
+    title: ["作品图录", "作品図録", "Works Atlas"],
+    body: ["翻看每首歌的插画与注解，听歌拾得篇章。切到「故事时间线」，可以读创作者访谈，也可以写下自己的故事。", "楽曲ごとのイラストや解説を読めます。「ストーリータイムライン」に切り替えると、制作者のインタビューを読んだり、自分の物語を書いたりできます。", "Explore illustrations and notes for each song. Switch to the Story Timeline to read creator interviews or write a story of your own."],
     placement: 'right',
   },
   {
     selector: '#navigation button[data-route="videos"]',
-    title: 'MV 与现场放映厅',
-    body: '以胶片放映厅形式管理与播放本地 MV、Live 现场及官方视频。',
+    title: ["MV 与现场放映厅", "MV・ライブ上映室", "Music videos and live performances"],
+    body: ["以胶片放映厅形式管理与播放本地 MV、Live 现场及官方视频。", "フィルム上映室で、手持ちの MV やライブ映像、公式動画を管理・再生できます。", "Organize and play local music videos, live performances, and official videos in the screening room."],
     placement: 'right',
   },
   {
     selector: '#navigation button[data-route="playlists"]',
-    title: '我的歌单 · 文学书册',
-    body: '支持「书册」与「书脊」双视图整理私藏歌单，可拖拽排书、悬停预览曲目，点击末尾虚线书即可新编一册。',
+    title: ["我的歌单 · 文学书册", "マイプレイリストの本棚", "Playlist bookshelf"],
+    body: ["支持「书册」与「书脊」双视图整理私藏歌单，可拖拽排书、悬停预览曲目，点击末尾虚线书即可新编一册。", "「本」と「背表紙」の表示を切り替えられます。ドラッグで並べ替え、カーソルを重ねて曲目を確認し、末尾の点線の本から新規作成できます。", "Switch between book and spine views. Drag books to reorder them, hover to preview their tracks, or click the outlined book at the end to create a playlist."],
     placement: 'right',
   },
   {
     selector: '#navigation button[data-route="online"]',
-    title: '在线音源与多平台账号',
-    body: '登录网易云、QQ 音乐、酷狗或 B 站账号并调整优先级；本地文件可在上方的「导入与整理」中统一管理。',
+    title: ["在线音源与多平台账号", "オンライン音源とアカウント", "Online sources and accounts"],
+    body: ["登录网易云、QQ 音乐、酷狗或 B 站账号并调整优先级；本地文件可在上方的「导入与整理」中统一管理。", "網易雲音楽、QQ 音楽、酷狗音楽、Bilibili にログインし、音源の優先順位を設定できます。手持ちのファイルは上の「インポートと整理」で管理できます。", "Sign in to NetEase Cloud Music, QQ Music, KuGou, or Bilibili and set your source priority. Manage local files from Import & Organize above."],
     placement: 'right',
   },
   {
     selector: '#navigation button[data-route="gallery"]',
-    title: '美术馆画廊',
-    body: '按原比例错落挂墙收藏官方封面、同人图与展览画作，点开即可进入暗房「凝视」大图模式。',
+    title: ["美术馆画廊", "アートギャラリー", "Art gallery"],
+    body: ["按原比例错落挂墙收藏官方封面、同人图与展览画作，点开即可进入暗房「凝视」大图模式。", "公式ジャケットやファンアート、展示作品を元の比率で壁に並べられます。画像を選ぶと、暗室で大きく表示できます。", "Arrange official covers, fan art, and exhibition pieces on the gallery wall at their original proportions. Select an image for a larger view in the darkroom."],
     placement: 'right',
   },
   {
     selector: '#listen-together-toggle',
-    title: '一起听与精简小窗',
-    body: '可创建或加入房间与好友实时同步切歌；右侧「精简」按钮可切换为轻量悬浮播放窗。',
+    title: ["一起听与精简小窗", "一緒に聴く・ミニプレーヤー", "Listen Together and Mini Player"],
+    body: ["可创建或加入房间与好友实时同步切歌；右侧「精简」按钮可切换为轻量悬浮播放窗。", "ルームを作成または参加して、友達と曲の切り替えを同期できます。右側のミニプレーヤーボタンで、小さなフローティングウィンドウに切り替えられます。", "Create or join a room to keep track changes in sync with friends. Use the Mini Player button on the right to switch to a compact floating window."],
     placement: 'bottom',
   },
   {
     selector: '#settings',
-    title: '专属主题与个性化设置',
-    body: '切换「春泥棒」「雨与卡布奇诺」「蓝调夜色」「負け犬にアンコールはいらない」「原稿墨流」等氛围主题，并自定义歌词字号与颜色。',
+    title: ["专属主题与个性化设置", "テーマと表示設定", "Themes and appearance"],
+    body: ["切换「春泥棒」「雨与卡布奇诺」「蓝调夜色」「負け犬にアンコールはいらない」「原稿墨流」等氛围主题，并自定义歌词字号与颜色。", "「春泥棒」「雨とカプチーノ」「ブルーナイト」「負け犬にアンコールはいらない」「原稿インクフロー」などのテーマを切り替え、歌詞の文字サイズや色を調整できます。", "Switch between themes such as Spring Thief, Rain and Cappuccino, Blue Night, No Encore for the Losers, and Manuscript Inkflow. You can also adjust lyric size and color."],
     placement: 'bottom',
   },
   {
     selector: '#open-player',
-    title: '进入沉浸播放页',
-    body: '点击左下角封面展开完整播放页；右上角模式钮可切换「默认 / 故事 / 窗边 / 胶片 / 墨流」等主题专属沉浸场景。',
+    title: ["进入沉浸播放页", "没入再生画面", "Immersive playback"],
+    body: ["点击左下角封面展开完整播放页；右上角模式钮可切换「默认 / 故事 / 窗边 / 胶片 / 墨流」等主题专属沉浸场景。", "左下のジャケットをクリックすると、再生画面が開きます。右上のモードボタンで、標準、ストーリー、車窓、フィルム、インクフローなど、テーマに応じたシーンを選べます。", "Click the cover in the lower-left to open the full player. Use the mode button in the upper-right to choose a scene available for your theme, such as Story, Train Window, Film, or Inkflow."],
     placement: 'top',
   },
 ];
@@ -105,7 +112,7 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
   root.className = 'tour-root';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  root.setAttribute('aria-label', t('界面功能引导'));
+  root.setAttribute('aria-label', guideText(['界面功能引导', '操作ガイド', 'Interface guide']));
 
   const spotlight = document.createElement('div');
   spotlight.className = 'tour-spotlight';
@@ -125,12 +132,12 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
   const skipBtn = document.createElement('button');
   skipBtn.type = 'button';
   skipBtn.className = 'quiet tour-skip';
-  skipBtn.textContent = t('跳过');
+  skipBtn.textContent = guideText(['跳过', 'スキップ', 'Skip']);
 
   const prevBtn = document.createElement('button');
   prevBtn.type = 'button';
   prevBtn.className = 'quiet';
-  prevBtn.textContent = t('上一步');
+  prevBtn.textContent = guideText(['上一步', '戻る', 'Back']);
 
   const nextBtn = document.createElement('button');
   nextBtn.type = 'button';
@@ -141,8 +148,11 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
   root.append(spotlight, card);
   document.body.append(root);
 
-  const cleanup = () => {
-    if (persist) localStorage.setItem('onboarding-complete', 'true');
+  const cleanup = (skipped = false) => {
+    if (persist) {
+      recordGuideExit(localStorage, !!onComplete, skipped);
+      localStorage.setItem('onboarding-complete', 'true');
+    }
     window.removeEventListener('resize', position);
     window.removeEventListener('keydown', onKeyDown, true);
     root.remove();
@@ -205,11 +215,11 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
 
   const render = () => {
     const step = activeSteps[index];
-    kicker.textContent = `GUIDE · ${String(index + 1).padStart(2, '0')} / ${String(activeSteps.length).padStart(2, '0')}`;
-    title.textContent = t(step.title);
-    body.textContent = t(step.body);
+    kicker.textContent = `${guideText(['引导', 'ガイド', 'Guide'])} · ${String(index + 1).padStart(2, '0')} / ${String(activeSteps.length).padStart(2, '0')}`;
+    title.textContent = guideText(step.title);
+    body.textContent = guideText(step.body);
     prevBtn.disabled = index === 0;
-    nextBtn.textContent = index === activeSteps.length - 1 ? t('完成') : t('下一步');
+    nextBtn.textContent = index === activeSteps.length - 1 ? guideText(['完成', '完了', 'Done']) : guideText(['下一步', '次へ', 'Next']);
     requestAnimationFrame(position);
     nextBtn.focus();
   };
@@ -233,7 +243,7 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
     }
   };
 
-  skipBtn.onclick = cleanup;
+  skipBtn.onclick = () => cleanup(true);
   prevBtn.onclick = () => {
     if (index > 0) {
       index--;

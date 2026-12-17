@@ -45,8 +45,8 @@ function extractKugouTitle(song) {
 /** 从 QQ 音乐单曲对象提取规范化的曲目信息。 */
 function mapQqTrack(song, options) {
   const id = String(song?.mid ?? song?.songmid ?? song?.id ?? song?.songid ?? '').trim();
-  // title保留Remix版本；name可能仅有基础曲名（例如ASH），不得优先丢掉版本信息。
-  const title = String(/remix|live|acoustic|instrumental|remaster|edit|piano|ピアノ|钢琴|鋼琴|game\s*(?:ver|version)|游戏版/i.test(song?.title??'') ? song.title : (song?.name ?? song?.title ?? song?.songname ?? '')).trim();
+  // title 保留版本标签；QQ 的 name 可能丢掉伴奏（如 #時をめくる指 (Inst.)）。
+  const title = String(/remix|live|acoustic|instrumental|\binst\.?\b|karaoke|伴奏|纯音乐|純音楽|remaster|edit|piano|ピアノ|钢琴|鋼琴|(?:game|tv)\s*(?:ver|version|size)|游戏版/i.test(song?.title??'') ? song.title : (song?.name ?? song?.title ?? song?.songname ?? '')).trim();
   const singers = Array.isArray(song?.singer) ? song.singer : Array.isArray(song?.artists) ? song.artists : [];
   const artist = singers.map(s => typeof s==='string'?s.trim():String(s?.name || s?.title || '').trim()).filter(Boolean).join(' / ') || String(song?.artist ?? song?.singername ?? song?.singer_name ?? '').trim();
   const album = String(song?.album?.name ?? song?.album?.title ?? song?.albumname ?? (typeof song?.album==='string'?song.album:'')).trim();

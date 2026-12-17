@@ -5,19 +5,18 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const {resolveFfmpegBinary} = require('../dist/main/platform.js');
+const {ffmpegCandidates} = require('../dist/main/platform.js');
 const {electronVersion} = require('../scripts/start.cjs');
 
 test('Mac launches from Finder can resolve FFmpeg without a shell PATH, preserving bundled and explicit choices', () => {
   const options = {platform:'darwin', isPackaged:true, resourcesPath:'/app', env:{}};
-  const bundled = path.join('/app','ffmpeg','ffmpeg');
-  const installed = '/opt/homebrew/bin/ffmpeg';
-  const find = (available, env = {}) => resolveFfmpegBinary({...options, env, fileExists:f => available.includes(f)});
-  assert.equal(find([installed, bundled], {YORUSHIKA_FFMPEG:'/manual'}), bundled);
-  assert.equal(find([installed], {YORUSHIKA_FFMPEG:'/manual'}), '/manual');
+  const find = (available, env = {}) => ffmpegCandidates({...options, env}).find(c=>available.includes(c.path))?.path;
+  const bundled = '/app/ffmpeg/ffmpeg', manual = '/manual/ffmpeg', installed = '/opt/homebrew/bin/ffmpeg';
+  assert.equal(find([installed, bundled]), bundled);
+  assert.equal(find([installed, bundled, manual], {YORUSHIKA_FFMPEG:manual}), manual);
   assert.equal(find([installed]), installed);
   assert.equal(find(['/usr/local/bin/ffmpeg']), '/usr/local/bin/ffmpeg');
-  assert.equal(find([]), 'ffmpeg');
+  assert.equal(find([]), undefined);
 });
 
 test('Electron version check reads the real Mac app bundle, including outside node_modules', () => {

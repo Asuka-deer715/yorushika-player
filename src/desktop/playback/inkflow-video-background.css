@@ -1,0 +1,142 @@
+.toubou-display .inkflow-song-video[hidden]{display:none}
+.listening:has(>.toubou-display.has-song-video-background){background:#272524}
+.listening>.inkflow-song-matte{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.listening>.inkflow-song-matte[hidden]{display:none}
+:root .listening>.toubou-display.has-song-video-background,.toubou-display.has-song-video-background{
+  inset:auto;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:var(--inkflow-video-width,100%);aspect-ratio:16/9;background:#151515;
+}
+.toubou-display.has-song-video-background::before{display:none}
+.toubou-display.has-song-video-background::after{
+  content:"";position:absolute;inset:0;z-index:7;pointer-events:none;
+  box-shadow:inset 0 0 0 1px #18181822;
+}
+.toubou-display .inkflow-song-ambient{
+  position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;
+  object-fit:cover;transform:scale(1.14);
+  filter:blur(28px) brightness(.62) saturate(1.18);
+}
+.toubou-display .inkflow-song-ambient[hidden]{display:none}
+.toubou-display .inkflow-song-video{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;z-index:1}
+.toubou-display .inkflow-song-video,.playback-page .listening:not(.background-video) .toubou-display.has-song-video-background>.inkflow-song-video{
+  max-height:none;object-fit:contain;object-position:center;
+}
+.toubou-display[data-video-fit=ambient] .inkflow-song-video{
+  filter:drop-shadow(0 0 26px rgba(0,0,0,.42));
+}
+.toubou-display[data-video-fit=cover] .inkflow-song-video,
+.playback-page .listening:not(.background-video) .toubou-display.has-song-video-background[data-video-fit=cover]>.inkflow-song-video{
+  object-fit:cover;object-position:center;filter:none;
+}
+
+.inkflow-scene-top{
+  position:absolute;top:18px;right:24px;left:24px;z-index:9;
+  display:flex;justify-content:flex-end;align-items:center;gap:6px;pointer-events:none;
+}
+.inkflow-scene-top>button{position:static;pointer-events:auto;white-space:nowrap}
+.inkflow-scene-top .inkflow-visual-trigger{color:var(--text);align-self:stretch}
+.toubou-display.has-song-video-background .inkflow-scene-top>button{
+  color:#f7f3eb;background:#1a1a1ade;border-color:#ffffff42;
+}
+.toubou-display.has-song-video-background .inkflow-scene-top>button:hover{border-color:#ffffffa1}
+.toubou-display.has-song-video-background .inkflow-scene-top .inkflow-visual-trigger{color:#f7f3eb}
+@media(max-width:560px){
+  .inkflow-scene-top{top:10px;left:12px;right:12px}
+  .inkflow-scene-top>button{padding:5px 8px}
+}
+body[data-recording=true] .inkflow-scene-top,body[data-recording=true] .inkflow-video-feedback{display:none}
+
+/* 右上角「画面」按钮正下方的轻量毛玻璃下拉浮层（不遮挡中央预览，支持边调边看） */
+.inkflow-visual-popover{
+  position:absolute;top:56px;right:24px;z-index:12;
+  box-sizing:border-box;width:min(324px,calc(100% - 32px));
+  max-height:calc(100% - 76px);overflow-y:auto;
+  padding:14px 15px 13px;border-radius:10px;
+  background:color-mix(in srgb,var(--surface,#1b2436) 90%,transparent);
+  border:1px solid color-mix(in srgb,var(--line,#ffffff24) 85%,#ffffff1a);
+  box-shadow:0 16px 40px rgba(0,0,0,.38),0 2px 8px rgba(0,0,0,.22);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  color:var(--text,#f4f0e8);
+}
+.inkflow-visual-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.inkflow-visual-head h2{margin:0;font-size:14px;font-weight:600;letter-spacing:.03em;color:var(--text)}
+.inkflow-visual-close{
+  width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;
+  color:var(--muted);font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center;
+}
+.inkflow-visual-close:hover{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text)}
+.inkflow-visual-hint{margin:0;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.inkflow-visual-file{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:10px;padding:9px 10px;border:1px solid var(--line);border-radius:7px;
+  background:color-mix(in srgb,var(--bg,#121826) 72%,transparent);
+}
+.inkflow-visual-file-status{display:grid;gap:2px;flex:1 1 0;min-width:0;font-size:11.5px;color:var(--muted)}
+.inkflow-visual-file-status strong{
+  font-size:12px;font-weight:500;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.inkflow-visual-file button,.inkflow-visual-settings .actions button,.inkflow-visual-subtitle-fields>button{
+  min-width:0;padding:5px 10px;font-size:11.5px;line-height:1.35;white-space:nowrap;border-radius:6px;
+}
+.inkflow-visual-section{margin-top:11px;padding-top:10px;border-top:1px solid var(--line)}
+.inkflow-visual-section-title{font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--muted);margin-bottom:8px}
+.inkflow-visual-subtitle-fields{display:grid;gap:9px}
+.inkflow-visual-subtitle-fields>label,.inkflow-visual-range-row,.inkflow-visual-seg-row{
+  display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;
+  gap:8px;font-size:12px;color:var(--muted);
+}
+.inkflow-visual-segmented{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;
+  padding:3px;border:1px solid var(--line);border-radius:7px;
+  background:color-mix(in srgb,var(--bg,#121826) 76%,transparent);
+}
+.inkflow-visual-segmented-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.inkflow-visual-segmented button{
+  padding:4px 6px;border:0;border-radius:5px;background:transparent;
+  color:var(--muted);font:inherit;font-size:11.5px;line-height:1.35;cursor:pointer;
+  transition:background .16s ease,color .16s ease;white-space:nowrap;
+}
+.inkflow-visual-segmented button:hover{color:var(--text)}
+.inkflow-visual-segmented button[aria-pressed=true]{
+  background:var(--accent,#d7c38a);color:var(--on-accent,#161b24);font-weight:600;
+}
+.inkflow-visual-range-row{align-items:start}
+.inkflow-visual-range-row>span{padding-top:5px}
+.inkflow-visual-subtitle-fields select{
+  width:100%;min-width:0;padding:5px 8px;color:var(--text);
+  background:color-mix(in srgb,var(--bg,#121826) 80%,transparent);
+  border:1px solid var(--line);border-radius:6px;font:inherit;font-size:12px;
+}
+.inkflow-visual-range-body{display:grid;gap:6px;min-width:0}
+.inkflow-visual-range-inputs{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+.inkflow-visual-range-inputs input[type=number]{
+  width:54px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;
+  background:color-mix(in srgb,var(--bg,#121826) 80%,transparent);
+  color:var(--text);font:inherit;font-size:12px;text-align:center;
+}
+.inkflow-visual-range-sliders{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.inkflow-visual-range-sliders input[type=range]{width:100%;margin:0;accent-color:var(--accent,#d7c38a);cursor:pointer}
+.inkflow-visual-range-presets{display:flex;flex-wrap:wrap;gap:4px}
+.inkflow-visual-range-presets button{
+  padding:2px 7px;border:1px solid var(--line);border-radius:999px;background:transparent;
+  color:var(--muted);font-size:11px;line-height:1.4;cursor:pointer;
+}
+.inkflow-visual-range-presets button:hover{border-color:var(--accent);color:var(--text)}
+.inkflow-visual-subtitle-fields>button{justify-self:end}
+.inkflow-visual-settings .actions{
+  display:flex;justify-content:flex-end;align-items:center;gap:6px;
+  margin-top:11px;padding-top:10px;border-top:1px solid var(--line);
+}
+.inkflow-visual-settings .room-font-status{font-size:11.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.inkflow-visual-settings [hidden],.inkflow-scene-top [hidden]{display:none!important}
+@media(max-width:560px){
+  .inkflow-visual-popover{top:46px;right:12px;width:calc(100% - 24px)}
+}
+
+.inkflow-video-feedback{
+  position:absolute;z-index:8;top:56px;right:24px;max-width:min(340px,calc(100% - 48px));
+  padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);
+  color:var(--text);font-size:12px;line-height:1.35;overflow-wrap:anywhere;pointer-events:none;
+}
+.inkflow-video-feedback[hidden]{display:none}

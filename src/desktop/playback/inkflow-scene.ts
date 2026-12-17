@@ -1,10 +1,16 @@
+import { inkflowMore } from './inkflow-tools.js';
 import {relativeInkTop,inkCamera,inkBandColumns,inkActiveIndex,shouldShowInkFinale} from './inkflow-layout.js';
+import { bindBorrowedTitle, borrowedTitleTimes } from './inkflow-borrowed-title.js';
 import { InkflowWashLayer } from './inkflow-wash.js';
 import { BpmEstimator } from './bpm-estimator.js';
 import type { SharedAudioAnalysis } from './shared-audio-analysis.js';
 import type { Player } from './player.js';
 import type { Lyrics, LyricLine, LyricWord } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
+import { bindTimingPlayer, calibratedTimes } from '../lyrics/timing-session.js';
+import { openCurrentLyricSearch } from '../lyrics/current-lyric-search.js';
+import { openTimingCalibration } from '../lyrics/timing-calibration.js';
+import { timingText } from '../../shared/lyric-timing-pack.js';
 
 /** 夜鹿高频意象字库：优先在这些字落笔时绽放水彩墨团 */
 const FOCAL_KANJI = new Set([...'花春風雲雨海夏夜月空星雪火心声夢恋嘘忘逃影光燈灯詩歌君僕青藍白黒涙傷命']);
@@ -25,6 +31,7 @@ interface TimedVerse {
   romaji: string;
   /** 若歌词自带逐字时间轴，按 jp 字符顺序展开的每个字起唱时间（秒，已叠加 offset） */
   charTimes?: number[];
+  calibrated?: boolean;
   focalIndex: number;
   drip: boolean;
 }
@@ -108,6 +115,15 @@ function expandWordCharTimes(words: LyricWord[] | undefined, jp: string, offsetS
   return times;
 }
 
+const inkWeight = (ch: string) => /^[、。，,！？!?…\s　]$/.test(ch) ? 1.65 : 1;
+
+// 行级歌词沿用长卷的落笔节奏，标点换气也计入字前时长。
+function estimateInkTime(verse: TimedVerse, index: number): number {
+  const weights = [...verse.jp].map(inkWeight);
+  const sum = (a: number, b: number) => a + b;
+  return verse.actual + computeWriteSpan(verse) * weights.slice(0, index).reduce(sum, 0) / weights.reduce(sum, 0);
+}
+
 /** 计算单句落笔耗时（秒）：优先使用歌词真实结束时间，缺失时贴合句间时长并兼顾标点换气，避免长句抢跑。 */
 function computeWriteSpan(verse: Pick<TimedVerse, 'jp' | 'actual' | 'end' | 'duration'>): number {
   if (verse.end !== undefined && verse.end > verse.actual) {
@@ -115,7 +131,7 @@ function computeWriteSpan(verse: Pick<TimedVerse, 'jp' | 'actual' | 'end' | 'dur
   }
   const chars = [...verse.jp];
   if (!chars.length) return 0.65;
-  const totalWeight = chars.reduce((sum, ch) => sum + (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.65 : 1), 0);
+  const totalWeight = chars.reduce((sum, ch) => sum + inkWeight(ch), 0);
   return Math.max(0.65, Math.min(verse.duration * 0.86, totalWeight * 0.34));
 }
 
@@ -131,10 +147,10 @@ function computeRevealedCount(verse: TimedVerse, now: number, reduced: boolean):
       if (now >= verse.charTimes[i]) count = i + 1;
       else break;
     }
-    return Math.max(1, count);
+    return verse.calibrated ? count : Math.max(1, count);
   }
   const elapsed = Math.max(0, now - verse.actual);
-  const weights = chars.map(ch => (/^[、。，,！？!?…\s　]$/.test(ch) ? 1.65 : 1));
+  const weights = chars.map(inkWeight);
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
   const writeSpan = computeWriteSpan(verse);
   const progress = elapsed / writeSpan;
@@ -167,8 +183,9 @@ function buildTimedVerses(data: Lyrics): TimedVerse[] {
     const nextActual = next ? Math.max(actual + 1.2, next.time + offsetSec) : actual + 5.0;
     const zh = translations.find(item => Math.abs(item.time - line.time) < 0.35)?.text.trim() ?? '';
     const romaji = romajis.find(item => Math.abs(item.time - line.time) < 0.35)?.text.trim() ?? '';
-    const jp = line.text.trim();
-    const charTimes = expandWordCharTimes(line.words, jp, offsetSec);
+    const adjusted = calibratedTimes(line);
+    const jp = adjusted ? timingText(line.text) : line.text.trim();
+    const charTimes = adjusted ?? expandWordCharTimes(line.words, jp, offsetSec);
     return {
       index,
       time: line.time,
@@ -179,6 +196,7 @@ function buildTimedVerses(data: Lyrics): TimedVerse[] {
       zh,
       romaji,
       charTimes,
+      calibrated: !!adjusted,
       focalIndex: pickFocalIndex(jp),
       drip: index % 2 === 0,
     };
@@ -197,6 +215,7 @@ export function mountInkflowScene(
   getLyrics: () => Lyrics,
   audioAnalysis?: SharedAudioAnalysis,
 ): () => void {
+  bindTimingPlayer(player);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'inkflow-scene-toggle quiet';
@@ -205,6 +224,7 @@ export function mountInkflowScene(
   host.append(button);
 
   let scene: HTMLElement | null = null;
+  let closeTools: (()=>void) | undefined;
   let rafId = 0;
   let verses: TimedVerse[] = [];
   let renderedCols: RenderedCol[] = [];
@@ -213,6 +233,8 @@ export function mountInkflowScene(
   let viewportEl: HTMLElement | null = null;
   let finaleEl: HTMLElement | null = null;
   let finaleActive = false;
+  const motion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let syncTitle: ReturnType<typeof bindBorrowedTitle> | undefined;
   let washLayer: InkflowWashLayer | null = null;
   const bpmEstimator = new BpmEstimator();
   let unsubscribeAudio: (() => void) | null = null;
@@ -256,11 +278,14 @@ export function mountInkflowScene(
   const close = () => {
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
+    closeTools?.();
+    closeTools = undefined;
     detachBrowse?.();
     detachBrowse = null;
     unsubscribeAudio?.();
     unsubscribeAudio = null;
     window.removeEventListener('playback-lyrics-ready', onLyricsReady);
+    window.removeEventListener('lyric-calibration-changed', onLyricsReady);
     washLayer?.destroy();
     washLayer = null;
     scene?.remove();
@@ -268,6 +293,7 @@ export function mountInkflowScene(
     scrollWall = null;
     viewportEl = null;
     finaleEl = null;
+    syncTitle = undefined;
     finaleActive = false;
     resumeBtn = null;
     renderedCols = [];
@@ -317,6 +343,9 @@ export function mountInkflowScene(
         });
       }
     }
+    const times = borrowedTitleTimes(player.current?.name ?? '', verses, estimateInkTime);
+    syncTitle = times && title && finaleEl ? bindBorrowedTitle(title, finaleEl, times) : undefined;
+    syncTitle?.(player.media.currentTime || 0, motion?.matches ?? false);
     canvasWidth=viewportEl?.clientWidth??0;
     const padding=viewportEl?getComputedStyle(viewportEl):null;
     colsPerBand=inkBandColumns(canvasWidth-parseFloat(padding?.paddingLeft||'0')-parseFloat(padding?.paddingRight||'0'));
@@ -440,14 +469,14 @@ export function mountInkflowScene(
   };
 
   const onLyricsReady = (event:Event) => {
-    const id=(event as CustomEvent<{id?:string}>).detail?.id;
-    if(id&&id!==player.current?.id)return;
+    const detail = (event as CustomEvent<{ id?: string }>).detail;
+    if (detail?.id && detail.id !== player.current?.id) return;
     if (scene?.isConnected) rebuildCanvas();
   };
 
   const syncFrame = () => {
     if (!scene?.isConnected) return;
-    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = motion?.matches ?? false;
     const now = player.media.currentTime || 0;
     if(lastTrackId!==(player.current?.id??'')||(viewportEl&&canvasWidth!==viewportEl.clientWidth))rebuildCanvas();
     const jumped=!Number.isFinite(lastTime)||now<lastTime-.2||now-lastTime>1.5;
@@ -457,6 +486,7 @@ export function mountInkflowScene(
      for(const item of renderedCols){item.unit.style.marginTop=`${item.baseStagger}px`;item.started=false;item.revealed=0;item.finished=false;}
     }
     lastTime=now;
+    syncTitle?.(now, reduced);
 
     if (renderedCols.length && scrollWall && viewportEl) {
       // 定位当前正在唱的列索引
@@ -508,7 +538,7 @@ export function mountInkflowScene(
           }
           const target = computeRevealedCount(item.verse, now, reduced);
           if (jumped||player.media.paused)item.cells.slice(0,target).forEach(c=>c.classList.add('is-instant'));
-          if (target !== item.revealed) {
+          if (target !== item.revealed || (jumped && item.verse.calibrated)) {
             const prevRevealed = item.revealed;
             item.revealed = target;
             // 高频意象字刚落笔时，在字旁轻轻晕开一小团水墨微澜，字与纸墨统一语言
@@ -661,6 +691,8 @@ export function mountInkflowScene(
     // 左下角轻巧控制条（与电车场景一致的位置与交互习惯）：译 / 音 / 书法方格开关
     const controls = document.createElement('div');
     controls.className = 'inkflow-scene-controls';
+    controls.style.flexWrap = 'wrap';
+    controls.style.maxWidth = 'calc(100% - 48px)';
 
     const zhBtn = document.createElement('button');
     zhBtn.type = 'button';
@@ -786,6 +818,21 @@ export function mountInkflowScene(
       syncWashBtn();
     };
 
+    const calibrateBtn = document.createElement('button');
+    calibrateBtn.type = 'button';
+    calibrateBtn.className = 'inkflow-ctrl';
+    calibrateBtn.textContent = t('歌词校准');
+    calibrateBtn.onclick = () => void openTimingCalibration();
+
+    const searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.className = 'inkflow-ctrl';
+    searchBtn.textContent = t('歌词搜索');
+    searchBtn.onclick = () => openCurrentLyricSearch(searchBtn, getLyrics(), seconds => {
+      const duration = player.media.duration;
+      if (player.current?.id === item.id && Number.isFinite(duration) && duration > 0) player.seek(seconds / duration);
+    });
+
     const recClipBtn = document.createElement('button');
     recClipBtn.type = 'button';
     recClipBtn.className = 'inkflow-ctrl';
@@ -805,7 +852,9 @@ export function mountInkflowScene(
     };
 
     washLayer = new InkflowWashLayer(scene);
-    controls.append(zhBtn, roBtn, gridBtn, washBtn, recClipBtn, recFullBtn, resumeBtn);
+    const more = inkflowMore([calibrateBtn, searchBtn, recClipBtn, recFullBtn]);
+    closeTools = more.dispose;
+    controls.append(zhBtn, roBtn, gridBtn, washBtn, more.element, resumeBtn);
     scene.append(washLayer.canvas, viewportEl, titlePillar, finaleEl, wire, dismiss, controls);
     host.append(scene);
     // 确保 scene 挂载进 DOM 后再读取主题色与封面色，避免未挂载节点读不到 --accent 回退默认蓝色
@@ -827,6 +876,7 @@ export function mountInkflowScene(
 
     rebuildCanvas();
     window.addEventListener('playback-lyrics-ready', onLyricsReady);
+    window.addEventListener('lyric-calibration-changed', onLyricsReady);
     washLayer?.render(performance.now(), !player.media.paused);
     rafId = requestAnimationFrame(syncFrame);
   };

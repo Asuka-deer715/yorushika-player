@@ -19,3 +19,14 @@ for(const [title,alias] of [['8/31','8I31'],['7/13','7I13'],['5/6','5I6'],['4/10
   assert.equal(media?.id,'qq:GOOD');
  });
 }
+
+test('recovery distinguishes album-only accompaniment from vocals',()=>{
+ const title='花降らし',artist='n-buna',album='月を歩いている';
+ const vocal={id:'vocal',title,artist:'n-buna / 初音ミク',album};
+ for(const marker of ['伴奏','純音楽','纯音乐','純音樂','カラオケ','オフ・ボーカル','Off Vocal','ＩＮＳＴＲＵＭＥＮＴＡＬ']){
+  const hint=album+' '+marker,accompaniment={...vocal,id:'acc',album:hint};
+  assert.deepEqual(recoveryTrackCandidates([accompaniment,vocal],title,artist,album),[vocal],marker);
+  assert.deepEqual(recoveryTrackCandidates([accompaniment,vocal],title,artist,hint),[accompaniment],marker);
+  assert.deepEqual(recoveryTrackCandidates([vocal],title,artist,hint),[],marker);
+ }
+});

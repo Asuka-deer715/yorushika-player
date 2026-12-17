@@ -1,5 +1,5 @@
 import type { MediaRecord } from '../../shared/library.js';
-import { displayCatalogTitle, songKey } from '../../shared/song-aliases.js';
+import { catalogTitleKey, displayCatalogTitle, songKey } from '../../shared/song-aliases.js';
 import { toTraditional } from '../localization/i18n.js';
 import { canonicalArtist } from '../online/track-editions.js';
 import { atlasArtist, atlasDate, catalogPages, recordingCredit, type AtlasPage } from '../story/atlas-editions.js';
@@ -64,9 +64,10 @@ function makeEntry(page: AtlasPage) {
   const artist = atlasArtist(album);
   const role = album.category === 'collab-n' ? 'n-buna' : album.category === 'collab-s' ? 'suis' : '';
   const collection = collections[album.id] ?? album.album ?? displayCatalogTitle(album.name);
-  const titles = terms([title, ...page.aliases, ...(trackTerms[track] ?? [])]);
+  const titles = terms([title, ...page.aliases, ...(trackTerms[track] ?? trackTerms[catalogTitleKey(track)] ?? [])]);
   const albums = terms([collection, album.name, ...(albumTerms[album.id] ?? [])]);
-  const artists = terms([artist, ...(artistTerms[artist] ?? []), role, ...(artistTerms[role] ?? []),
+  const creditedArtists = role ? artist.split(/\s*[×＆&、]\s*/u) : [];
+  const artists = terms([artist, ...creditedArtists, ...(artistTerms[artist] ?? []), role, ...(artistTerms[role] ?? []),
     album.credit ?? '', ...(role ? ['合作作品', '合作曲', 'Collaboration', 'コラボ'] : [])]);
   const keys = [...titles, ...albums, ...artists, songKey(atlasDate(album)), ...tieInSearchKeys(album.id, index)];
   const credit = [artist, role !== artist ? role : ''].filter(Boolean).join(' · ');

@@ -27,6 +27,10 @@ fs.mkdirSync(tmpDataDir, { recursive: true });
 const { LibraryStore } = require(path.resolve(bundleDir, 'resources/app/dist/main/library/library-store.js'));
 const store = new LibraryStore(path.join(tmpDataDir, 'library.sqlite'));
 store.add(path.resolve(audioFile), 'ヨルシカ - 春泥棒', 'audio');
+// 独立路径生成第二个本地 ID；不依赖在线账号即可验证切歌。
+const secondFile = path.resolve(tmpDataDir, 'ヨルシカ - 強盗と花束' + path.extname(audioFile));
+fs.copyFileSync(audioFile, secondFile);
+store.add(secondFile, 'ヨルシカ - 強盗と花束', 'audio');
 store.close();
 
 // 2. 启动打包后的真实 Linux 播放器并开启 CDP 调试端口
@@ -160,11 +164,26 @@ async function checkStoryAtlas(cdp, file) {
   const track = await cdp.eval(`document.querySelector('${atlas} .atlas-track').textContent.trim()`);
   if (track !== '春泥棒') throw new Error(`图录未定位到预置曲目：${track}`);
 
-  // 夹具只有《春泥棒》。翻到无本地文件的另一页也应能原地点播。
-  await click(`${atlas} .atlas-index[data-atlas-track="強盗と花束"]`);
-  await visible(`${atlas} .atlas-listen:enabled`, '未播放曲目的播放键');
-  const label = await cdp.eval(`document.querySelector('${atlas} .atlas-listen').textContent.trim()`);
-  if (label !== '播放') throw new Error(`翻页后播放键状态错误：${label}`);
+  // 无本地文件仍可点播；仅翻页不能改变当前曲目。
+  const listen = `${atlas} .atlas-listen`;
+  const title = "document.getElementById('track-title').textContent";
+  const seek = "Number(document.getElementById('seek').value)";
+  for (const name of ['嘘月', '強盗と花束']) {
+    await click(`${atlas} .atlas-index[data-atlas-track="${name}"]`);
+    await visible(`${listen}:enabled:not(.is-playing)[aria-label*="${name}"]`, `《${name}》的播放键`);
+    if (!await cdp.eval(`${title}.includes('春泥棒')`)) throw new Error('翻页不应切歌');
+  }
+  // 实际点击，检查新曲名、播放状态与时间推进，不依赖按钮文案。
+  await click(listen);
+  const playing = `${title}.includes('強盗と花束') && !!document.querySelector('${listen}.is-playing')`;
+  await waitForUi(cdp, playing, '图录播放《強盗と花束》');
+  const start = await cdp.eval(seek);
+  await waitForUi(cdp, `${playing} && ${seek} > ${start}`, '图录切歌后进度推进');
+  await click(listen);
+  await visible(`${listen}:enabled:not(.is-playing)`, '暂停图录曲目');
+  const paused = await cdp.eval(seek);
+  await sleep(550);
+  if (!await cdp.eval(`${title}.includes('強盗と花束') && ${seek} === ${paused}`)) throw new Error('图录暂停后曲目或进度改变');
   await click(`${atlas} .atlas-index[data-atlas-track="春泥棒"]`);
 
   // 预置音频仅 12 秒，预览使测试不依赖播放解锁的时机。
@@ -308,6 +327,8 @@ try {
     throw new Error(`本地音频播放状态异常: ${JSON.stringify(report.playback)}`);
   }
 
+  // 在翻页前暂停，避免 12 秒夹具在慢速 runner 上自然结束并自动切歌。
+  await cdp.eval("document.getElementById('toggle').click()");
   // 首次引导在开场结束后延迟出现。通过真实的跳过按钮关闭，避免拦截后续 Esc。
   await cdp.eval(`document.querySelector('.tour-root .tour-skip')?.click()`);
   await waitForUi(cdp, `!document.querySelector('.tour-root')`, '关闭首次引导');

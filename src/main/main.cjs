@@ -13,6 +13,8 @@ const fs = require('node:fs');
 const { LibraryStore } = require('../../dist/main/library/library-store.js');
 const { LibraryService } = require('../../dist/main/library/library-service.js');
 const { registerLibraryIpc } = require('../../dist/main/library/library-ipc.js');
+const { createFfmpegRuntime } = require('../../dist/main/ffmpeg/optional-ffmpeg.js');
+const { registerFfmpegIpc } = require('../../dist/main/ffmpeg/ffmpeg-ipc.js');
 const { appIconPath, mainWindowFrameOptions, linuxTrayLikelyHidden, playerDataRoot } = require('../../dist/main/platform.js');
 const isMac = process.platform === 'darwin';
 let dataRoot;
@@ -37,6 +39,7 @@ try {
   app.exit(1);
   return;
 }
+const ffmpeg = createFfmpegRuntime({ dataRoot, isPackaged: app.isPackaged });
 require('./window/diagnostics.cjs').installDiagnostics(app, app.getPath('logs'));
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) {
@@ -56,7 +59,7 @@ const { CollectionStore } = require('../../dist/main/collection/collection-store
 const { registerCollectionIpc } = require('../../dist/main/collection/collection-ipc.js');
 const { OnlineSourceStore, registerOnlineSourcesIpc } = require('../../dist/main/online/online-sources-ipc.js');
 const {PlayerTray}=require('./window/tray.cjs');
-const { defaultInterfaceLanguage, setNativeInterfaceLanguage } = require('../../dist/main/window/interface-language.js');
+const { defaultInterfaceLanguage, setNativeInterfaceLanguage, nativeInterfaceText } = require('../../dist/main/window/interface-language.js');
 const {CloseBehavior}=require('./window/close-behavior.cjs');
 const closeBehavior=new CloseBehavior(app,path.join(dataRoot,'window-preferences.json'),isMac ? 'tray' : 'ask');
 let playerTray;
@@ -114,7 +117,7 @@ function createWindow(defaultLanguage) {
     if (url !== entryUrl) event.preventDefault();
   });
   require('./window/auxiliary-windows.cjs').registerAuxiliaryWindows(window, defaultLanguage);
-  require('./window/scene-recorder-ipc.cjs').registerSceneRecorderIpc(window, entryUrl, dataRoot);
+  require('./window/scene-recorder-ipc.cjs').registerSceneRecorderIpc(window, entryUrl, dataRoot, ffmpeg);
   closeBehavior.attach(window);
   firstPaints.set(window, require('./window/first-launch.cjs').presentWhenReady(window));
   window.loadFile(entryPath);
@@ -147,6 +150,9 @@ app.whenReady().then(() => {
   });
   require('./catalog/catalog-cover-cache.cjs').registerCatalogCoverCache(dataRoot,entryUrl);
 require('./catalog/catalog-updates.cjs').registerCatalogUpdates(dataRoot,entryUrl);
+  require('./catalog/theme-hub.cjs').registerThemeHub(dataRoot,entryUrl);
+  require('./lyrics/kana-ipc.cjs').registerLocalKana(dataRoot,entryUrl);
+  require('./lyrics/online-dictionary.cjs').registerOnlineLyricDictionary(entryUrl);
 require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entryUrl);
   require('./home/home-gallery.cjs').registerHomeGallery(dataRoot,entryUrl);
   ipcMain.handle('story:source', async (event, url) => {
@@ -156,6 +162,9 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
     'https://yorushika.com/discography/detail/10/',
     'https://barks.jp/?p=752650',
     'https://spice.eplus.jp/articles/65707',
+    'https://spice.eplus.jp/articles/52718',
+    'https://natalie.mu/music/pp/yorushika02/page/3',
+    'https://www.youtube.com/watch?v=z8IpY_XeusQ',
     'https://rockinon.com/news/detail/142203',
     'https://yorushika.com/discography/detail/9/',
     'https://skream.jp/interview/2017/06/yorushika.php?page=3',
@@ -169,6 +178,7 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
     'https://yorushika.com/discography/detail/15/',
     'https://www.tfm.co.jp/lock/speciallocks/39011',
     'https://news.j-wave.co.jp/2023/04/content-1623.html',
+    'https://www.j-wave.co.jp/original/tokyounited/archives/the-hidden-story/2023/04/21-104018.html',
     'https://sp.universal-music.co.jp/yorushika/gentou/',
     'https://yorushika.com/discography/detail/69/',
     'https://yorushika.com/discography/detail/70/'];
@@ -225,8 +235,22 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
   registerOnlineSourcesIpc(sourceStore, collectionStore, entryUrl);
   require('./online/bilibili-login.cjs').registerBilibiliLogin(entryUrl);
   bilibiliVideo=require('./online/bilibili-video.cjs').registerBilibiliVideo(entryUrl,sourceStore);
-  registerLibraryIpc(new LibraryService(store), entryUrl);
-  const subtitleOverlay=require('./subtitles/subtitle-overlay.cjs').registerSubtitleOverlay(dataRoot,entryUrl,store);
+  const { createSongVideoBackgrounds, registerSongVideoBackgroundIpc } = require('./video-tool/song-video-background.cjs');
+  const songVideoBackgrounds = createSongVideoBackgrounds(dataRoot);
+  const {createFilmPack,registerFilmPackIpc}=require('./video-tool/film-pack.cjs');
+  const filmPack=createFilmPack(dataRoot,songVideoBackgrounds);
+  registerFilmPackIpc({ipcMain,dialog,BrowserWindow,entryUrl,filmPack});
+  const {createRoomFonts,registerRoomFontIpc}=require('./video-tool/room-afterglow-font.cjs');
+  registerRoomFontIpc({ipcMain,entryUrl,fonts:createRoomFonts(dataRoot,(...args)=>net.fetch(...args))});
+  registerSongVideoBackgroundIpc({ipcMain,dialog,BrowserWindow,entryUrl,backgrounds:songVideoBackgrounds,localize:nativeInterfaceText});
+  registerFfmpegIpc(ffmpeg, entryUrl);
+  require('./video-tool/ffmpeg-download-ipc.cjs').registerFfmpegDownloadIpc({
+    ipcMain, dialog, app, entryUrl, dataRoot, localize: nativeInterfaceText,
+    getMainWindow: () => BrowserWindow.getAllWindows().find(window => !window.isDestroyed() && window.webContents.getURL() === entryUrl),
+    activate: ffmpeg.useLocalBinary,
+  });
+  registerLibraryIpc(new LibraryService(store), entryUrl, ffmpeg);
+  const subtitleOverlay=require('./subtitles/subtitle-overlay.cjs').registerSubtitleOverlay(dataRoot,entryUrl,store,ffmpeg);
   const platformAccounts=require('./online/platform-accounts.cjs').registerAccounts(dataRoot,entryUrl);
   const netease=require('./online/netease-account.cjs').createNetease(dataRoot,entryUrl);
   require('./listen-together/ipc.cjs').registerListenTogether(entryUrl, netease.togetherAccount);
@@ -238,6 +262,8 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
       if(url.host==='qq-mv'||url.host==='kugou-mv')return await platformAccounts.mvStream(url.host.slice(0,-3),url.pathname.slice(1),request);
       if(url.host==='netease-mv' && /^\/\d{1,20}$/.test(url.pathname))return await netease.mvStream(url.pathname.slice(1),request);
       if(url.host==='netease' && /^\/\d{1,20}$/.test(url.pathname))return await netease.stream(url.pathname.slice(1),request);
+      if(url.host==='film-pack'&&!url.search&&!url.hash)return await filmPack.response(url.pathname.slice(1),request);
+      if(url.host==='song-video-background')return await songVideoBackgrounds.response(url.pathname.slice(1),request);
       if(url.host==='subtitle')return await mediaResponse(subtitleOverlay.filePath(url.pathname.slice(1)),request);
       if (url.host !== 'library' || !/^\/[0-9a-f-]{36}$/.test(url.pathname)) return new Response('Invalid media ID', { status: 400 });
       const media = store.get(url.pathname.slice(1));

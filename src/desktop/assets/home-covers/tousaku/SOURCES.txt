@@ -1,0 +1,20 @@
+《盗作》首页陈列素材
+
+独立 Blender 建模后预渲染为 WebP：唱片台、唱片封套、夏草花束、徽章与车票、木盒、牛皮日记本、卡带、空光盘壳、画集和信件。并非官方实体商品，没有运行时 3D 依赖。
+
+带专辑美术的渲染：
+- tsuki.webp / 月を歩いている：https://yorushika.com/discography/detail/9/
+- hanamizu.webp / 花と水飴、最終電車：https://yorushika.com/discography/detail/10/
+- gentou.webp / 幻燈：https://yorushika.com/discography/detail/30/
+- curtain-cover.webp / カーテンコールが止む前に：https://yorushika.com/discography/detail/11/
+
+夏草花束按用户给定图片、花材清单与专辑封面，使用花瓣、叶片和枝茎建模，不从参考照片抠取：https://yorushika.com/discography/detail/8/
+主题配色使用歌词分享卡同一采色器，从上级目录的 plagiarism.webp 推导：https://yorushika.com/discography/detail/15/
+封面权利归原权利人，不属于项目代码的 MIT 授权。
+停驻、唱臂和唱盘：独立 Blender 层，待机与有展品时共用投影；白纸钢笔、木盒、日记本及空 CD 盒另有独立开合模型。月步/花水电车的小封面与上述来源一致。
+
+追加离线封面：hello-cover.webp / ハローハロー / また明日 https://yorushika.com/news/detail/11279 ；tomoshiboshi-cover.webp / 灯星 https://yorushika.com/news/detail/11692
+
+摆件顶视图：盘上和架上的投影分离。钢笔白纸、照相木盒、日记、空碟盒在同一 Blender 模型重拍顶视，花束是已批准轻量顶视模型；顶视的垂直投影在页面中与唱盘统一。唱臂接头使用清晰灰蓝材质。
+
+可动唱臂、唱盘基座和中心轴为独立同轴 Blender 图层；画集与信封在唱盘上使用同一摆件俯视图，未替换原有封套或展架图。画集封面版权归原权利人，发行页：https://yorushika.com/discography/detail/30/ 。

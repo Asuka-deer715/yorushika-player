@@ -26,7 +26,7 @@ function ipc() {
   return { ipcMain, event, handlers };
 }
 
-const bundled = path.join('/mock', 'Resources', 'ffmpeg', 'ffmpeg');
+const bundled = '/mock/Resources/ffmpeg/ffmpeg';
 async function record(mode) {
   const { ipcMain, event, handlers } = ipc();
   const files = new Map(), commands = [];
@@ -34,17 +34,9 @@ async function record(mode) {
   const app = { isPackaged: true, getPath: name => '/mock/' + name };
   const { registerSceneRecorderIpc } = load('window/scene-recorder-ipc', {
     electron: { app, ipcMain },
-    '../../../dist/main/platform.js': {
-      resolveFfmpegBinary: opts => platform.resolveFfmpegBinary({
-        ...opts, platform: 'darwin', env: {}, resourcesPath: '/mock/Resources',
-        fileExists: file => mode !== 'missing' && file === bundled,
-      }),
-    },
     'node:child_process': {
       execFile(binary, args, options, done) {
         commands.push(binary);
-        if (mode === 'missing') return done(new Error('not installed'));
-        if (args[0] === '-version') return done(null);
         const target = args.at(-1);
         files.set(target, 'partial');
         if (mode === 'broken') return done(new Error('unknown encoder'));
@@ -52,26 +44,34 @@ async function record(mode) {
         done(null);
       },
     },
-    'node:fs': { readFileSync() { throw new Error('no settings'); } },
+    'node:fs': { constants: {COPYFILE_EXCL:1}, readFileSync() { throw new Error('no settings'); } },
     'node:fs/promises': {
       mkdir: async () => {}, writeFile: async (file, data) => files.set(file, data.toString()),
       unlink: async file => files.delete(file),
+      mkdtemp: async prefix => prefix + 'temp',
+      copyFile: async (from,to,flag) => { assert.equal(flag,1); files.set(to,files.get(from)); },
+      rm: async dir => { for(const file of files.keys()) if(path.dirname(file)===dir) files.delete(file); },
     },
   });
-  registerSceneRecorderIpc(null, entry, '/mock/data');
+  registerSceneRecorderIpc(null, entry, '/mock/data', { lookup: async () => {
+    const [candidate] = platform.ffmpegCandidates({platform:'darwin',isPackaged:true,env:{},resourcesPath:'/mock/Resources'});
+    if (mode === 'lookup-error') throw new Error('discovery failed');
+    return mode === 'missing' ? null : candidate;
+  }});
   const result = await handlers['recorder:save-video'](event, Buffer.from('original'), '春');
   assert.equal(result.saved, true);
   assert.deepEqual([...files.keys()], [result.filePath]);
   assert.equal(files.get(result.filePath), mode === 'ok' ? 'mp4' : 'original');
   return { result, commands };
 }
-test('recording selects packaged FFmpeg for both probing and encoding', async () => {
+test('recording uses the packaged binary found by optional FFmpeg lookup', async () => {
   const { result, commands } = await record('ok');
   assert.equal(result.format, 'mp4');
-  assert.deepEqual(commands, [bundled, bundled]);
+  assert.deepEqual(commands, [bundled]);
 });
-for (const mode of ['missing', 'broken']) test('recording preserves WebM when FFmpeg is ' + mode, async () => {
-  const { result } = await record(mode);
+for (const mode of ['missing', 'lookup-error', 'broken']) test('recording preserves WebM when FFmpeg is ' + mode, async () => {
+  const { result, commands } = await record(mode);
+  assert.deepEqual(commands, mode === 'broken' ? [bundled] : []);
   assert.equal(result.format, 'webm');
   assert.match(result.filePath, /\.webm$/);
 });

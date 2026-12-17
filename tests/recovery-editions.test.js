@@ -1,3 +1,4 @@
+import {searchRecoveryCandidates} from '../dist/browser/desktop/online/recovery-search.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recoveryTrackCandidates,matchRecoveryTrack,trackIdentity} from '../dist/browser/desktop/online/track-identity.js';
@@ -63,4 +64,74 @@ test('同平台多个发行的MV也逐个尝试；MV耗尽回退合法音频而�
  const item={id:'missing-mv',name:'ヨルシカ - 春泥棒',kind:'mv',url:'',missing:true};
  assert.equal((await recoverSource(item,deps,new Set(['netease-mv:100']))).id,'netease-mv:200');
  assert.equal((await recoverSource(item,deps,new Set(['netease-mv:100','netease-mv:200']))).id,'netease:11');
+});
+
+test('QQ verified translated title on Summer Grass track 1 keeps the intended instrumental recording',()=>{
+ const title='夏陰、ピアノを弾く', album='夏草が邪魔をする', artist='ヨルシカ';
+ const official={id:'0021GU8Z0LNYs9',title:'夏陰、ピアノを弾く (晚夏，奏鸣钢琴)',artist,album};
+ const cover={id:'000fAKot2IjFWO',title:'夏陰、ピアノを弾く (Piano Ver.)',artist:'Piano Echoes',album:'夏陰、ピアノを弾く〜ヨルシカ・インスト集'};
+ assert.deepEqual(recoveryTrackCandidates([cover,official],title,artist,album),[official]);
+ assert.deepEqual(recoveryTrackCandidates([cover,{...official,album:'其他专辑'}],title,artist,album),[]);
+ assert.deepEqual(recoveryTrackCandidates([{...official,title:title+' (Piano Ver.)'}],title,artist,album),[]);
+});
+
+test('two confirmed studio editions use an album-qualified QQ search and cannot replace each other',async()=>{
+ const title='靴の花火',artist='ヨルシカ',original='夏草が邪魔をする',newer='幻燈';
+ const oldId={id:'003uPr2p3IClnU',title,artist,album:original};
+ const newId={id:'004eOzwW4A1iMK',title,artist,album:newer};
+ let called=[];
+ const selected=await searchRecoveryCandidates(async(_p,query,credit)=>{
+  called.push([query,credit]);
+  return query.startsWith(original)?[newId,oldId]:[newId];
+ },'qq',title,artist,original);
+ assert.deepEqual(selected,[oldId]);
+ assert.deepEqual(called[0],[original+' '+title,'']);
+ assert.deepEqual(recoveryTrackCandidates([newId],title,artist,original),[]);
+ assert.deepEqual(recoveryTrackCandidates([oldId],title,artist,newer),[]);
+ assert.deepEqual(recoveryTrackCandidates([{...oldId,title:'ヒッチコック',album:'負け犬にアンコールはいらない'}],'ヒッチコック',artist,'二人称'),[]);
+});
+
+test('Yuudachi accepts verified published instrumental IDs and rejects other same-name or vocal results',()=>{
+ const title='夕立ち(inst)',artist='n-buna',album='カーテンコールが止む前に';
+ const qq={id:'000mXi6D1utZgG',title:'夕立ち',artist,album};
+ const netease={id:'28917379',title:'夕立(inst)',artist,album};
+ const notOverridden=[{...qq,id:'other'}, {...qq,album:'別のアルバム'}, {...qq,title:'夕立ち (Vocal)'},{...qq,artist:'Other'},{...netease,title:'夕立(inst) (Live)'}];
+ assert.deepEqual(recoveryTrackCandidates([...notOverridden,qq,netease],title,artist,album),[qq,netease]);
+ assert.deepEqual(recoveryTrackCandidates([qq,netease],title,artist,'別のアルバム'),[]);
+ assert.deepEqual(recoveryTrackCandidates([netease],'夕立ち',artist,album),[]);
+});
+
+test('verified Japanese and romanized collaboration credits keep official arrangements distinct',()=>{
+ const entry={id:'004CGoxv0pbarD',title:'可能性のコンチェルト',artist:'Tsubaki Factory',album:'first bloom'};
+ assert.deepEqual(recoveryTrackCandidates([entry],entry.title,'つばきファクトリー','first bloom'),[entry]);
+ const electric={id:'002VEtzH0jT4Td',title:'ex ダーリン',artist:'CreepHyp',album:'ex ダーリン'};
+ const acoustic={...electric,id:'003dvFBN1MEwNo',album:'ex ダーリン (弾き語り)'};
+ assert.deepEqual(recoveryTrackCandidates([acoustic,electric],electric.title,'クリープハイプ',electric.album),[electric]);
+ const tono={id:'001Rs6Kq4JZ',title:'遠野 feat. n-buna from ヨルシカ',artist:'平畑徹也',album:'AMNJK'};
+ const romance={...tono,title:'先日はロマンス feat. suis from ヨルシカ'};
+ assert.deepEqual(recoveryTrackCandidates([tono],'遠野','平畑徹也','AMNJK'),[tono]);
+ assert.deepEqual(recoveryTrackCandidates([{...tono,album:'Other'}],'遠野','平畑徹也','AMNJK'),[]);
+ assert.deepEqual(recoveryTrackCandidates([romance],'先日はロマンス','平畑徹也','AMNJK'),[romance]);
+ const game={id:'002a6nWx3JCu9V',title:'その群青が愛しかったようだった (feat. ヤギヌマカナ)',artist:'n-buna / ヤギヌマカナ',album:'CHUNITHM ALL JUSTICE COLLECTION episodeⅠ 3'};
+ assert.deepEqual(recoveryTrackCandidates([game],'その群青が愛しかったようだった','ヤギヌマカナ',game.album),[game]);
+ assert.deepEqual(recoveryTrackCandidates([{...game,artist:'よみぃ'}],'その群青が愛しかったようだった','ヤギヌマカナ',game.album),[]);
+});
+
+test('verified guest credits and release identities match originals, not remixes, wrong artists, or the alternate instrumental',()=>{
+ const duo={id:'003yFbzN3nwuCx',title:'灯星',album:'灯星',artist:'中村遥 / suis from ヨルシカ'};
+ assert.deepEqual(recoveryTrackCandidates([{...duo,id:'wrong'},duo],duo.title,'haruka nakamura × suis','灯星'),[duo]);
+ assert.deepEqual(recoveryTrackCandidates([{...duo,artist:'中村遥'}],duo.title,'haruka nakamura × suis','灯星'),[]);
+ const toki={id:'004VPW093mFonE',title:'#時をめくる指',artist:'下村阳子 / suis from ヨルシカ',album:'ゆうちょPayオリジナルイメージソング #時をめくる指'};
+ const inst={...toki,id:'002O4xj22r5D4T',title:'#時をめくる指 (#TOKIWOMEKURUYUBI) (Inst.)'};
+ assert.deepEqual(recoveryTrackCandidates([inst,toki],toki.title,'下村陽子 × suis',toki.album),[toki]);
+ const movie={id:'001G40o343WUxv',title:'少年時代',artist:'suis from ヨルシカ',album:'少年時代 (あの夏のルカver.)'};
+ assert.deepEqual(recoveryTrackCandidates([{...movie,album:'編曲集'},movie],'少年時代 (あの夏のルカ ver.)','suis',movie.album),[movie]);
+ const cosmos={id:'0000OVos2y44Fu',title:'宇宙の季節 feat. Eve,suis (fromヨルシカ)',artist:'ぬゆり / Eve / suis from ヨルシカ',album:'ULTRAPANIC'};
+ assert.deepEqual(recoveryTrackCandidates([{...cosmos,album:'宇宙の季節'},cosmos],'宇宙の季節','Lanndo × Eve × suis',cosmos.album),[cosmos]);
+});
+
+test('Wind’s Anthem prefers the 222-second full single, never the 89-second TV opening',()=>{
+ const tv={id:'001XY3sp4Y2itC',title:'風のアンセム (feat. suis from ヨルシカ|TV Version)',artist:'Eve / suis'};
+ const full={id:'004amW0141W2fR',title:"Wind's Anthem (feat. suis From Yorushika)",album:"Wind's Anthem (feat. suis From Yorushika)",artist:'Eve / suis from ヨルシカ'};
+ assert.deepEqual(recoveryTrackCandidates([tv,{...full,id:'other'},full],'風のアンセム','Eve × suis','風のアンセム'),[full]);
 });

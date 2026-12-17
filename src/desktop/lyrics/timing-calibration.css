@@ -1,0 +1,21 @@
+.edit-dialog.timing-editor{width:min(680px,calc(100vw - 40px));max-height:calc(100dvh - 54px);overflow:auto}
+.timing-editor select,.timing-editor input{min-width:0;max-width:100%;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px 10px;font:inherit}
+.timing-editor select{width:100%}
+.timing-editor input{flex:1;min-width:98px}
+.timing-editor .timing-row,.timing-editor .timing-glyphs{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0;font-size:13px}
+.timing-editor .timing-row output,.timing-editor .timing-row>span:last-child{margin-left:auto;color:var(--accent);font-variant-numeric:tabular-nums}
+.timing-editor button{padding:7px 12px;min-height:32px;color:var(--text);border:1px solid var(--line);background:var(--surface);border-radius:4px}
+.timing-editor button:disabled{opacity:.52;cursor:not-allowed}
+.timing-editor .timing-glyphs{padding:14px;max-height:200px;overflow:auto;background:var(--bg);border-radius:5px;line-height:1.75}
+.timing-editor .timing-glyphs button{min-width:42px;min-height:56px;font-family:GenRyu,GenWan,serif;font-size:22px;padding:5px 9px}
+.timing-editor .timing-glyphs button small{display:block;font:11px/1.5 ui-monospace,monospace;color:var(--accent)}
+.timing-editor .timing-current{text-decoration:underline;text-underline-offset:4px}
+.timing-editor button[aria-pressed=true],.timing-editor button:hover:not(:disabled){background:var(--soft);border-color:var(--accent);color:var(--accent)}
+.timing-editor .timing-tap:not(:disabled),.timing-editor .actions button:last-child{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.timing-editor .actions{flex-wrap:wrap}
+.timing-editor [role=status]{min-height:1.8em;color:var(--accent)}
+.timing-guide{margin:8px 0 12px;padding:8px 12px;border-left:2px solid var(--accent);background:var(--soft);font-size:13px;line-height:1.7}
+.timing-guide summary{cursor:pointer;color:var(--accent);font-weight:500}
+.timing-guide ol{margin:4px 0 0;padding-left:1.55em}
+.timing-guide li::marker{color:var(--accent);font-variant-numeric:tabular-nums}
+

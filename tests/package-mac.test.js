@@ -41,6 +41,8 @@ test('macOS 打包逐个检查可执行文件架构，不能将 arm64 包误标�
 test('Mac 包只带运行文件与许可，隔离本地素材和账号数据', () => {
   for (const file of ['src/main/main.cjs', 'src/desktop/index.html', 'src/desktop/auxiliary.js',
     'src/desktop/assets/elma.png', 'src/desktop/assets/home-covers/a.webp',
+    'src/desktop/home/toubou-home.css', 'src/desktop/assets/home-covers/tousaku/deck-idle.webp',
+    'src/desktop/mac.css', 'src/main/video-tool/room-afterglow-font.cjs',
     'src/desktop/assets/sakura/petal-meshes.json', 'src/desktop/lyrics/card-generator/LICENSE.txt']) {
     assert.ok(includeSource(file), file);
   }

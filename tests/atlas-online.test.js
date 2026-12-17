@@ -143,15 +143,19 @@ test('图录同名曲跨站找对专辑，失败换源也不串版，普通专�
   assert.deepEqual(replaceQueueSource([item, next, replacement], item, replacement), [next, replacement]);
 });
 
-test('平台单曲可在原图录里暂停，但播放请求不能代替实际署名解锁故事', async () => {
+test('有同名发行版时不拿平台单曲代播；已有播放请求不会误解锁', async () => {
   const page = findPage('70', '晴る');
-  const item = await recoverSource(atlasRequest(page), {
+  const request = atlasRequest(page);
+  const single = { title: page.track, album: page.track, artist: 'ヨルシカ', id: 'ABC' };
+  assert.equal(request.atlas.exactAlbum, true);
+  assert.equal(await recoverSource(request, {
     records: () => [], order: () => ['qq'], connected: async () => true, prefetch() {},
-    search: async () => [{ title: page.track, album: page.track, artist: 'ヨルシカ', id: 'ABC' }],
-  });
-  assert.equal(atlasPlayback(page, item, new Map()), item);
-  assert.equal(atlasPlayback(findPage('6', '藍二乗'), item, new Map()), undefined);
-  assert.equal(listeningPage(item, []), undefined);
+    search: async () => [single],
+  }), null);
+  const current = { ...onlineAudioRecord('qq', single), atlas: request.atlas, routing: request.routing };
+  assert.equal(atlasPlayback(page, current, new Map()), current);
+  assert.equal(atlasPlayback(findPage('6', '藍二乗'), current, new Map()), undefined);
+  assert.equal(listeningPage(current, []), undefined);
 });
 
 test('在图录中来回切歌不重复插队，找源失败保留当前歌和队列', async t => {
