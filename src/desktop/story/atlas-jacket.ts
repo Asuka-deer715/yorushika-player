@@ -1,5 +1,4 @@
 import type { Release } from '../catalog/catalog-data.js';
-import { releaseCover } from '../catalog/catalog-artwork.js';
 import { formatText, t } from '../localization/i18n.js';
 import { displayCatalogTitle } from '../../shared/song-aliases.js';
 
@@ -52,8 +51,9 @@ export function albumCaption(album: Release, title: HTMLElement, release: HTMLBu
   lines.className = 'atlas-track-info';
   lines.append(title, release);
   group.append(jacket, lines);
-  void releaseCover(window.collection, album).then(url => {
-    if (!url || !group.isConnected) return;
+  // Turning a page must not query music services. If uncached, keep the local illustration.
+  void window.catalogCoverCache.get(album.id).then(url => {
+    if (!url || !/^data:image\/(png|jpeg|webp);base64,/i.test(url) || !group.isConnected) return;
     const cover = new Image();
     cover.alt = '';
     cover.draggable = false;

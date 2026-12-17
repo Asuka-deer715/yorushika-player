@@ -86,3 +86,25 @@ test('网易云一起听前端：曲目转换、本机无损优先匹配与自�
   );
   assert.equal(matchedLocal?.id, 'local-spring-thief');
 });
+
+
+test('room never substitutes same-title karaoke, wrong singers, or first ambiguous local file', async () => {
+  const {resolveRecordNeteaseId,matchLocalTogetherRecord} = await import('../dist/browser/desktop/online/listen-together-sync.js');
+  const title='花降らし',artist='n-buna',album='月を歩いている';
+  const room={title,artist,album};
+  const record={id:'local-vocal', name:artist+' - '+title, kind:'audio', url:'local-media://library/vocal', missing:false, catalogTags:room};
+  const karaoke={id:'9999',title,artist,album:album+' カラオケ'};
+  const vocal={id:'1234',title,artist:artist+' / 初音ミク',album};
+  const cache=new Map();
+  assert.equal(await resolveRecordNeteaseId(record,async()=>[karaoke],cache),null);
+  assert.equal(await resolveRecordNeteaseId(record,async()=>[karaoke,vocal],cache),'1234');
+  const instrumental={...record,id:'local-inst',catalogTags:{...room,album:karaoke.album}};
+  assert.equal(await resolveRecordNeteaseId(instrumental,async()=>[vocal,karaoke],cache),'9999');
+  assert.equal(await resolveRecordNeteaseId({...record,id:'netease:5678'},async()=>assert.fail('direct source was replaced'),cache),'5678');
+  const wrong={...record,id:'cover',catalogTags:undefined,name:'Other singer - '+title};
+  const noCredit={...record,id:'uncredited',catalogTags:undefined,sourcePath:'music/'+title+'.flac'};
+  assert.equal(matchLocalTogetherRecord(room,[wrong,instrumental,noCredit]),null);
+  assert.equal(matchLocalTogetherRecord(room,[wrong,instrumental,record])?.id,record.id);
+  assert.equal(matchLocalTogetherRecord(room,[record,{...record,id:'duplicate'}]),null);
+  assert.equal(matchLocalTogetherRecord({...room,album:karaoke.album},[record,instrumental])?.id,instrumental.id);
+});

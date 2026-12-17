@@ -3,6 +3,7 @@ export async function scheduleFirstGuide(options: {
   demo: boolean;
   pending: () => Promise<boolean>;
   complete: () => Promise<void>;
+  returning?: () => void;
   beforeGuide?: () => void | (() => void);
   show: (persist:boolean, done?:()=>void) => void;
   schedule: (callback:()=>void, delay:number) => void;
@@ -10,7 +11,7 @@ export async function scheduleFirstGuide(options: {
   if (options.demo) { options.schedule(()=>options.show(false), 1800); return; }
   let pending = false;
   try { pending = await options.pending(); } catch { return; }
-  if (!pending) return;
+  if (!pending) { options.returning?.(); return; }
   // A decorative effect must never prevent the first-run guide.
   let cleanup: void | (() => void);
   try { cleanup = options.beforeGuide?.(); } catch { /* continue to the guide */ }

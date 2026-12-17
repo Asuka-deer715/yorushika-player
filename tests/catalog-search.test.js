@@ -32,7 +32,7 @@ test('旧归类键和正式曲名双向定位，不改变路由、归类键或�
   for (const [id, artist, old, title] of [
     ['10', 'n-buna', '始発カフカ', '始発とカフカ'],
     ['30', 'ヨルシカ', '第ニ夜', '第二夜'],
-    ['collab-s-toki', '下村陽子', '時をめくる指', '#時をめくる指'],
+    ['collab-s-toki', '下村陽子 × suis', '時をめくる指', '#時をめくる指'],
   ]) {
     assert.equal(displayCatalogTitle(old), title);
     assert.equal(catalogTitleKey(title), old);
@@ -40,16 +40,16 @@ test('旧归类键和正式曲名双向定位，不改变路由、归类键或�
     assert.equal(localizedSongName(old, 'zh'), title);
     assert.ok(sameSongTitle(title, old));
     const page = findPage(id, title);
-    assert.equal(page.track, old);
+    assert.equal(page.track, id==='collab-s-toki' ? title : old);
     assert.equal(findPage(id, old), page);
     assert.equal(uniqueEdition({ title, artist }), page);
     assert.equal(uniqueEdition({ title, artist: 'Other' }), undefined);
     assert.equal(uniqueEdition({ title: title + ' (Live)', artist }), undefined);
     assert.deepEqual(ids(old), ids(title));
-    assert.ok(catalogMatches(audio(artist + ' - ' + title), page.album, old));
-    const [queued] = buildAlbumQueue(id, page.album.name, artist, [old], () => []);
+    assert.ok(catalogMatches(audio(artist + ' - ' + title), page.album, page.track));
+    const [queued] = buildAlbumQueue(id, page.album.name, artist, [page.track], () => []);
     assert.equal(queued.name, artist + ' - ' + title);
-    assert.equal(queued.routing.title, old);
+    assert.equal(queued.routing.title, page.track);
     const file = audio(artist + ' - ' + old);
     const [local] = buildAlbumQueue(id, page.album.name, artist, [old], () => [file]);
     assert.equal(local, file);

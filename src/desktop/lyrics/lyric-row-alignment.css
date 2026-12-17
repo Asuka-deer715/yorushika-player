@@ -1,0 +1,22 @@
+/* Auxiliary entries retain their timestamps without behaving like original playback rows. */
+.reading-lyrics .lyric-secondary-entry {
+  position:relative;
+  margin:2px 0 4px 52px;
+  padding:3px 8px;
+  color:var(--muted);
+  border-inline-start:1px solid var(--line);
+}
+.reading-lyrics .lyric-secondary-entry p {
+  margin:0;
+  font-size:clamp(11px,.85em,14px);
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+.reading-lyrics .lyric-secondary-time {
+  position:absolute;
+  inset-inline-start:-49px;
+  top:3px;
+  font-size:10px;
+  font-variant-numeric:tabular-nums;
+}
+.background-video .reading-lyrics .lyric-secondary-entry { color:#b8c2c8 }

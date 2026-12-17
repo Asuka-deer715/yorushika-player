@@ -1,0 +1,168 @@
+/* Toubou lettering; not used by the ordinary lyrics or original Inkflow. */
+.room-afterglow-layer{position:absolute;inset:var(--room-media-inset,0);pointer-events:none;overflow:hidden;z-index:6;container-type:size}
+.room-afterglow-layer[hidden],.room-afterglow-lines[hidden]{display:none!important}
+.room-afterglow-lines{
+  position:absolute;top:15%;right:12%;display:flex;flex-direction:row-reverse;align-items:flex-start;
+  gap:.52em;max-width:72%;max-height:72%;color:rgba(250,247,240,.95);
+  -webkit-text-stroke:var(--room-toubou-bold-px,var(--lyric-font-bold,0px)) currentColor;paint-order:stroke fill;
+  text-shadow:none;
+  font-family:var(--room-afterglow-lyric-font,"Room Afterglow Lyric","Shippori Mincho B1",GenRyu,GenWan,SourceJP,"Yu Mincho",serif);
+  font-size:clamp(18px,2.4cqw,36px);font-weight:300;line-height:1.6
+}
+.room-afterglow-layer[data-anchor=left] .room-afterglow-lines{right:auto;left:12%}
+.room-afterglow-lines[data-layout=vertical]{padding-inline-start:.55em}
+.room-afterglow-layer[data-layout-preference=auto] .room-afterglow-lines[data-layout=vertical]{
+  font-size:min(54px,7cqw,calc(clamp(18px,2.4cqw,36px) * var(--room-font-scale,1)))
+}
+.room-afterglow-column{position:relative;writing-mode:vertical-rl;text-orientation:mixed;letter-spacing:.14em;white-space:pre}
+.room-afterglow-lines[data-layout=vertical] .room-afterglow-column{
+  position:relative;transform:scale(var(--room-column-scale,1));transform-origin:50% 0%
+}
+.room-afterglow-lines[data-layout=vertical] .room-afterglow-column::after{
+  content:"";position:absolute;top:-.04em;bottom:-.18em;right:-.19em;width:1px;
+  background:rgba(250,247,240,.78);opacity:.56;
+  transform:scaleY(var(--room-rule,0));transform-origin:top;box-shadow:0 0 4px rgba(0,0,0,.28)
+}
+.room-afterglow-lines[data-layout=vertical] .room-afterglow-column-body{
+  clip-path:inset(-.12em -.14em calc((1 - var(--room-column-wipe,1)) * 100%) -.14em)
+}
+.room-afterglow-lines[data-layout=horizontal]{
+  display:block;top:auto;bottom:11%;right:8%;left:8%;width:fit-content;max-width:80%;max-height:42%;
+  margin-inline:auto;overflow:clip;overflow-clip-margin:.65em;
+  padding:.32em .8em;
+  background:none;
+  font-size:min(var(--room-horizontal-fit-cap,56px),8cqw,12cqh,calc(clamp(18px,2.4cqw,36px) * var(--room-font-scale,1)))
+}
+.room-afterglow-layer[data-anchor=left] .room-afterglow-lines[data-layout=horizontal]{left:8%;right:8%}
+.room-afterglow-lines[data-layout=horizontal] .room-afterglow-column{
+  writing-mode:horizontal-tb;white-space:normal;overflow-wrap:anywhere;text-wrap:balance;text-align:center;
+  letter-spacing:.12em;line-height:1.7
+}
+.room-afterglow-lines.is-compact[data-layout=horizontal]{font-size:min(var(--room-horizontal-fit-cap,44px),7cqw,10cqh,calc(clamp(14px,1.95cqw,28px) * var(--room-font-scale,1)))}
+.room-afterglow-layer[data-font-preset=yuji]{--room-afterglow-lyric-font:"Room Afterglow Brush","Yuji Syuku",GenRyu,GenWan,SourceJP,"Yu Mincho",serif}
+.room-afterglow-layer[data-font-preset=wenkai]{--room-afterglow-lyric-font:"Room Afterglow WenKai","LXGW WenKai","霞鹜文楷",GenRyu,GenWan,SourceJP,"Yu Mincho",serif}
+
+
+/* Toubou motions depend on the rendered phrase, not the picture or clip length. */
+.inkflow-visual-settings .inkflow-toubou-note{font-size:11px;line-height:1.5;margin:-3px 0 2px;color:var(--muted)}
+/* 《逃亡》题字去硬描边：还原日系电影细明朝体清透纸白；SVG 胶片滤镜下移到内层 body，与外层位移完全解耦杜绝噪点游泳 */
+.room-afterglow-lines[data-toubou-motion]{
+  color:rgba(249,246,240,.95);
+  -webkit-text-stroke:var(--room-toubou-bold-px,var(--lyric-font-bold,0px)) currentColor;paint-order:stroke fill;
+  font-weight:300;
+  text-shadow:none;
+  will-change:opacity
+}
+.room-afterglow-lines[data-toubou-motion] .room-afterglow-column{
+  transform:translate3d(var(--room-col-x,0em),var(--room-col-y,0em),0);
+  will-change:transform,opacity
+}
+.room-afterglow-lines[data-toubou-motion] .room-afterglow-column-body{
+  filter:url(#toubou-film-grain)
+}
+/* Vertical Toubou lyrics only: warm ink, a crisp edge, and no full-glyph erosion. */
+.room-afterglow-lines[data-layout=vertical][data-toubou-motion]{
+  color:rgba(248,243,232,.96);
+  text-shadow:none;
+}
+.room-afterglow-lines[data-layout=vertical][data-toubou-motion] .room-afterglow-column-body{
+  filter:url(#toubou-vertical-ink)
+}
+/* cascade 模式由每个单字在原位围绕自身中心独立放大（相邻字自然重叠碰撞）再平滑收回 1.0，零排版重排抖动 */
+.room-afterglow-lines[data-toubou-motion=cascade] .room-afterglow-column-body{
+  clip-path:inset(-.55em -.65em calc((1 - var(--room-column-wipe,1)) * 100%) -.65em)
+}
+.room-toubou-glyph{
+  opacity:var(--room-glyph-entry,1);
+  display:inline-block;
+  transform:scale(var(--room-glyph-scale,1));
+  transform-origin:50% 50%;
+  will-change:transform
+}
+.room-toubou-rail-glyph{opacity:calc(var(--room-glyph-entry,1)*var(--room-glyph-exit,1))}
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-motion=rail]{top:14%;gap:.56em}
+.room-afterglow-layer[data-layout-preference=toubou] .room-afterglow-lines[data-layout=vertical][data-toubou-motion=rail]{
+  font-size:var(--room-toubou-font-px,clamp(16px,2.22cqw,34px))
+}
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-motion=cascade]{top:13%;max-width:54%;gap:.42em}
+.room-afterglow-layer[data-layout-preference=toubou] .room-afterglow-lines[data-layout=vertical][data-toubou-motion=cascade]{
+  font-size:var(--room-toubou-font-px,clamp(17px,2.32cqw,35px))
+}
+/* 三种 MV 构图锚位：田埂中轴居中 / 门廊厨房左三分线 / 镜像右三分线 */
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-stage=center]{
+  left:50%;right:auto;transform:translateX(-50%)
+}
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-stage=left]{
+  left:21%;right:auto;transform:none
+}
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-motion=cascade][data-toubou-stage=left]{
+  left:15%
+}
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-stage=right]{
+  left:auto;right:19%;transform:none
+}
+.room-afterglow-layer .room-afterglow-lines[data-layout=vertical][data-toubou-motion=cascade][data-toubou-stage=right]{
+  right:14%
+}
+.room-afterglow-lines[data-toubou-motion=rail] .room-afterglow-column{
+  transform:translate3d(0,var(--room-rail-group-y,0px),0)
+}
+.room-afterglow-lines[data-toubou-motion=rail] .room-afterglow-column::after{
+  /* Match the settled ink span of this specific vertical row, not its
+     surrounding line-box/letter-spacing bleed or the neighbouring column. */
+  top:.13em;bottom:.18em;right:-.20em;width:2px;
+  background:rgba(250,247,240,.88);opacity:.76;
+  border:0;box-shadow:none;filter:none;
+  /* Slight micro-cuts in the two edges; the central pen trace stays intact. */
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 96' preserveAspectRatio='none'%3E%3Cpath fill='white' d='M0 0H12V13L9.1 14.7 12 17.3V34L10 34.8 10.8 36.7 12 37.4V57.5L8.9 59 10.1 61.3 12 62.1V78L9.9 80.1 12 81.7V96H0V88L2.2 86.7 0 84.8V67L2.6 65.3 .7 63.4 0 62.9V47L1.7 45.2 0 44.4V23L3 21.1 2.1 19.4 0 19V5.9L1.8 4.7 0 3.2Z'/%3E%3C/svg%3E");
+  mask-size:100% 87px;mask-repeat:repeat-y;mask-position:top center;
+  transform-origin:var(--room-rule-origin,top)
+}
+.room-afterglow-lines[data-toubou-motion=cascade] .room-afterglow-column::after{display:none}
+.room-afterglow-lines[data-toubou-motion=cascade] .room-afterglow-column-body{letter-spacing:var(--room-column-tracking,.12em)}
+.room-afterglow-lines[data-toubou-motion=rail] .room-afterglow-column-body{
+  clip-path:inset(calc(var(--room-wipe-top,0) * 100% - .34em) -.48em calc(var(--room-wipe-bottom,0) * 100% - .42em) -.48em)
+}
+.room-toubou-lead{
+  display:inline-block;
+  transform:scale(var(--room-rail-lead,1));
+  transform-origin:50% 50%
+}
+
+/* 片头 / 间奏居中放大静置曲名（无缩小动画）与无前奏时的底部轻淡水印 */
+.room-afterglow-title{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:max-content;max-width:78%;max-height:72%;overflow:hidden;overflow-wrap:anywhere;text-wrap:balance;text-align:center;pointer-events:none;
+  color:color-mix(in srgb,var(--room-title-color,#faf7f0) 96%,transparent);
+  font-family:var(--room-afterglow-lyric-font,"Room Afterglow Lyric","Shippori Mincho B1",GenRyu,GenWan,SourceJP,"Yu Mincho",serif);
+  font-size:var(--room-title-render-px,34px);font-weight:300;letter-spacing:.26em;text-indent:.26em;line-height:1.35;
+  will-change:opacity
+}
+.room-afterglow-title:is([data-mode=center],[data-mode=title-only]){
+  -webkit-text-stroke:0;
+  text-shadow:none;
+  filter:url(#toubou-title-ink)
+}
+.room-afterglow-title[data-mode=title-only]{overflow-wrap:anywhere;text-wrap:balance}
+.room-afterglow-title[data-mode=subtle-footer]{
+  top:auto;bottom:8%;transform:translateX(-50%);
+  max-height:34%;font-size:var(--room-title-render-px,16px);letter-spacing:.22em;text-indent:.22em;
+  text-shadow:none;
+  filter:url(#toubou-title-footer-weight)
+}
+.room-afterglow-title[hidden]{display:none!important}
+.room-afterglow-title.room-afterglow-title-probe{
+  top:0;left:0;bottom:auto;transform:none;visibility:hidden;
+  height:auto;max-height:none;overflow:visible;filter:none;will-change:auto
+}
+
+.room-title-settings{min-width:0;margin:4px 0 0;padding:6px 0 0;border:0;border-top:1px solid var(--line,#ffffff24)}
+.room-title-settings legend{padding:0 .4rem 0 0;font-size:12px;font-weight:600;color:var(--text)}
+.room-title-settings>label,.room-title-color-row{display:grid;gap:.3rem;margin:0 0 .45rem;font-size:12px}
+.room-title-size-controls,.room-title-color-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
+.room-title-size-controls input[type=range]{flex:1 1 85px;min-width:60px}
+.room-title-size-controls input[type=number]{flex:0 0 4.5ch;width:4.5ch;text-align:right;font-variant-numeric:tabular-nums}
+.room-title-fit-note{min-height:1.15em;line-height:1.15;color:var(--muted);font-size:11px}
+.room-title-fit-note[data-limited=false]{visibility:hidden}
+.room-title-color-controls button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.room-title-color-controls input[type=color]{width:34px;min-width:0;height:26px;padding:2px;cursor:pointer}

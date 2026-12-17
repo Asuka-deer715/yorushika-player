@@ -54,15 +54,19 @@ if (mode === 'mini') {
     '</div>' +
     '<div class="art"><img class="mini-cover-img" src="assets/elma.svg" alt=""></div>' +
     '<div class="info">' +
-    '<span class="mini-artist">YORUSHIKA</span>' +
+    '<div class="mini-track">' +
     ("<strong class=\"mini-title\">" + uiTextTW("选择一首，开始聆听") + "</strong>") +
+    '<span class="mini-artist">YORUSHIKA</span>' +
+    '</div>' +
     ("<div class=\"mini-lyric\" aria-live=\"off\"><span>" + uiTextTW("暂无同步歌词") + "</span></div>") +
     '</div>' +
-    '<div class="controls">' +
+    '<div class="mini-transport"><div class="controls">' +
     `<button type="button" class="mini-ctrl" data-action="previous" aria-label="上一首" title="上一首">${icon('previous')}</button>` +
     `<button type="button" class="play" data-action="toggle" aria-label="${uiTextTW("播放或暂停")}" title="${uiTextTW("播放或暂停")}">${icon('play')}</button>` +
     `<button type="button" class="mini-ctrl" data-action="next" aria-label="下一首" title="下一首">${icon('next')}</button>` +
-    '</div>';
+    '</div><span class="mini-time" hidden></span></div>' +
+    '<div class="mini-timeline" hidden><progress max="1"></progress></div>';
+  root.querySelector('.mini-timeline progress').setAttribute('aria-label', t('播放进度'));
   mountMiniBackground(root, root.querySelector('.mini-top-tools'));
 } else {
   // 桌面歌词：单排悬浮柔光工具条（悬停即用，告别被小窗口裁切的二级弹窗），一键切换字号/译文/横竖排/配色预设/微调
@@ -168,7 +172,17 @@ root.querySelectorAll('[data-action]').forEach(button => {
   button.addEventListener('click', () => window.auxiliary.action(button.dataset.action));
 });
 
+const miniCoverFallback = new URL('assets/elma.svg', import.meta.url).href;
+const miniCover = mode === 'mini' ? root.querySelector('.mini-cover-img') : null;
 let lastMiniCover = '';
+miniCover?.addEventListener('error', () => {
+  if (miniCover.src !== miniCoverFallback) {
+    miniCover.src = miniCoverFallback;
+  } else {
+    miniCover.hidden = true;
+  }
+});
+miniCover?.addEventListener('load', () => { miniCover.hidden = false; });
 let lastLyricLine = '';
 
 window.auxiliary.onState(state => {
@@ -182,10 +196,14 @@ window.auxiliary.onState(state => {
     const artistEl = root.querySelector('.mini-artist');
     const titleEl = root.querySelector('.mini-title');
     if (artistEl) artistEl.textContent = parsed.artist;
-    if (titleEl) titleEl.textContent = parsed.title;
+    if (titleEl && titleEl.textContent !== parsed.title) {
+      titleEl.textContent = parsed.title;
+      titleEl.title = parsed.title;
+    }
 
     const lyric = root.querySelector('.mini-lyric span');
-    const text = state.original || t('暂无同步歌词');
+    const text = state.original || '';
+    if (lyric) lyric.parentElement.hidden = !text;
     if (lyric && lyric.textContent !== text) {
       lyric.textContent = text;
       lyric.classList.remove('scrolling');
@@ -209,15 +227,40 @@ window.auxiliary.onState(state => {
       });
     }
 
+    const timeline = root.querySelector('.mini-timeline');
+    const duration = state.duration;
+    const elapsed = Number.isFinite(state.position) ? Math.max(0, Math.min(state.position, duration)) : 0;
+    const time = root.querySelector('.mini-time');
+    timeline.hidden = time.hidden = !state.title || !Number.isFinite(duration) || duration <= 0;
+    if (!timeline.hidden) {
+      const stamp = value => {
+        const s = Math.floor(value);
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      };
+      const positionText = stamp(elapsed), durationText = stamp(duration);
+      const progress = timeline.querySelector('progress');
+      progress.value = elapsed / duration;
+      if (time.textContent !== positionText) time.textContent = positionText;
+      if (time.dataset.total !== durationText) time.dataset.total = durationText;
+      const fullTime = positionText + ' / ' + durationText;
+      time.title = fullTime;
+      progress.setAttribute('aria-valuetext', fullTime);
+    }
+
     const playBtn = root.querySelector('.play');
-    if (playBtn) playBtn.innerHTML = icon(state.paused ? 'play' : 'pause');
+    if (playBtn) {
+      const playing = !state.paused;
+      if (playBtn.getAttribute('aria-pressed') !== String(playing)) {
+        playBtn.innerHTML = icon(playing ? 'pause' : 'play');
+        playBtn.setAttribute('aria-pressed', String(playing));
+      }
+    }
 
     // 关键修复：精准定位封面 .art img，绝不误选到前置的自定义背景 .mini-background-media！
-    const coverImg = root.querySelector('.art img');
-    const nextCover = state.cover || 'assets/elma.svg';
-    if (coverImg && nextCover !== lastMiniCover) {
+    const nextCover = typeof state.cover === 'string' && state.cover.trim() ? state.cover.trim() : miniCoverFallback;
+    if (miniCover && nextCover !== lastMiniCover) {
       lastMiniCover = nextCover;
-      coverImg.src = nextCover;
+      miniCover.src = nextCover;
     }
   } else {
     const playBtn = root.querySelector('.lyric-play');

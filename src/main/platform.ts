@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import type { FfmpegSource } from '../shared/ffmpeg';
 import path from 'node:path';
 
 export interface FfmpegResolveOptions {
@@ -6,7 +6,6 @@ export interface FfmpegResolveOptions {
   resourcesPath?: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  fileExists?: (target: string) => boolean;
 }
 
 export interface AppPathProvider {
@@ -28,28 +27,42 @@ export function ffmpegExecutableName(platform: NodeJS.Platform = process.platfor
   return platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
 }
 
-/**
- * Resolves the FFmpeg binary path.
- * Packaged builds prefer the bundled binary; on non-Windows platforms, if no bundled binary
- * is shipped, fall back to YORUSHIKA_FFMPEG or system `ffmpeg` on PATH.
- */
-export function resolveFfmpegBinary(options: FfmpegResolveOptions): string {
+/** Accept only explicit filesystem paths, not commands, UNC paths or Windows device names. */
+export function validFfmpegPath(file: unknown, platform: NodeJS.Platform): file is string {
+  if (typeof file !== 'string' || file.length > 1024 || /[\0\r\n]/u.test(file)) return false;
+  if (platform === 'win32') {
+    return /^[a-z]:[\\/][^:*?"<>|]*$/iu.test(file) && /^ffmpeg\.exe$/iu.test(path.win32.basename(file));
+  }
+  return path.posix.isAbsolute(file) && path.posix.basename(file) === 'ffmpeg';
+}
+
+/** Explicit selection first. No bare command and no empty/relative PATH entries. */
+export function ffmpegCandidates(options: FfmpegResolveOptions, selected: string | null = null) {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
-  const fallback = env.YORUSHIKA_FFMPEG || 'ffmpeg';
-  if (!options.isPackaged) return fallback;
-
-  const resourcesPath = options.resourcesPath ?? process.resourcesPath;
-  const bundled = path.join(resourcesPath, 'ffmpeg', ffmpegExecutableName(platform));
-  if (platform === 'win32') return bundled;
-
-  const checkExists = options.fileExists ?? existsSync;
-  if (checkExists(bundled)) return bundled;
-  // Finder does not inherit the user's shell PATH.
-  if (platform === 'darwin' && !env.YORUSHIKA_FFMPEG) {
-    return ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(checkExists) ?? fallback;
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const candidates: { path: string; source: FfmpegSource }[] = [];
+  const add = (file: unknown, source: FfmpegSource) => {
+    if (validFfmpegPath(file, platform)) candidates.push({ path: paths.normalize(file), source });
+  };
+  add(selected, 'selected');
+  add(env.YORUSHIKA_FFMPEG, 'environment');
+  const resources = options.resourcesPath ?? process.resourcesPath;
+  const name = ffmpegExecutableName(platform);
+  if (resources && options.isPackaged && paths.isAbsolute(resources)) {
+    add(paths.join(resources, 'ffmpeg', name), 'bundled');
   }
-  return fallback;
+  const commandPath = env.PATH ?? env.Path ?? '';
+  for (const entry of commandPath.split(paths.delimiter)) {
+    const folder = entry.startsWith('"') && entry.endsWith('"') ? entry.slice(1, -1) : entry;
+    if (paths.isAbsolute(folder)) add(paths.join(folder, name), 'path');
+  }
+  // Finder doesn't inherit an interactive shell's Homebrew PATH.
+  if (platform === 'darwin' && options.isPackaged) {
+    add('/opt/homebrew/bin/ffmpeg', 'path');
+    add('/usr/local/bin/ffmpeg', 'path');
+  }
+  return candidates;
 }
 
 /** Returns platform-appropriate candidate directories for Bilibili desktop download caches. */

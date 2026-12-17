@@ -8,6 +8,7 @@ import * as sessions from '../dist/browser/desktop/playback/playback-session.js'
 import { serializeMvOrigin, restoreMvOrigin } from '../dist/browser/desktop/playback/mv-origin-session.js';
 import { onlineAudioRecord, recoverSource, prepareSelectedSource } from '../dist/browser/desktop/online/source-recovery.js';
 import { sourceNames, routingReason } from '../dist/browser/desktop/online/routing-status.js';
+import { atlasSourcePage } from '../dist/browser/desktop/story/atlas-playback.js';
 import { installAuxiliarySync } from '../dist/browser/desktop/shell/auxiliary-sync.js';
 
 class Media extends EventTarget {
@@ -55,7 +56,7 @@ function withRecovery(t, connected = true) {
     search: async () => [{ ...track, id: '31337' }], prefetch() {},
   };
   runInNewContext(section('let recoveryTicket', 'function updateBilibiliBar'), {
-    player, recoverySources, sourceNames, routingReason, recoverSource, prepareSelectedSource, replaceQueueSource, CustomEvent,
+    player, atlasSourcePage, recoverySources, sourceNames, routingReason, recoverSource, prepareSelectedSource, replaceQueueSource, CustomEvent,
     connectedPlatforms: new Set(), notify() {}, uiTextTW: s => s,
   });
   return player;
@@ -90,6 +91,9 @@ test('冷启动原音源失效时不擅自播放，主动继续后才换源并�
   assert.equal(p.media.paused, true);
   p.toggle();
   await tick();
+  assert.equal(p.current.id, original.id);
+  assert.match(p.media.src, /[?]retry=/);
+  await p.media.fail();
   assert.equal(p.current.id, 'netease:31337');
   p.media.metadata();
   assert.equal(p.media.currentTime, 63);

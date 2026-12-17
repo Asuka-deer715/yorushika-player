@@ -13,9 +13,9 @@ test('等待采集时停止会清理迟到的流且不会创建第二次采集',
     Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getDisplayMedia:()=>{calls++;return capture;}}}});
     Object.defineProperty(globalThis,'cancelAnimationFrame',{configurable:true,value:()=>{}});
     const recorder=new SceneRecorder({current:{name:'song'}},()=>{});
-    const starting=recorder.start(false,{resolution:'720p',fps:30});
+    const starting=recorder.start(false,{resolution:'720p',fps:30},null);
     recorder.stop();
-    await recorder.start(false,{resolution:'720p',fps:30});
+    await recorder.start(false,{resolution:'720p',fps:30},null);
     deliver(stream);await starting;
     assert.equal(calls,1);assert.equal(stops,1);assert.equal(recorder.active,false);
   } finally {

@@ -1,0 +1,11 @@
+.inkflow-more{position:relative}
+.inkflow-more-actions{position:absolute;top:0;left:0;display:grid;grid-auto-rows:max-content;box-sizing:border-box;
+  width:max-content;min-width:min(128px,var(--inkflow-menu-max-width,calc(100vw - 16px)));max-width:var(--inkflow-menu-max-width,calc(100vw - 16px));
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:5px;gap:3px;border:1px solid var(--line);
+  border-radius:5px;background:var(--surface);box-shadow:0 10px 26px #0003
+}
+.inkflow-more-actions[hidden]{display:none}
+.inkflow-more-actions .inkflow-ctrl{padding:7px 10px;min-width:0;min-height:31px;line-height:1.33;text-align:start;white-space:normal;overflow-wrap:anywhere;border-color:transparent;background:transparent}
+.inkflow-more-actions .inkflow-ctrl:nth-child(3){border-top-color:var(--line);border-top-left-radius:0;border-top-right-radius:0}
+.inkflow-more-actions .inkflow-ctrl:hover,.inkflow-more-actions .inkflow-ctrl:focus-visible{background:var(--soft);color:var(--accent)}
+.inkflow-more>.inkflow-ctrl[aria-expanded=true]{border-color:var(--accent);color:var(--text)}

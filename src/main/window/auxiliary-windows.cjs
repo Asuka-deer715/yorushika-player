@@ -4,6 +4,9 @@ const {auxiliaryWindowPlatformOptions}=require('../../../dist/main/platform.js')
 const {createLyricsPositionStore,keepLyricsReachable}=require('./lyrics-position.cjs');
 const {createLyricsHitTest}=require('./lyrics-hit-test.cjs');
 
+const MINI_HEIGHT=84;
+const MINI_MAX_WIDTH=560;
+
 function registerAuxiliaryWindows(mainWindow, defaultLanguage, diagnostics){
  const positions=createLyricsPositionStore(app.getPath('userData'),screen);
  const windows={mini:null,lyrics:null};let lyricsHitTest=null;let state={title:'',paused:true,original:'',translation:''};
@@ -11,9 +14,17 @@ function registerAuxiliaryWindows(mainWindow, defaultLanguage, diagnostics){
  const mainOnly=e=>{if(e.sender!==mainWindow.webContents||e.senderFrame!==e.sender.mainFrame)throw Error('不允许的调用来源');};
  const auxiliary=e=>Object.values(windows).find(w=>w&&!w.isDestroyed()&&w.webContents===e.sender&&e.senderFrame===e.sender.mainFrame);
  function publish(){for(const win of Object.values(windows))if(win&&!win.isDestroyed())win.webContents.send('aux:state',state);}
- function open(kind){let win=windows[kind];if(win&&!win.isDestroyed()){win.show();win.focus();return;}
+ function open(kind){let win=windows[kind];if(win&&!win.isDestroyed()){if(kind==='mini'){
+   const {width,height}=win.getBounds();
+   // Windows scales native frame bounds to logical pixels with small rounding.
+   if(width>MINI_MAX_WIDTH+2||Math.abs(height-MINI_HEIGHT)>2)win.setSize(Math.min(width,MINI_MAX_WIDTH),MINI_HEIGHT);
+  }
+  win.show();win.focus();return;}
   const position=kind==='lyrics'?positions.load():null;
-  win=new BrowserWindow({...position,width:kind==='mini'?520:760,height:kind==='mini'?130:130,minWidth:kind==='mini'?400:360,minHeight:100,show:false,frame:false,transparent:platformAux.transparent,...(platformAux.backgroundColor?{backgroundColor:platformAux.backgroundColor}:{}),alwaysOnTop:true,resizable:true,skipTaskbar:true,webPreferences:{additionalArguments:[`--yorushika-default-language=${defaultLanguage}`],preload:path.join(__dirname,'auxiliary-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});windows[kind]=win;
+  const sizing=kind==='mini'
+   ?{width:432,height:MINI_HEIGHT,minHeight:MINI_HEIGHT,maxWidth:MINI_MAX_WIDTH,maxHeight:MINI_HEIGHT,maximizable:false,fullscreenable:false}
+   :{width:760,height:130,minHeight:100};
+  win=new BrowserWindow({...position,...sizing,minWidth:360,show:false,frame:false,transparent:platformAux.transparent,...(platformAux.backgroundColor?{backgroundColor:platformAux.backgroundColor}:{}),alwaysOnTop:true,resizable:true,skipTaskbar:true,webPreferences:{additionalArguments:[`--yorushika-default-language=${defaultLanguage}`],preload:path.join(__dirname,'auxiliary-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});windows[kind]=win;
   if(kind==='lyrics'){
    const keepTop=()=>{if(!win.isDestroyed()){win.setAlwaysOnTop(true,'screen-saver');win.moveTop();}};
    win.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});

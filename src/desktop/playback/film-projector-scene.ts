@@ -1,15 +1,29 @@
 import type { Player } from './player.js';
 import type { Lyrics } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
+import type { FilmPackImage } from '../../shared/film-pack.js';
+import { visualCopy } from './inkflow-visual-settings.js';
 import { analyzeCover, makeScheme, withAlpha } from '../lyrics/card-generator/color.js';
 
 interface FilmPhotoEntry {
   src: string;
   title: string;
   code: string;
+  packId?: string;
 }
 
 const STORAGE_KEY = 'makeinu-film-photos';
+const PACK_HIDDEN_KEY = 'makeinu-film-pack-hidden';
+function packHidden(): Set<string> {
+  try {
+    const value = JSON.parse(localStorage.getItem(PACK_HIDDEN_KEY) ?? '[]');
+    return new Set(Array.isArray(value) ? value.filter((id: unknown) => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)).slice(0, 120) : []);
+  } catch { return new Set(); }
+}
+function hidePackPhotos(ids: string[]) {
+  if (!ids.length) return;
+  try { localStorage.setItem(PACK_HIDDEN_KEY, JSON.stringify([...new Set([...packHidden(), ...ids])].slice(-120))); } catch {}
+}
 const AUTO_ADVANCE_KEY = 'makeinu-film-auto-advance';
 const MAT_TONE_KEY = 'makeinu-film-mat-tone';
 const MAX_PHOTOS = 18;
@@ -107,6 +121,7 @@ function loadFilmPhotos(): FilmPhotoEntry[] {
 
 /** 持久化胶片相片（若超容量则保留最近导入的帧，保证不报错中断）。 */
 function saveFilmPhotos(list: FilmPhotoEntry[]): void {
+  list = list.filter(entry => !entry.packId);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, MAX_PHOTOS)));
   } catch {
@@ -381,7 +396,17 @@ export function mountFilmProjectorScene(
     libCloseBtn.type = 'button';
     libCloseBtn.className = 'film-ctrl';
     libCloseBtn.textContent = t('关闭');
-    libActions.append(libCount, libAddBtn, libClearBtn, libCloseBtn);
+    const packApi = window.filmPack;
+    const libInstallPack = document.createElement('button');
+    libInstallPack.type = 'button';
+    libInstallPack.className = 'film-ctrl';
+    libInstallPack.textContent = visualCopy('安装图包', '写真パックを追加', 'Install photo pack');
+    const packFeedback = document.createElement('span');
+    packFeedback.className = 'film-library-count';
+    packFeedback.setAttribute('role', 'status');
+    libActions.append(libCount, libAddBtn);
+    if (packApi) libActions.append(libInstallPack, packFeedback);
+    libActions.append(libClearBtn, libCloseBtn);
     libHead.append(libTitleWrap, libActions);
 
     const libGrid = document.createElement('div');
@@ -393,6 +418,7 @@ export function mountFilmProjectorScene(
     const openLibrary = () => {
       libraryOverlay.hidden = false;
       renderLibraryGrid();
+      if (packApi) void packApi.list().then(syncPackPhotos, () => {});
     };
     const closeLibrary = () => {
       libraryOverlay.hidden = true;
@@ -408,7 +434,7 @@ export function mountFilmProjectorScene(
       nextBtn.hidden = photos.length <= 1;
       autoBtn.hidden = photos.length <= 1;
       libClearBtn.hidden = !hasAny;
-      libCount.textContent = `${photos.length} / ${MAX_PHOTOS}`;
+      libCount.textContent = photos.some(entry => entry.packId) ? visualCopy('共 ' + photos.length + ' 张', photos.length + ' 枚', photos.length + ' photos') : String(photos.length) + ' / ' + String(MAX_PHOTOS);
       autoBtn.textContent = autoAdvance ? t('自动过片：开') : t('自动过片：关');
       autoBtn.setAttribute('aria-pressed', String(autoAdvance));
       const toneMeta = MAT_TONES.find(m => m.id === matTone) ?? MAT_TONES[0];
@@ -438,6 +464,8 @@ export function mountFilmProjectorScene(
         card.title = t('点击切换到这一帧');
 
         const thumb = document.createElement('img');
+        thumb.loading = 'lazy';
+        thumb.decoding = 'async';
         thumb.src = entry.src;
         thumb.alt = entry.title || entry.code;
 
@@ -453,6 +481,7 @@ export function mountFilmProjectorScene(
         delBtn.setAttribute('aria-label', t('删除这张相片'));
         delBtn.onclick = event => {
           event.stopPropagation();
+          if (entry.packId) hidePackPhotos([entry.packId]);
           photos.splice(idx, 1);
           if (!photos.length) {
             currentIndex = 0;
@@ -504,6 +533,8 @@ export function mountFilmProjectorScene(
         img.onload = () => {
           if (scene?.isConnected) applyDynamicFilmPalette(scene, img, matTone);
         };
+        if (item.packId) img.crossOrigin = 'anonymous';
+        else img.removeAttribute('crossorigin');
         img.src = item.src;
         if (img.complete && img.naturalWidth > 0 && scene?.isConnected) {
           applyDynamicFilmPalette(scene, img, matTone);
@@ -534,6 +565,33 @@ export function mountFilmProjectorScene(
       }, AUTO_ADVANCE_MS);
     };
 
+    function syncPackPhotos(images: FilmPackImage[]) {
+      if (!libraryOverlay.isConnected) return;
+      const selected = photos[currentIndex]?.src;
+      const hidden = packHidden();
+      const entries = images.filter(entry => !hidden.has(entry.id)).map((entry, i) => ({
+        src: entry.url, title: entry.title, code: 'P' + String(i + 1).padStart(2, '0'), packId: entry.id,
+      }));
+      if (photos.filter(entry => entry.packId).map(entry => entry.packId).join() === entries.map(entry => entry.packId).join()) return;
+      photos = [...photos.filter(entry => !entry.packId), ...entries];
+      currentIndex = Math.max(0, photos.findIndex(entry => entry.src === selected));
+      renderCurrentFrame(false);
+      restartAutoTimer();
+      if (!libraryOverlay.hidden) renderLibraryGrid();
+    }
+    libInstallPack.onclick = async () => {
+      if (!packApi) return;
+      libInstallPack.disabled = true;
+      try {
+        const images = await packApi.install();
+        if (images && libraryOverlay.isConnected) {
+          syncPackPhotos(images);
+          packFeedback.textContent = visualCopy('图包已就绪', '写真パックを追加済み', 'Photo pack ready');
+        }
+      } catch {
+        packFeedback.textContent = visualCopy('无法安装图包', '写真パックを追加できません', 'Could not install photo pack');
+      } finally { libInstallPack.disabled = false; }
+    };
     libraryBtn.onclick = openLibrary;
     libAddBtn.onclick = () => {
       fileInput.value = '';
@@ -547,7 +605,10 @@ export function mountFilmProjectorScene(
         await Promise.all(files.slice(0, MAX_PHOTOS).map((f, i) => compressFilmPhoto(f, baseOffset + i)))
       ).filter((item): item is FilmPhotoEntry => Boolean(item));
       if (!compressed.length) return;
-      photos = [...compressed, ...photos].slice(0, MAX_PHOTOS);
+      photos = [
+        ...[...compressed, ...photos.filter(entry => !entry.packId)].slice(0, MAX_PHOTOS),
+        ...photos.filter(entry => entry.packId),
+      ];
       saveFilmPhotos(photos);
       currentIndex = 0;
       renderCurrentFrame(true);
@@ -592,6 +653,7 @@ export function mountFilmProjectorScene(
     };
 
     libClearBtn.onclick = () => {
+      hidePackPhotos(photos.flatMap(entry => entry.packId ? [entry.packId] : []));
       photos = [];
       currentIndex = 0;
       try {
@@ -628,6 +690,7 @@ export function mountFilmProjectorScene(
     controls.append(libraryBtn, nextBtn, autoBtn, matBtn, zhBtn, roBtn, recordBtn, fileInput);
     scene.append(wallTexture, dustCanvas, stage, frameCaption, dismiss, controls, libraryOverlay);
     host.append(scene);
+    if (packApi) void packApi.list().then(syncPackPhotos, () => {});
 
     button.setAttribute('aria-pressed', 'true');
     button.textContent = t('关闭胶片');

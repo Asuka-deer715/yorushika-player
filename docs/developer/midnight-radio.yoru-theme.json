@@ -1,0 +1,15 @@
+{
+  "format": "yorushika-palette",
+  "version": 1,
+  "name": "深夜电台",
+  "author": "Yorushika Player",
+  "license": "CC0-1.0",
+  "colors": {
+    "bg": "#191c32",
+    "surface": "#282b48",
+    "text": "#fff2db",
+    "muted": "#bbb7d6",
+    "accent": "#f9bd88",
+    "line": "#525473"
+  }
+}
