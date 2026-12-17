@@ -78,6 +78,30 @@ jobs:
       - run: python scripts/check_theme_consistency.py
       - run: python scripts/check_source_routing.py
 
+  macos:
+    name: Apple Silicon DMG and playback
+    needs: scope
+    if: needs.scope.outputs.package == 'true' || needs.scope.outputs.playback == 'true'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:electron
+      - run: npm run check
+      - run: npm run build
+      - run: node scripts/ci-scope.mjs test general
+      - if: needs.scope.outputs.playback == 'true'
+        run: node scripts/ci-scope.mjs test playback
+      - name: Package and test Apple Silicon app from mounted DMG
+        run: bash scripts/verify-mac.sh
+
   packages:
     name: Linux package and GUI
     needs: [scope, checks]

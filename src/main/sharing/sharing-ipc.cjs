@@ -38,9 +38,10 @@ function registerSharing(entryUrl) {
     const recentEvents = readSanitizedRecentEvents(app.getPath('logs'), 8);
     const url = buildDiagnosticIssueUrl({
       version: app.getVersion(),
-      platform: process.platform,
+      build: app.isPackaged ? require('../../../package.json').reviewBuild : undefined,
+      platform: process.platform === 'darwin' ? 'macOS' : process.platform,
       arch: process.arch,
-      osRelease: os.release(),
+      osRelease: (process.platform === 'darwin' && process.getSystemVersion?.()) || os.release(),
       packaged: app.isPackaged,
       recentEvents,
     });

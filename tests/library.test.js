@@ -8,6 +8,40 @@ const { LibraryStore } = require('../dist/main/library/library-store.js');
 const { LibraryService } = require('../dist/main/library/library-service.js');
 const { CollectionStore } = require('../dist/main/collection/collection-store.js');
 
+for (const damage of [false, true]) test('路径升级保留既有孤立行，拒绝迁移新增的外键损坏 damage=' + damage, t => {
+  const sqlite = require('node:sqlite');
+  const db = new sqlite.DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    PRAGMA foreign_keys = OFF;
+    CREATE TABLE media(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL COLLATE NOCASE UNIQUE);
+    INSERT INTO media VALUES ('song', 'A', 'audio', 'a.wav');
+    CREATE TABLE playlists(id TEXT PRIMARY KEY);
+    CREATE TABLE playlist_entries(playlist_id TEXT REFERENCES playlists(id), media_id TEXT REFERENCES media(id));
+    INSERT INTO playlist_entries VALUES ('old', 'song');
+    PRAGMA foreign_keys = ON;
+  `);
+  const before = db.prepare('PRAGMA foreign_key_check').all();
+  assert.equal(before.length, 1);
+  t.mock.method(sqlite, 'DatabaseSync', function() { return db; });
+  if (damage) {
+    // Exchange the old orphan for a new violation. The total count stays the same.
+    const exec = db.exec.bind(db);
+    t.mock.method(db, 'exec', sql => {
+      exec(sql);
+      if (/RENAME TO media/i.test(sql)) exec("INSERT INTO playlists VALUES ('old'); DELETE FROM media;");
+    });
+    assert.throws(() => new LibraryStore(':memory:'), /关联完整性/);
+  } else {
+    assert.equal(new LibraryStore(':memory:').get('song').name, 'A');
+  }
+  const schema = db.prepare("SELECT sql FROM sqlite_master WHERE name='media'").get().sql;
+  assert.equal(schema.includes('NOCASE'), damage);
+  assert.equal(db.prepare('SELECT id FROM media').get().id, 'song');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), before);
+  assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+});
+
 test('默认导入前缀不能代替歌手署名，明确归类后才允许图录播放和解锁', async context => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });

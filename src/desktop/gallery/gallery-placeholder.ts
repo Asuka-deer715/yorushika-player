@@ -1,9 +1,9 @@
-const bandLogo = '../renderer/yorushika-official-mark.svg';
+import { OFFICIAL_MARK_DATA_URL } from '../shell/official-mark.js';
 
 export function createGalleryImage(): HTMLImageElement {
   const image = document.createElement('img');
   image.alt = '';
-  image.src = bandLogo;
+  image.src = OFFICIAL_MARK_DATA_URL;
   image.style.objectFit = 'contain';
   image.style.padding = '20%';
   return image;

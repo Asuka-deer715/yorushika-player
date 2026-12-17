@@ -15,4 +15,15 @@ function createFirstLaunch(root, packaged) {
     complete: () => { try { fs.unlinkSync(marker); } catch (error) { if (error.code !== 'ENOENT') throw error; } },
   };
 }
-module.exports = {createFirstLaunch};
+// macOS can suppress the native 'show' event when the display is locked.
+// Resolve the renderer's startup wait after our own first show request.
+function presentWhenReady(window) {
+  return new Promise(resolve => {
+    window.once('ready-to-show', () => {
+      window.show();
+      resolve();
+    });
+  });
+}
+
+module.exports = {createFirstLaunch, presentWhenReady};

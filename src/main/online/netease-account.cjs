@@ -85,7 +85,7 @@ function createNetease(root, entryUrl) {
   const api = new Proxy({}, { get: (_target, name) => async params => invokeNetease(String(name), params) });
   const sessionFile = path.join(root, 'netease-session.enc');
   let cookie = '';
-  let sessionUnreadable=false;
+  const isMac = process.platform === 'darwin';
   let uid = '';
   let accountGeneration = 0;
   // 本地排障仅保留白名单字段；上游异常可能包含手机号、验证码或凭证，绝不能写入原文。
@@ -118,13 +118,35 @@ function createNetease(root, entryUrl) {
     } catch { /* 排障记录失败不能阻断登录。 */ }
   };
   const accountListeners = new Set();
-  try {
-    if (safeStorage.isEncryptionAvailable() && fs.existsSync(sessionFile)) {
-      cookie = safeStorage.decryptString(fs.readFileSync(sessionFile));
+  function restoreSession() {
+    let bytes;
+    if (isMac) {
+      try {
+        bytes = fs.readFileSync(sessionFile);
+      } catch (error) {
+        return error.code === 'ENOENT' ? 'ready' : 'blocked';
+      }
     }
-  } catch {
-    cookie = '';
-    sessionUnreadable=true;
+    try {
+      if (!isMac && !fs.existsSync(sessionFile)) return 'ready';
+      if (!safeStorage.isEncryptionAvailable()) return isMac ? 'blocked' : 'ready';
+      cookie = safeStorage.decryptString(bytes ?? fs.readFileSync(sessionFile));
+      return isMac && !cookie ? 'blocked' : 'ready';
+    } catch {
+      return 'blocked';
+    }
+  }
+
+  // Public lyrics and MV metadata can use an already open session, but must never unlock one.
+  let sessionState = isMac ? 'pending' : restoreSession();
+  const storageError = '无法读取已保存的音乐账号，请检查系统加密存储权限后重试';
+  function requireReadableSession(retry = false) {
+    if (!isMac) return;
+    if (sessionState === 'pending' || (sessionState === 'blocked' && retry)) {
+      sessionState = restoreSession();
+    }
+    // A denied prompt may be followed by several IPC calls. Only an explicit refresh may retry.
+    if (sessionState === 'blocked') throw Error(storageError);
   }
 
   const { InFlightRequests } = require('./inflight-requests.cjs');
@@ -149,7 +171,14 @@ function createNetease(root, entryUrl) {
     if (e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== entryUrl) throw Error('不允许的调用来源');
   };
   // 不暴露Cookie；有会话只表示可以尝试，正式流接口仍负责登录/权限校验。
-  ipcMain.handle('netease:has-session',e=>{auth(e);if(!cookie&&sessionUnreadable)throw Error('网易云本机登录凭证无法读取，请重新登录');return Boolean(cookie);});
+  ipcMain.handle('netease:has-session', (e, intent) => {
+    auth(e);
+    if (intent !== undefined && intent !== 'background') throw Error('无效请求');
+    if (isMac && intent === 'background' && sessionState !== 'ready') return false;
+    requireReadableSession();
+    if (!cookie && sessionState === 'blocked') throw Error('网易云本机登录凭证无法读取，请重新登录');
+    return Boolean(cookie);
+  });
   const call = async (fn, params) => {
     try {
       return await fn(params);
@@ -163,7 +192,8 @@ function createNetease(root, entryUrl) {
         ? 'yes'
         : 'no'
       : 'unknown';
-  const status = async () => {
+  const status = async (retry = false) => {
+    requireReadableSession(retry);
     if (!cookie) return { loggedIn: false };
     if (statusCache && Date.now() < statusCache.until) return statusCache.value;
     if (statusPending) return statusPending;
@@ -187,9 +217,9 @@ function createNetease(root, entryUrl) {
     }
   };
 
-  ipcMain.handle('netease:status', e => {
+  ipcMain.handle('netease:status', (e, retry) => {
     auth(e);
-    return status();
+    return status(retry === true);
   });
   const validPhone = phone => typeof phone === 'string' && /^1\d{10}$/.test(phone);
   let lastCaptcha = 0;
@@ -218,6 +248,7 @@ function createNetease(root, entryUrl) {
     if (!validPhone(phone) || typeof captcha !== 'string' || !/^\d{4,8}$/.test(captcha)) {
       throw Error('请输入正确的手机号和验证码');
     }
+    requireReadableSession();
     let r;
     // 上游以异常返回风控信息；仅提取固定数值，绝不输出手机号、验证码或响应正文。
     try { r = await api.login_cellphone({ phone, captcha }); tracePhone('login', 'response', r); } catch (error) {
@@ -251,6 +282,7 @@ function createNetease(root, entryUrl) {
   ipcMain.handle('netease:login-web', async e => {
     auth(e);
     if (webLoginPending) throw Error('登录窗口已打开');
+    requireReadableSession();
     if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
     webLoginPending = true;
     try {
@@ -270,9 +302,10 @@ function createNetease(root, entryUrl) {
   });
   ipcMain.handle('netease:logout', e => {
     auth(e);
+    requireReadableSession();
     clearAccountCache();
     cookie = '';
-    sessionUnreadable=false;
+    sessionState = 'ready';
     uid = '';
     try {
       fs.unlinkSync(sessionFile);
@@ -322,6 +355,7 @@ function createNetease(root, entryUrl) {
 
   ipcMain.handle('netease:playlists', async (e, force = false) => {
     auth(e);
+    requireReadableSession();
     if (!cookie) throw Error('请先登录网易云音乐');
     if (!force && playlistCache && playlistCache.cookie === cookie && Date.now() < playlistCache.until) {
       return playlistCache.items;
@@ -353,6 +387,7 @@ function createNetease(root, entryUrl) {
   ipcMain.handle('netease:tracks', async (e, id) => {
     auth(e);
     if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) throw Error('无效的歌单编号');
+    requireReadableSession();
     if (!cookie) throw Error('请先登录网易云音乐');
     const r = await call(api.playlist_track_all, { id, cookie, limit: 1000 });
     if (r.body?.code !== 200 || !Array.isArray(r.body.songs)) throw Error('无法读取歌单歌曲');
@@ -403,6 +438,7 @@ function createNetease(root, entryUrl) {
       return new Response(null, { status: 502, headers: { 'Access-Control-Allow-Origin': '*' } });
     };
     playbackErrors.delete(key);
+    try { requireReadableSession(); } catch { return fail(storageError); }
     let r;
     try {
       r = await call(api.mv_url, { id, cookie, r: 720, timeout: 12000 });
@@ -515,6 +551,7 @@ function createNetease(root, entryUrl) {
     playbackErrors.delete(id);
     if (!/^\d{1,20}$/.test(id)) return fail(400, '无效的歌曲编号。');
     if (!['GET', 'HEAD'].includes(request.method)) return fail(405, '不支持的音频请求方式。');
+    try { requireReadableSession(); } catch { return fail(401, storageError); }
     const currentCookie = cookie;
     if (!currentCookie) return fail(401, '网易云登录状态不可用，请重新登录。');
 
@@ -615,7 +652,7 @@ function createNetease(root, entryUrl) {
   ]);
   async function openTogetherSession() {
     const generation = accountGeneration;
-    if (!cookie || !(await status()).loggedIn || generation !== accountGeneration || !uid) {
+    if (!(await status()).loggedIn || generation !== accountGeneration || !uid) {
       throw Error('请先登录网易云音乐账号');
     }
     const sessionCookie = cookie;

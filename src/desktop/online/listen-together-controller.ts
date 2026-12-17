@@ -582,7 +582,7 @@ export function mountListenTogether(options: ListenTogetherControllerOptions): (
           inviteInput.value = clip;
         }
       } catch {
-        onNotify('无法读取剪贴板，请直接按 Ctrl+V 粘贴邀请内容。', 2600);
+        onNotify(uiTextTW('无法读取剪贴板，请直接按 Ctrl+V 粘贴邀请内容。').replace('Ctrl+V', window.macDesktop ? '⌘V' : 'Ctrl+V'), 2600);
       }
     });
 

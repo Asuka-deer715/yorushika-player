@@ -35,7 +35,7 @@ export interface PlatformTrack {
 export interface PlatformAccountsApi {
   songMv(platform:PlatformId,id:string,query:string):Promise<string|null>;
   mvError(platform:PlatformId,id:string):Promise<string>;
-  hasSession(platform:PlatformId):Promise<boolean>;
+  hasSession(platform:PlatformId, intent?: 'background'):Promise<boolean>;
   qr(platform: PlatformId, mode?: PlatformLoginMode): Promise<string>;
   cancelQr(platform: PlatformId): Promise<void>;
   poll(platform: PlatformId): Promise<number>;
@@ -44,7 +44,7 @@ export interface PlatformAccountsApi {
   tracks(platform: PlatformId, id: string): Promise<PlatformTrack[]>;
   logout(platform: PlatformId): Promise<void>;
   /** 多平台在线搜索接口（QQ/酷狗按用户顺位调用）。 */
-  search(platform: PlatformId, query: string): Promise<PlatformTrack[]>;
+  search(platform: PlatformId, query: string, intent?: 'background'): Promise<PlatformTrack[]>;
   /** 多平台在线歌词读取接口（带主进程磁盘轻缓存）。 */
   lyrics(platform: PlatformId, id: string, title?: string, artist?: string): Promise<Lyrics>;
   playbackError(platform: PlatformId, id: string): Promise<string>;

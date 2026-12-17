@@ -5,6 +5,32 @@ import type { FfmpegDownloadApi } from '../shared/ffmpeg-download';
 import type { RoomAfterglowFontApi } from '../shared/room-afterglow-font';
 import type { SongVideoBackgroundApi } from '../shared/song-video-background';
 import type { FilmPackApi } from '../shared/film-pack';
+import type { MacCommand, MacDesktopApi } from '../shared/mac-desktop';
+
+if (process.platform === 'darwin') {
+  const commands = new Set<string>([
+    'play-pause', 'previous', 'next', 'search', 'settings',
+    'open-folder', 'lyrics', 'mini', 'volume-up', 'volume-down',
+  ] satisfies MacCommand[]);
+  const macDesktop: MacDesktopApi = {
+    onCommand(handler) {
+      const listener = (_event: unknown, command: unknown) => {
+        if (typeof command === 'string' && commands.has(command)) handler(command as MacCommand);
+      };
+      ipcRenderer.on('window:mac-command', listener);
+      return () => ipcRenderer.removeListener('window:mac-command', listener);
+    },
+    onFullScreen(handler) {
+      const listener = (_event: unknown, fullScreen: unknown) => {
+        if (typeof fullScreen === 'boolean') handler(fullScreen);
+      };
+      ipcRenderer.on('window:mac-fullscreen', listener);
+      return () => ipcRenderer.removeListener('window:mac-fullscreen', listener);
+    },
+  };
+  contextBridge.exposeInMainWorld('macDesktop', macDesktop);
+}
+
 
 const library: LibraryApi = {
   audioInfo:id=>ipcRenderer.invoke('library:audio-info',id),
@@ -119,7 +145,7 @@ contextBridge.exposeInMainWorld('homeGallery',{get:()=>ipcRenderer.invoke('home-
 
 contextBridge.exposeInMainWorld('storySources',{open:(url:string)=>ipcRenderer.invoke('story:source',url),details:()=>ipcRenderer.invoke('story:details')});
 import type {NeteaseApi} from '../shared/netease';
-const netease:NeteaseApi={hasSession:()=>ipcRenderer.invoke('netease:has-session'),songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
+const netease:NeteaseApi={hasSession:intent=>ipcRenderer.invoke('netease:has-session',intent),songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:retry=>ipcRenderer.invoke('netease:status',retry),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
 contextBridge.exposeInMainWorld('netease',netease);
 
 import type {UpdatesApi} from '../shared/updates';
@@ -127,7 +153,7 @@ const updates:UpdatesApi={state:()=>ipcRenderer.invoke('updates:state'),check:ch
 contextBridge.exposeInMainWorld('updates',updates);
 
 import type {PlatformAccountsApi} from '../shared/platform-accounts';
-const platformAccounts:PlatformAccountsApi={songMv:(p,id,query)=>ipcRenderer.invoke('platform:mv',p,id,query),mvError:(p,id)=>ipcRenderer.invoke('platform:mv-error',p,id),hasSession:p=>ipcRenderer.invoke('platform:has-session',p),search:(p,query)=>ipcRenderer.invoke('platform:search',p,query),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:(p,mode)=>ipcRenderer.invoke('platform:qr',p,mode),cancelQr:p=>ipcRenderer.invoke('platform:cancel-qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
+const platformAccounts:PlatformAccountsApi={songMv:(p,id,query)=>ipcRenderer.invoke('platform:mv',p,id,query),mvError:(p,id)=>ipcRenderer.invoke('platform:mv-error',p,id),hasSession:(p,intent)=>ipcRenderer.invoke('platform:has-session',p,intent),search:(p,query,intent)=>ipcRenderer.invoke('platform:search',p,query,intent),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:(p,mode)=>ipcRenderer.invoke('platform:qr',p,mode),cancelQr:p=>ipcRenderer.invoke('platform:cancel-qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
 contextBridge.exposeInMainWorld('platformAccounts',platformAccounts);
 
 import type {ListenTogetherApi} from '../shared/listen-together';

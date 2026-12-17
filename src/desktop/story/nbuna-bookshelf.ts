@@ -9,8 +9,8 @@ function displaySource(source: string) {
 import { releases } from '../catalog/catalog-data.js';
 import { releaseArtist } from '../catalog/catalog-match-keys.js';
 import { additionalBookshelfEntries } from './nbuna-bookshelf-additions.js';
+import { OFFICIAL_MARK_DATA_URL, isOfficialMarkSrc } from '../shell/official-mark.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
-import { OFFICIAL_MARK_DATA_URL } from '../shell/official-mark.js';
 import { officialGallery } from '../gallery/official-gallery.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import { t } from '../localization/i18n.js';
@@ -372,7 +372,7 @@ export function mountNbunaBookshelf(
     void resolveBookCover(api, entry).then(url => {
       if (coverImg.isConnected && url) {
         coverImg.src = url;
-        coverImg.classList.toggle('is-art', url !== OFFICIAL_MARK_DATA_URL);
+        coverImg.classList.toggle('is-art', !isOfficialMarkSrc(url));
       }
     });
 

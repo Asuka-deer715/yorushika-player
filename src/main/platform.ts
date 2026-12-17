@@ -57,6 +57,11 @@ export function ffmpegCandidates(options: FfmpegResolveOptions, selected: string
     const folder = entry.startsWith('"') && entry.endsWith('"') ? entry.slice(1, -1) : entry;
     if (paths.isAbsolute(folder)) add(paths.join(folder, name), 'path');
   }
+  // Finder doesn't inherit an interactive shell's Homebrew PATH.
+  if (platform === 'darwin' && options.isPackaged) {
+    add('/opt/homebrew/bin/ffmpeg', 'path');
+    add('/usr/local/bin/ffmpeg', 'path');
+  }
   return candidates;
 }
 
@@ -87,21 +92,40 @@ export function biliCacheCandidateRoots(
   ];
 }
 
+export function playerDataRoot(
+  app: { isPackaged: boolean; getPath(name: 'appData' | 'userData'): string },
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (env.YORUSHIKA_DATA_DIR) return env.YORUSHIKA_DATA_DIR;
+  if (!app.isPackaged) return path.resolve(__dirname, '../../.runtime');
+  if (platform === 'darwin') return path.join(app.getPath('appData'), 'Yorushika Mac');
+  return app.getPath('userData');
+}
+
 export interface MainWindowFrameOptions {
   useTitleBarOverlay: boolean;
   titleBarStyle: 'hidden' | 'default';
   titleBarOverlay?: { color: string; symbolColor: string; height: number };
+  trafficLightPosition?: { x: number; y: number };
 }
 
 /**
  * 返回主窗口标题栏配置：
- * Windows/macOS 使用无边框自定义标题栏；Linux 默认使用系统原生标题栏，
+ * macOS 保留原生红黄绿按钮，Windows 使用标题栏叠层。Linux 默认使用系统原生标题栏，
  * 避免 GNOME/KDE/Wayland 下 titleBarOverlay 缺失窗口控制按钮导致无法关闭或拖拽。
  */
 export function mainWindowFrameOptions(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): MainWindowFrameOptions {
+  if (platform === 'darwin') {
+    return {
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { x: 15, y: 22 },
+      useTitleBarOverlay: false,
+    };
+  }
   const useCustomOnLinux = env.YORUSHIKA_LINUX_CUSTOM_TITLEBAR === '1';
   if (platform === 'linux' && !useCustomOnLinux) {
     return {

@@ -1,7 +1,7 @@
 const {app,BrowserWindow,ipcMain,screen}=require('electron');
 const path=require('node:path');
 const {auxiliaryWindowPlatformOptions}=require('../../../dist/main/platform.js');
-const {createLyricsPositionStore}=require('./lyrics-position.cjs');
+const {createLyricsPositionStore,keepLyricsReachable}=require('./lyrics-position.cjs');
 const {createLyricsHitTest}=require('./lyrics-hit-test.cjs');
 
 const MINI_HEIGHT=84;
@@ -32,6 +32,14 @@ function registerAuxiliaryWindows(mainWindow, defaultLanguage, diagnostics){
    win.on('show',keepTop);
    win.on('blur',keepTop);
    const topGuard=setInterval(()=>{if(!win.isDestroyed()&&win.isVisible())win.setAlwaysOnTop(true,'screen-saver');},3000);
+   const reposition=()=>keepLyricsReachable(win,screen);
+   screen.on('display-removed',reposition);
+   screen.on('display-metrics-changed',reposition);
+   win.on('resized',reposition);
+   win.once('closed',()=>{
+    screen.off('display-removed',reposition);
+    screen.off('display-metrics-changed',reposition);
+   });
    win.on('moved',()=>{if(!win.isDestroyed())positions.save(win.getBounds());});
    win.on('close',()=>{if(!win.isDestroyed())positions.save(win.getBounds());});
    lyricsHitTest=createLyricsHitTest(win,screen);
@@ -52,6 +60,6 @@ function registerAuxiliaryWindows(mainWindow, defaultLanguage, diagnostics){
  ipcMain.handle('aux:unlock-lyrics',e=>{mainOnly(e);if(windows.lyrics&&!windows.lyrics.isDestroyed()){lyricsHitTest?.unlock();windows.lyrics.setResizable(true);windows.lyrics.webContents.send('aux:lock',false);}});
  ipcMain.on('aux:lyrics-height',(e,height)=>{const win=auxiliary(e);if(!win||win!==windows.lyrics||!Number.isFinite(height))return;const bounds=win.getBounds(),area=screen.getDisplayMatching(bounds).workArea;const max=Math.max(100,area.y+area.height-bounds.y);const target=Math.max(100,Math.min(Math.ceil(height),max));if(Math.abs(bounds.height-target)>1)win.setSize(bounds.width,target);});
  ipcMain.on('aux:publish',(e,value)=>{mainOnly(e);if(!value||typeof value!=='object')return;state=value;publish();});
- ipcMain.on('aux:action',(e,action)=>{const win=auxiliary(e);if(!win||!['previous','toggle','next','restore','close','earlier','later','lock','unlock','vertical','horizontal'].includes(action))return;if((action==='vertical'||action==='horizontal')&&win===windows.lyrics){win.setMinimumSize(action==='vertical'?180:360,100);win.setSize(action==='vertical'?300:760,action==='vertical'?560:130);return;}if(action==='lock'||action==='unlock'){if(win===windows.lyrics){if(action==='lock')lyricsHitTest?.lock();else lyricsHitTest?.unlock();win.setResizable(action==='unlock');win.webContents.send('aux:lock',action==='lock');}return;}if(action==='close'||action==='restore'){win.close();return;}mainWindow.webContents.send('aux:action',action);});
+ ipcMain.on('aux:action',(e,action)=>{const win=auxiliary(e);if(!win||!['previous','toggle','next','restore','close','earlier','later','lock','unlock','vertical','horizontal'].includes(action))return;if((action==='vertical'||action==='horizontal')&&win===windows.lyrics){win.setMinimumSize(action==='vertical'?180:360,100);win.setSize(action==='vertical'?300:760,action==='vertical'?560:130);keepLyricsReachable(win,screen);return;}if(action==='lock'||action==='unlock'){if(win===windows.lyrics){if(action==='lock')lyricsHitTest?.lock();else lyricsHitTest?.unlock();win.setResizable(action==='unlock');win.webContents.send('aux:lock',action==='lock');}return;}if(action==='close'||action==='restore'){win.close();return;}mainWindow.webContents.send('aux:action',action);});
 }
 module.exports={registerAuxiliaryWindows};

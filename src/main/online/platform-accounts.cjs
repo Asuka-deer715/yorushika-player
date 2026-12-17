@@ -43,7 +43,7 @@ function extractKugouTitle(song) {
 }
 
 /** 从 QQ 音乐单曲对象提取规范化的曲目信息。 */
-function mapQqTrack(song) {
+function mapQqTrack(song, options) {
   const id = String(song?.mid ?? song?.songmid ?? song?.id ?? song?.songid ?? '').trim();
   // title 保留版本标签；QQ 的 name 可能丢掉伴奏（如 #時をめくる指 (Inst.)）。
   const title = String(/remix|live|acoustic|instrumental|\binst\.?\b|karaoke|伴奏|纯音乐|純音楽|remaster|edit|piano|ピアノ|钢琴|鋼琴|(?:game|tv)\s*(?:ver|version|size)|游戏版/i.test(song?.title??'') ? song.title : (song?.name ?? song?.title ?? song?.songname ?? '')).trim();
@@ -52,7 +52,7 @@ function mapQqTrack(song) {
   const album = String(song?.album?.name ?? song?.album?.title ?? song?.albumname ?? (typeof song?.album==='string'?song.album:'')).trim();
   const albumMid = String(song?.album?.mid ?? song?.albummid ?? '');
   const cover = /^[A-Za-z0-9]{1,80}$/.test(albumMid) ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg` : '';
-  return id && title ? { id, title, artist, ...(album ? { album } : {}), ...(cover ? { cover } : {}) } : null;
+  return (id || options?.allowMissingId) && title ? { id, title, artist, ...(album ? { album } : {}), ...(cover ? { cover } : {}) } : null;
 }
 
 /** 从酷狗单曲对象提取规范化的曲目信息。 */
@@ -80,7 +80,6 @@ function parseKugouMember(body) {
 function registerAccounts(root, entry) {
   const file = path.join(root, 'platform-accounts.enc');
   let state = { secret: crypto.randomBytes(32).toString('hex'), qq: '', kugou: null };
-  let sessionUnreadable=false;
   const keys = { qq: '', kugou: '' };
   const qrMode = {qq:'default',kugou:'default'};
   const qrGeneration = {qq:0,kugou:0};
@@ -123,28 +122,47 @@ function registerAccounts(root, entry) {
     return lines.filter(line => line.text.trim() !== '//');
   }
 
-  // 启动时尝试从系统加密存储恢复已保存会话
-  if (safeStorage.isEncryptionAvailable() && fs.existsSync(file)) {
+  // QQ and Kugou share one encrypted file. An unreadable file is not an empty account list.
+  function restoreSessions() {
+    let bytes;
     try {
-      const parsed = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
-      if (parsed && typeof parsed === 'object') {
-        state = {
-          secret: typeof parsed.secret === 'string' && parsed.secret ? parsed.secret : state.secret,
-          qq: typeof parsed.qq === 'string' ? parsed.qq : '',
-          kugou: parsed.kugou && typeof parsed.kugou === 'object' ? parsed.kugou : null,
-        };
-      }
+      bytes = fs.readFileSync(file);
+    } catch (error) {
+      return error.code === 'ENOENT';
+    }
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return false;
+      const saved = JSON.parse(safeStorage.decryptString(bytes));
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
+      if (saved.qq != null && typeof saved.qq !== 'string') return false;
+      if (saved.kugou != null && (typeof saved.kugou !== 'object' || Array.isArray(saved.kugou))) return false;
+      state = {
+        secret: typeof saved.secret === 'string' && saved.secret ? saved.secret : state.secret,
+        qq: typeof saved.qq === 'string' ? saved.qq : '',
+        kugou: saved.kugou && typeof saved.kugou === 'object' ? saved.kugou : null,
+      };
+      return true;
     } catch {
-      // 不覆盖读不出的文件；明确提示重登，不能伪装为搜索无结果。
-      sessionUnreadable=true;
+      return false;
     }
   }
 
-  function save() {
+  const lazy = process.platform === 'darwin';
+  let sessions = lazy ? 'deferred' : (restoreSessions() ? 'ready' : 'locked');
+  const storageError = '无法读取已保存的音乐账号，请检查系统加密存储权限后重试';
+  function recoverSessions() {
+    if (sessions === 'ready') return;
+    sessions = restoreSessions() ? 'ready' : 'locked';
+    if (sessions === 'locked') throw Error(storageError);
+  }
+
+  function saveSession(platform, value) {
+    recoverSessions();
     if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
+    const next = { ...state, [platform]: value };
     fs.mkdirSync(root, { recursive: true });
-    fs.writeFileSync(file, safeStorage.encryptString(JSON.stringify(state)));
-    sessionUnreadable=false;
+    fs.writeFileSync(file, safeStorage.encryptString(JSON.stringify(next)));
+    state = next;
   }
 
   function clearCache(p) {
@@ -163,6 +181,9 @@ function registerAccounts(root, entry) {
   }
 
   function sessionKey(p) {
+    // A profile refresh checks both services several times. Only a new login or logout may retry a denied read.
+    if (sessions === 'deferred') recoverSessions();
+    if (lazy && sessions === 'locked') throw Error(storageError);
     if (p === 'qq') return state.qq || '';
     return state.kugou ? `${state.kugou.userid}:${state.kugou.token}` : '';
   }
@@ -242,8 +263,7 @@ function registerAccounts(root, entry) {
       const dfid = r?.body?.data?.dfid;
       if (r?.body?.status !== 1 || typeof dfid !== 'string' || !dfid) throw Error('酷狗设备验证未完成，请重新登录或稍后重试');
       if (sessionKey('kugou') !== key) throw Error('账号已切换，请重试');
-      state.kugou = { ...cookie, dfid };
-      save();
+      saveSession('kugou', { ...cookie, dfid });
       return state.kugou;
     });
   }
@@ -324,6 +344,8 @@ function registerAccounts(root, entry) {
     auth(e, p);
     if (!['default','wechat'].includes(mode)) throw Error('不支持的登录方式');
     if (!safeStorage.isEncryptionAvailable()) throw Error('系统加密不可用，无法安全保存登录状态');
+    // Restore the original signing secret before obtaining a new QR challenge.
+    recoverSessions();
     const generation = ++qrGeneration[p]; keys[p] = ''; qrMode[p] = mode;
     let image, key;
     if (p === 'kugou' && mode === 'wechat') {
@@ -368,7 +390,7 @@ function registerAccounts(root, entry) {
         if (!valid()) throw Error('二维码已取消或刷新');
         const data = response?.body?.data;
         if (Number(response?.body?.status)!==1 || !data?.token || !/^\d{1,20}$/.test(String(data.userid))) throw Error('酷狗微信授权未完成，请重试');
-        clearCache(p); state.kugou = {token:String(data.token),userid:String(data.userid)}; save(); keys[p]=''; return 803;
+        saveSession(p, {token:String(data.token),userid:String(data.userid)}); clearCache(p); keys[p]=''; return 803;
       }
       if (p === 'kugou') {
         const r = await kugouCall('login_qr_check', {key:checkingKey});
@@ -376,7 +398,7 @@ function registerAccounts(root, entry) {
         const d = r?.body?.data || {}, code = Number(d.status);
         if (![0,1,2,4].includes(code)) throw Error('酷狗二维码状态读取失败，请刷新重试');
         if (code === 4 && d.token && /^\d{1,20}$/.test(String(d.userid))) {
-          clearCache(p);state.kugou={token:String(d.token),userid:String(d.userid)};save();keys[p]='';return 803;
+          saveSession(p, {token:String(d.token),userid:String(d.userid)}); clearCache(p); keys[p]=''; return 803;
         }
         if (code === 4) throw Error('酷狗未返回有效登录凭证，请重新扫码');
         if (code === 0) {keys[p]='';return 800;}
@@ -388,7 +410,7 @@ function registerAccounts(root, entry) {
       if (code === 803) {
         const match = r.cookie?.match(/qqmusic_session=([^;]+)/);
         if (!match) throw Error('QQ 登录未返回会话');
-        clearCache(p);state.qq=match[1];save();keys[p]='';
+        saveSession(p, match[1]); clearCache(p); keys[p]='';
       } else if (code === 800) keys[p]='';
       return code;
     })();
@@ -397,7 +419,13 @@ function registerAccounts(root, entry) {
   });
 
   // 起播只读取本机会话存在性，不依赖可能超时/过期缓存的个人资料接口。
-  ipcMain.handle('platform:has-session', (e,p)=>{auth(e,p);if(sessionUnreadable)throw Error('本机登录凭证无法读取，请重新登录该音乐账号');return Boolean(sessionKey(p));});
+  ipcMain.handle('platform:has-session', (e, p, intent) => {
+    auth(e, p);
+    if (intent !== undefined && intent !== 'background') throw Error('无效请求');
+    if (lazy && intent === 'background' && sessions !== 'ready') return false;
+    if (sessions === 'locked') throw Error(storageError);
+    return Boolean(sessionKey(p));
+  });
   ipcMain.handle('platform:status', async (e, p, force = false) => {
     auth(e, p);
     return readStatus(p, Boolean(force));
@@ -406,16 +434,12 @@ function registerAccounts(root, entry) {
   ipcMain.handle('platform:logout', async (e, p) => {
     auth(e, p);
     ++qrGeneration[p];
+    recoverSessions();
+    const token = state.qq;
+    if (sessionKey(p)) saveSession(p, p === 'qq' ? '' : null);
     clearCache(p);
-    if (p === 'qq') {
-      const token = state.qq;
-      state.qq = '';
-      if (token) void qq('/logout', {}, token).catch(() => {});
-    } else {
-      state.kugou = null;
-    }
     keys[p] = '';
-    save();
+    if (p === 'qq' && token) void qq('/logout', {}, token).catch(() => {});
   });
 
   async function readPlaylists(p, currentKey) {
@@ -538,9 +562,11 @@ function registerAccounts(root, entry) {
     return audio.playbackError(p, id);
   });
   const searches = new InFlightRequests();
-  ipcMain.handle('platform:search', async (e, p, query) => {
+  ipcMain.handle('platform:search', async (e, p, query, intent) => {
     auth(e, p);
     if (typeof query !== 'string' || !query.trim() || query.trim().length > 60) throw Error('请输入 1–60 字的搜索词');
+    if (intent !== undefined && intent !== 'background') throw Error('无效请求');
+    if (lazy && intent === 'background' && sessions !== 'ready') return [];
     const keyword = query.trim();
     const key = sessionKey(p);
     if (!key) throw Error(p === 'qq' ? '请先登录 QQ 音乐' : '请先登录酷狗音乐');

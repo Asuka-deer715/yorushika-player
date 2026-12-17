@@ -1,4 +1,4 @@
-import {OFFICIAL_MARK_DATA_URL} from '../shell/official-mark.js';
+import { OFFICIAL_MARK_DATA_URL } from '../shell/official-mark.js';
 import { displayCatalogTitle } from '../../shared/song-aliases.js';
 import {favoriteButton} from './catalog-favorites.js';
 import {releaseCover} from './catalog-artwork.js';

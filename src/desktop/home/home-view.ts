@@ -896,7 +896,7 @@ export function mountHomeView(host: HTMLElement, deps: HomeViewDeps): void {
 
       const onlineBtn = document.createElement('button');
       onlineBtn.type = 'button';
-      onlineBtn.className = 'home-text-link';
+      onlineBtn.className = window.macDesktop ? 'primary' : 'home-text-link';
       onlineBtn.textContent = `${t('连接在线账号')} →`;
       onlineBtn.onclick = () => deps.onOpenRoute('profile');
 

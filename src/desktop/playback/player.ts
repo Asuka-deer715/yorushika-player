@@ -1,3 +1,5 @@
+import {macLoginStorageHint} from '../online/login-storage.js';
+import {onlineAudioId} from '../../shared/track-credit.js';
 import {initialSeek} from './initial-seek.js';
 import {watchOnlineSeek} from './online-seek.js';
 import type {PlaybackController} from './playback-interface.js';
@@ -26,6 +28,15 @@ export class Player extends EventTarget implements PlaybackController {
   restoring = false;
   private passiveRestore = false;
   startPosition=0;
+  // A paused online session on macOS must not assign src (even metadata can open Keychain).
+  private deferredDuration: number | null = null;
+  get awaitingSource() { return this.deferredDuration !== null; }
+  get displayPosition() {
+    return this.restoring && this.media.readyState < 1 ? this.startPosition : this.media.currentTime;
+  }
+  get displayDuration() {
+    return this.deferredDuration ?? this.media.duration;
+  }
   prepare?: (item:MediaRecord)=>Promise<MediaRecord|null>;
   private cancelInitialSeek:()=>void=()=>{};
   private cancelOnlineSeek:()=>void=()=>{};
@@ -40,6 +51,9 @@ export class Player extends EventTarget implements PlaybackController {
     if(media!==this.media||this.passiveRestore||this.preparing?.generation===this.generation)return;
     const id=this.current?.id,generation=this.generation;
     if(!id)return;
+    // Chromium can leave paused=false after a failed load. Stop this source
+    // before awaiting diagnostics, while it still belongs to the current track.
+    if(media.error && !media.paused)media.pause();
     const platform=id.match(/^(qq|kugou):(.+)$/);
     let detail='文件无法播放，请检查路径或媒体格式。';
     try{
@@ -48,16 +62,29 @@ export class Player extends EventTarget implements PlaybackController {
       else if(platform)detail=await window.platformAccounts.playbackError(platform[1] as 'qq'|'kugou',platform[2]);
       else if(id.startsWith('netease:')||id.startsWith('netease-mv:'))detail=await window.netease.playbackError(id.startsWith('netease-mv:')?'mv:'+id.slice(11):id.slice(8));
     }catch{detail='在线音源播放失败，请检查登录状态、歌曲权限或网络。';}
-    if(generation===this.generation&&!this.passiveRestore&&this.current?.id===id)this.dispatchEvent(new CustomEvent('failure',{detail}));
+    if(generation!==this.generation||this.passiveRestore||this.current?.id!==id)return;
+    // A denied Keychain request must not start a cascade of attempts on other accounts.
+    const hint=macLoginStorageHint(new Error(detail));
+    this.dispatchEvent(hint ? new CustomEvent('account-locked',{detail:hint}) : new CustomEvent('failure',{detail}));
   }
   mode:PlaybackMode='list';
-  constructor(){super();const saved=localStorage.getItem('desktop-play-mode');this.mode=playbackModes.some(([id])=>id===saved)?saved as PlaybackMode:localStorage.getItem('desktop-repeat')==='true'?'single':'list';for(const media of [this.audio,this.video]){media.crossOrigin='anonymous';media.volume=.75;media.loop=this.mode==='single';for(const name of ['timeupdate','loadedmetadata','play','pause'])media.addEventListener(name,()=>this.dispatchEvent(new Event('change')));media.addEventListener('ended',()=>{if(media===this.media&&!this.passiveRestore)this.next(1,true)});media.addEventListener('error',()=>void this.reportMediaError(media));}}
+  constructor(){
+    super();
+    const saved=localStorage.getItem('desktop-play-mode');
+    this.mode=playbackModes.some(([id])=>id===saved)?saved as PlaybackMode:localStorage.getItem('desktop-repeat')==='true'?'single':'list';
+    for(const media of [this.audio,this.video]){
+      media.crossOrigin='anonymous';media.volume=.75;media.loop=this.mode==='single';
+      media.addEventListener('play',()=>{if(media===this.media)this.passiveRestore=false;});
+      for(const name of ['timeupdate','loadedmetadata','play','pause'])media.addEventListener(name,()=>this.dispatchEvent(new Event('change')));
+      media.addEventListener('ended',()=>{if(media===this.media&&!this.passiveRestore)this.next(1,true);});
+      media.addEventListener('error',()=>void this.reportMediaError(media));
+    }
+  }
   get media(){return this.current?.kind==='mv'?this.video:this.audio}
   /** Startup previews the saved selection, but does not start a new transport session. */
-  get sessionPosition(){return this.passiveRestore?this.startPosition:Number.isFinite(this.media.currentTime)?this.media.currentTime:0;}
+  get sessionPosition(){return this.passiveRestore||this.media.readyState<1?this.startPosition:Number.isFinite(this.media.currentTime)?this.media.currentTime:0;}
   async play(item:MediaRecord,queue:MediaRecord[],position=0,onUnavailable?:()=>void){
-    this.restoring=false;this.passiveRestore=false;const generation=++this.generation;
-    this.startPosition=Number.isFinite(position)?Math.max(0,position):0;
+    const generation=++this.generation;
     // 所有请求先通知恢复链重置尝试记录；有效条目绝不交给 prepare 改源。
     this.dispatchEvent(new CustomEvent('play-request',{detail:item}));
     if(item.missing&&this.prepare){
@@ -68,6 +95,10 @@ export class Player extends EventTarget implements PlaybackController {
       if(!resolved){onUnavailable?.();return;}
       queue=replaceQueueSource(queue,item,resolved);item=resolved;
     }
+    this.restoring=false;
+    this.deferredDuration=null;
+    this.passiveRestore=false;
+    this.startPosition=Number.isFinite(position)?Math.max(0,position):0;
     if(!queue.length)queue=[item];
     const retry=this.current?.id===item.id&&this.media.error&&this.media.src.split('?')[0]===item.url&&/^local-media:\/\/(?:qq|netease|kugou)\//.test(item.url);
     this.cancelInitialSeek();this.audio.pause();this.video.pause();this.current=item;this.queue=queue;
@@ -77,13 +108,25 @@ export class Player extends EventTarget implements PlaybackController {
     this.dispatchEvent(new Event('change'));
     try{await target.play()}catch(error){if(generation!==this.generation)return;this.reportPlayRejection(error as Error);}
   }
-  restore(item:MediaRecord,queue:MediaRecord[],position:number){
-    const generation=++this.generation;this.cancelInitialSeek();this.restoring=true;this.passiveRestore=true;
-    this.current=item;this.queue=queue;this.startPosition=Number.isFinite(position)?Math.max(0,position):0;
-    const target=this.media;this.bindOnlineSeek(target,item);this.cancelInitialSeek=initialSeek(target,this.startPosition);
-    target.addEventListener('loadedmetadata',()=>{if(generation!==this.generation)return;this.restoring=false;this.dispatchEvent(new Event('change'));},{once:true});
-    target.src=item.url;
+  restore(item:MediaRecord,queue:MediaRecord[],position:number,duration=0){
+    ++this.generation;this.cancelInitialSeek();this.restoring=true;this.current=item;this.queue=queue;
+    this.passiveRestore=true;
+    this.startPosition=Number.isFinite(position)?Math.max(0,position):0;
+    this.deferredDuration = typeof window!=='undefined' && window.macDesktop && onlineAudioId(item.id)
+      ? (Number.isFinite(duration) && duration > 0 ? duration : 0) : null;
+    if (this.deferredDuration === null) this.loadRestored(item);
     this.dispatchEvent(new Event('change'));
+  }
+  private loadRestored(item: MediaRecord) {
+    this.deferredDuration = null;
+    const target=this.media;this.bindOnlineSeek(target,item);this.cancelInitialSeek=initialSeek(target,this.startPosition);
+    // A failed prepare advances the request generation without replacing this source.
+    target.addEventListener('loadedmetadata',()=>{
+      if(!this.restoring||this.current!==item)return;
+      this.restoring=false;
+      this.dispatchEvent(new Event('change'));
+    },{once:true});
+    target.src=item.url;
   }
   private reportPlayRejection(error:Error){
     if(['NotSupportedError','AbortError'].includes(error.name))return;
@@ -95,8 +138,11 @@ export class Player extends EventTarget implements PlaybackController {
     this.dispatchEvent(new Event('transport-intent'));
     const wasPassive=this.passiveRestore;const position=this.sessionPosition;
     this.passiveRestore=false;
+    if (this.deferredDuration !== null) this.loadRestored(this.current);
     if(this.media.error&&(wasPassive||/^local-media:\/\/(?:qq|netease|kugou)\//.test(this.current.url))){void this.play(this.current,this.queue,position);return;}
-    if(this.media.paused)this.media.play().catch(error=>this.reportPlayRejection(error));else this.media.pause()}
+    if(this.media.error){void this.reportMediaError(this.media);return;}
+    if(this.media.paused)this.media.play().catch(error=>this.reportPlayRejection(error));else this.media.pause();
+  }
   setMode(mode:PlaybackMode){this.mode=mode;this.audio.loop=this.video.loop=mode==='single';localStorage.setItem('desktop-play-mode',mode);this.dispatchEvent(new Event('modechange'));}
   next(direction:number,automatic=false){
     if(!this.current||!this.queue.length)return;
@@ -117,5 +163,16 @@ export class Player extends EventTarget implements PlaybackController {
     advance(0);
   }
   volume(value:number){this.audio.volume=this.video.volume=value}
-  seek(fraction:number){if(Number.isFinite(fraction)&&Number.isFinite(this.media.duration)){this.cancelInitialSeek();this.media.currentTime=this.media.duration*Math.max(0,Math.min(1,fraction));if(this.passiveRestore)this.startPosition=this.media.currentTime;}}
+  seek(fraction:number){
+    if (!Number.isFinite(fraction) || !Number.isFinite(this.displayDuration)) return;
+    const target = this.displayDuration * Math.max(0,Math.min(1,fraction));
+    if (this.deferredDuration !== null) {
+      if (this.deferredDuration > 0) this.startPosition = target;
+      this.dispatchEvent(new Event('change'));
+      return;
+    }
+    this.cancelInitialSeek();
+    this.startPosition=this.passiveRestore?target:0;
+    this.media.currentTime=target;
+  }
 }

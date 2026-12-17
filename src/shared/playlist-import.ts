@@ -12,6 +12,7 @@ export type ExternalPlaylistPlatform =
 export interface ImportedPlaylistTrack {
   title: string;
   artist: string;
+  album?: string;
   /** 若属于本机已接入音源平台（netease / qq / kugou），直接附带可播放曲目 ID。 */
   mediaId?: string;
   /** 原平台单曲链接，便于用户跳转或后续音源匹配。 */

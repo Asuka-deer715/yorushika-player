@@ -4,6 +4,7 @@
  * 零 OAuth JSON / 零 API Key 即可解析公开分享链接；后续插件广场可通过 registerProvider 动态注册更多平台。
  */
 const { ipcMain, shell, net } = require('electron');
+const { withinDeadline } = require('./inflight-requests.cjs');
 
 // 严格白名单：仅允许访问受信任的音乐平台域名，防止任意内网 SSRF
 const ALLOWED_HOSTS = new Set([
@@ -509,12 +510,20 @@ function createPlaylistImporterRegistry(deps = {}) {
       if (deps.qqSongListDetail) {
         json = await deps.qqSongListDetail(id);
       } else {
-        const { qqRequest } = require('./qq-local-service.cjs');
-        const res = await qqRequest(`/getSongListDetail/${id}`, {}, '');
-        json = res?.json;
+        // Use the bundled API's anonymous catalog route. Never pass a player login to a shared URL.
+        const { handleRequest } = require('@yakult-green-tea/qq-music-api/serverless');
+        const request = new Request(`http://localhost/getSongListDetail/${id}`);
+        try {
+          const response = await withinDeadline(handleRequest(request), 15000);
+          if (!response.ok) throw Error('playlist request failed');
+          json = await response.json();
+        } catch {
+          throw Error('QQ 音乐歌单请求失败，请检查网络或稍后重试');
+        }
       }
       const cd = json?.response?.cdlist?.[0] || json?.cdlist?.[0] || json?.data || json;
       const rawSongs = cd?.songlist || cd?.songs;
+      const { mapQqTrack } = require('./platform-accounts.cjs');
       if (!Array.isArray(rawSongs)) throw new Error('无法读取 QQ 音乐歌单（请确认歌单已公开）');
       const title = String(cd?.dissname || cd?.title || cd?.name || `QQ 音乐歌单 ${id}`).trim();
       return {
@@ -526,19 +535,16 @@ function createPlaylistImporterRegistry(deps = {}) {
         tracks: rawSongs
           .filter(s => s && typeof s === 'object')
           .map(s => {
-            const mid = String(s.songmid ?? s.mid ?? '').trim();
-            const name = String(s.songname ?? s.name ?? s.title ?? '').trim();
-            const artist = Array.isArray(s.singer)
-              ? s.singer.map(a => a?.name || a?.title).filter(Boolean).join(' / ')
-              : String(s.artist || '').trim();
-            return name
-              ? {
-                  title: name,
-                  artist,
-                  mediaId: mid ? `qq:${mid}` : undefined,
-                  externalUrl: mid ? `https://y.qq.com/n/ryqq/songDetail/${mid}` : undefined,
-                }
-              : null;
+            const track = mapQqTrack(s, { allowMissingId: true });
+            if (!track) return null;
+            const mid = String(s.mid ?? s.songmid ?? '').trim();
+            return {
+              title: track.title,
+              artist: track.artist,
+              ...(track.album ? { album: track.album } : {}),
+              mediaId: mid ? `qq:${mid}` : undefined,
+              externalUrl: mid ? `https://y.qq.com/n/ryqq/songDetail/${mid}` : undefined,
+            };
           })
           .filter(Boolean),
       };

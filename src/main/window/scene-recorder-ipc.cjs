@@ -6,6 +6,7 @@
  */
 const { dialog, ipcMain, app, shell } = require('electron');
 const { execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -102,21 +103,24 @@ function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot, ffmpeg) {
     const now = new Date();
     const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
 
-    const binary = (await ffmpeg.lookup())?.path;
+    // Preserve the original recording until encoding has actually succeeded.
+    const base = path.join(saveDir, `${safeBase}-${stamp}-${randomUUID().slice(0, 12)}`);
+    const original = base + '.webm';
+    await fs.writeFile(original, bytes, { flag: 'wx' });
+    const binary = (await ffmpeg.lookup().catch(() => null))?.path;
     if (binary) {
-      const target = path.join(saveDir, safeBase + '-' + stamp + '.mp4');
+      const target = base + '.mp4';
       let temporary = '';
       try {
         temporary = await fs.mkdtemp(path.join(app.getPath('temp'), 'yorushika-rec-'));
-        const input = path.join(temporary, 'input.webm');
         const output = path.join(temporary, 'output.mp4');
-        await fs.writeFile(input, bytes);
         await execFileAsync(
           binary,
-          ['-nostdin', '-i', input, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', output],
+          ['-nostdin', '-i', original, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', output],
           { timeout: 240000, windowsHide: true },
         );
         await fs.copyFile(output, target, fsSync.constants.COPYFILE_EXCL);
+        await fs.unlink(original).catch(() => {});
         return { saved: true, format: 'mp4', filePath: target };
       } catch {
         // A missing codec, changed FFmpeg path, or failed transcode must not lose the recording.
@@ -124,10 +128,7 @@ function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot, ffmpeg) {
         if (temporary) await fs.rm(temporary, { recursive: true, force: true }).catch(() => {});
       }
     }
-
-    const target = path.join(saveDir, `${safeBase}-${stamp}.webm`);
-    await fs.writeFile(target, bytes);
-    return { saved: true, format: 'webm', filePath: target };
+    return { saved: true, format: 'webm', filePath: original };
   });
 }
 
