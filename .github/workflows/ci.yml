@@ -100,7 +100,18 @@ jobs:
       - if: needs.scope.outputs.playback == 'true'
         run: node scripts/ci-scope.mjs test playback
       - name: Package and test Apple Silicon app from mounted DMG
-        run: bash scripts/verify-mac.sh
+        id: mac-smoke
+        run: bash scripts/verify-mac.sh --preview
+      - name: Upload verified macOS preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yorushika-macOS-arm64-preview
+          path: |
+            ${{ steps.mac-smoke.outputs.dmg }}
+            ${{ steps.mac-smoke.outputs.dmg }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
 
   packages:
     name: Linux package and GUI

@@ -3,11 +3,11 @@
 # Yorushika Player
 
 **A place for the sounds you love.**<br>
-A local-first Windows / Linux music player centered on ヨルシカ and your own collection.
+A local-first Windows / Linux / macOS music player centered on ヨルシカ and your own collection.
 
 [简体中文](README.md) · [English](README.en.md)
 
-[Download for Windows](https://github.com/Asuka-deer715/yorushika-player/releases) · [Getting started](#getting-started) · [Features](#features) · [Development](#development) · [Report an issue](https://github.com/Asuka-deer715/yorushika-player/issues)
+[Download for Windows](https://github.com/Asuka-deer715/yorushika-player/releases) · [macOS Downloads and Installation](docs/install-macos.en.md) · [Linux Installation](docs/developer/platforms-and-release.md#平台状态) · [Getting started](#getting-started) · [Features](#features) · [Development](#development) · [Report an issue](https://github.com/Asuka-deer715/yorushika-player/issues)
 
 </div>
 

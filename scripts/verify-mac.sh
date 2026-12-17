@@ -25,15 +25,32 @@ HASH
   { echo 'imageio-ffmpeg 0.6.0 / https://github.com/FFmpeg/FFmpeg/tree/n7.1'; ./ffmpeg -version; } > NOTICE.txt
 )
 npm install --prefix "$work" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
-export YORUSHIKA_RELEASE_SUFFIX="review.$(git rev-parse --short=12 HEAD)"
-export YORUSHIKA_FFMPEG="$work/ffmpeg"
-export YORUSHIKA_MAC_RELEASE="$PWD/release/Yorushika-$(node -p "require('./package.json').version")-$YORUSHIKA_RELEASE_SUFFIX-mac-arm64"
-npm run package:mac
-node --test tests/package-mac.test.js
+verify_dmg() {
+  local suffix=$1
+  shift
+  export YORUSHIKA_RELEASE_SUFFIX="$suffix"
+  export YORUSHIKA_MAC_RELEASE="$PWD/release/Yorushika-$(node -p "require('./package.json').version")-$suffix-mac-arm64"
+  local dmg="$YORUSHIKA_MAC_RELEASE/${YORUSHIKA_MAC_RELEASE##*/}.dmg"
+  npm run package:mac
+  node --test tests/package-mac.test.js
+  hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+  ditto "$mount/Yorushika.app" "$work/Yorushika.app"
+  hdiutil detach "$mount"
+  codesign --verify --deep --strict "$work/Yorushika.app"
+  NODE_PATH="$work/node_modules" node scripts/mac-gui-smoke.cjs "$work/Yorushika.app" "$@"
+  rm -rf "$work/Yorushika.app"
+}
+
 mkdir "$mount"
-hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$YORUSHIKA_MAC_RELEASE"/*.dmg
-ditto "$mount/Yorushika.app" "$work/Yorushika.app"
-hdiutil detach "$mount"
-codesign --verify --deep --strict "$work/Yorushika.app"
-unset YORUSHIKA_FFMPEG
-NODE_PATH="$work/node_modules" node scripts/mac-gui-smoke.cjs "$work/Yorushika.app"
+commit=$(git rev-parse --short=12 HEAD)
+export YORUSHIKA_FFMPEG="$work/ffmpeg"
+verify_dmg "review.$commit"
+
+if [[ ${1:-} == --preview ]]; then
+  # Verify the downloadable package separately. FFmpeg here only creates audio test fixtures.
+  unset YORUSHIKA_FFMPEG
+  verify_dmg "review.$(git rev-parse --short=16 HEAD)" "$work/ffmpeg"
+  if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    echo "dmg=$YORUSHIKA_MAC_RELEASE/${YORUSHIKA_MAC_RELEASE##*/}.dmg" >> "$GITHUB_OUTPUT"
+  fi
+fi
