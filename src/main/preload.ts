@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { LibraryApi } from '../shared/library';
+import type { LibraryApi, FolderUpdate } from '../shared/library';
 import type { FfmpegApi } from '../shared/ffmpeg';
 import type { FfmpegDownloadApi } from '../shared/ffmpeg-download';
 import type { RoomAfterglowFontApi } from '../shared/room-afterglow-font';
@@ -48,6 +48,15 @@ const library: LibraryApi = {
   setVideoSelfMade:(id,selfMade)=>ipcRenderer.invoke('library:video-self-made',id,selfMade),
   importFiles: (kind,prefix) => ipcRenderer.invoke('library:import', kind,prefix),
   importAudioFolder:prefix=>ipcRenderer.invoke('library:import-audio-folder',prefix),
+  watchedFolders: () => ipcRenderer.invoke('library:watched-folders'),
+  watchAudioFolder: prefix => ipcRenderer.invoke('library:watch-audio-folder', prefix),
+  checkAudioFolder: id => ipcRenderer.invoke('library:check-audio-folder', id),
+  stopWatchingFolder: id => ipcRenderer.invoke('library:unwatch-audio-folder', id),
+  onFolderUpdate(handler) {
+    const listener = (_event: Electron.IpcRendererEvent, update: FolderUpdate) => handler(update);
+    ipcRenderer.on('library:folder-update', listener);
+    return () => { ipcRenderer.removeListener('library:folder-update', listener); };
+  },
   relink: id => ipcRenderer.invoke('library:relink', id),
 };
 contextBridge.exposeInMainWorld('library', library);

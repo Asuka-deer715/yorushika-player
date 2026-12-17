@@ -469,6 +469,30 @@ function render(){
 }
 function updateRecords(items:MediaRecord[]){records=items;if(player.current){const updated=items.find(item=>item.id===player.current!.id);if(updated)player.current.name=updated.name;}for(const item of player.queue){const updated=items.find(row=>row.id===item.id);if(updated)item.name=updated.name;}}
 function bindRows(){document.querySelectorAll<HTMLButtonElement>('[data-remove-media]').forEach(button=>button.onclick=()=>{const item=records.find(row=>row.id===button.dataset.removeMedia)!;removeMediaDialog(item.name,async()=>{const items=await window.library.removeMedia(item.id);if(player.current?.id===item.id){player.media.pause();player.current=null;player.queue=[];player.dispatchEvent(new Event('change'));}else player.queue=player.queue.filter(row=>row.id!==item.id);updateRecords(items);render();});});document.querySelectorAll<HTMLElement>('[data-song-menu]').forEach(host=>{host.replaceChildren(playlistSongMenu(window.collection,host.dataset.songMenu!,notify,'移动至列表'));});document.querySelectorAll<HTMLButtonElement>('[data-rename]').forEach(button=>button.onclick=()=>{const item=records.find(row=>row.id===button.dataset.rename)!;renameDialog(uiTextTW('重命名')+(item.kind==='audio'?t('歌曲'):t('视频')),item.name,async name=>{updateRecords(await window.library.rename(item.id,item.kind==='audio'?applyAudioPrefix(name,localStorage.getItem('audio-import-prefix')??'ヨルシカ'):name));render();});});document.querySelectorAll<HTMLButtonElement>('[data-play]').forEach(button=>button.onclick=()=>{const item=records.find(item=>item.id===button.dataset.play)!;if(item.kind==='mv')clearMvOrigin();void player.play(item,records.filter(row=>row.kind===item.kind));if(item.kind==='mv')open('now')});document.querySelectorAll<HTMLButtonElement>('[data-relink]').forEach(button=>button.onclick=async()=>{try{records=await window.library.relink(button.dataset.relink!);render()}catch(error){notify((error as Error).message)}})}
+// Do not restore a playback session or replace a running queue when a disk reconnects.
+let folderRefresh = 0;
+window.library.onFolderUpdate(({folders,mediaChanged}) => {
+ document.getElementById('watched-folders')?.dispatchEvent(new CustomEvent('folder-update',{detail:folders}));
+ if(!mediaChanged)return;
+ const previous=records, revision=++folderRefresh;
+ void window.library.list().then(items=>{
+  if(revision!==folderRefresh || records!==previous)return;
+  records=items;
+  const byId=new Map(items.map(row=>[row.id,row]));
+  for(const item of [...player.queue,player.current]){
+   const fresh=item && byId.get(item.id);
+   if(item && fresh)Object.assign(item,{name:fresh.name,sourcePath:fresh.sourcePath,missing:fresh.missing,catalogTags:fresh.catalogTags});
+  }
+  if(route!=='imports'||importKind!=='audio')return;
+  const focused=document.activeElement;
+  const cursor=focused instanceof HTMLInputElement && focused.id==='search' ? focused.selectionStart : null;
+  render();
+  if(cursor!==null){
+   const input=document.querySelector<HTMLInputElement>('#search');
+   input?.focus({preventScroll:true});input?.setSelectionRange(cursor,cursor);
+  }
+ }).catch(()=>notify(t('无法读取文件夹')));
+});
 async function load(){
  try{
   records=await window.library.list();

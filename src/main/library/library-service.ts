@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { constants } from 'node:fs';
 import { LibraryStore } from './library-store';
-import type { ImportResult, MediaKind, MediaRecord } from '../../shared/library';
+import type { FolderUpdate, ImportResult, MediaKind, MediaRecord } from '../../shared/library';
 import {scanAudioFolder} from './audio-folder-scanner';
 
 import {readFlacCatalogTags} from './flac-catalog-tags';
@@ -15,6 +15,9 @@ export const extensions = {
 
 export class LibraryService {
   constructor(private store: LibraryStore) {}
+  createFolderSync(publish: (update: FolderUpdate) => void) {
+    return this.store.createFolderSync(extensions.audio, publish);
+  }
   async list(): Promise<MediaRecord[]> {
     return Promise.all(this.store.list().map(async ({ id, name, kind, path, tagArtist, tagAlbum, tagTitle }) => {
       let missing = false;

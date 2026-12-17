@@ -1,4 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
+import { AudioFolderSync } from './audio-folder-sync';
+import type { FolderUpdate } from '../../shared/library';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { CatalogTags, MediaKind, VideoCategory } from '../../shared/library';
@@ -62,6 +64,9 @@ export class LibraryStore {
       CREATE TABLE IF NOT EXISTS video_sources (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,self_made INTEGER NOT NULL DEFAULT 0 CHECK(self_made IN (0,1)));
       CREATE TABLE IF NOT EXISTS catalog_file_tags (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, artist TEXT NOT NULL, album TEXT NOT NULL, title TEXT NOT NULL);`);
   }
+  createFolderSync(extensions: readonly string[], publish: (update: FolderUpdate) => void) {
+    return new AudioFolderSync(this.db, this, extensions, publish);
+  }
   list(): StoredMedia[] {
     return this.db.prepare('SELECT m.*, t.artist AS tagArtist,t.album AS tagAlbum,t.title AS tagTitle FROM media m LEFT JOIN catalog_file_tags t ON t.media_id=m.id ORDER BY m.rowid').all() as unknown as StoredMedia[];
   }
@@ -120,12 +125,13 @@ export class LibraryStore {
   relink(id: string, path: string): void {
     this.get(id);
     if (this.hasFile(path, id)) throw Error('该文件已在媒体库中');
-    this.db.exec('BEGIN');
+    // Folder reconciliation may relink inside a larger atomic update.
+    this.db.exec('SAVEPOINT media_relink');
     try {
       this.db.prepare('UPDATE media SET path = ? WHERE id = ?').run(path, id);
       this.db.prepare('DELETE FROM catalog_file_tags WHERE media_id=?').run(id);
-      this.db.exec('COMMIT');
-    } catch(error){this.db.exec('ROLLBACK');throw error;}
+      this.db.exec('RELEASE media_relink');
+    } catch(error){this.db.exec('ROLLBACK TO media_relink; RELEASE media_relink');throw error;}
   }
   close(): void { this.db.close(); }
 }
