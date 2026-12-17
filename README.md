@@ -16,7 +16,7 @@
 **QQ 交流群：671581324** · 欢迎交流使用体验与反馈问题
 [简体中文](README.md) · [English](README.en.md)
 
-[下载 Windows 版](https://github.com/Asuka-deer715/yorushika-player/releases) · [macOS 下载与安装](docs/install-macos.md) · [Linux 安装指南](docs/developer/platforms-and-release.md#平台状态) · [快速开始](#快速开始) · [功能一览](#功能一览) · [使用手册](docs/user-guide.zh-CN.md) · [开发者文档](docs/developer/README.md) · [开发](#开发) · [问题反馈](https://github.com/Asuka-deer715/yorushika-player/issues)
+[下载 Windows 版](https://github.com/Asuka-deer715/yorushika-player/releases) · [macOS 下载与安装](docs/install-macos.md) · [快速开始](#快速开始) · [功能一览](#功能一览) · [使用手册](docs/user-guide.zh-CN.md) · [开发者文档](docs/developer/README.md) · [开发](#开发) · [问题反馈](https://github.com/Asuka-deer715/yorushika-player/issues)
 
 </div>
 
