@@ -5,14 +5,16 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { _electron } = require('playwright-core');
 
-async function smoke(bundle, home) {
+async function smoke(bundle, home, fixtureFfmpeg) {
   const resources = path.join(bundle, 'Contents/Resources');
   const metadata = require(path.join(resources, 'app/package.json'));
   assert.match(metadata.reviewBuild, /^review\.[a-f0-9]{7,40}$/);
   assert.equal(metadata.reviewBuild, process.env.YORUSHIKA_RELEASE_SUFFIX);
   const folder = path.join(home, '夜鹿 试听');
   fs.mkdirSync(folder);
-  const ffmpeg = path.join(resources, 'ffmpeg/ffmpeg');
+  const bundledFfmpeg = path.join(resources, 'ffmpeg/ffmpeg');
+  assert.equal(fs.existsSync(bundledFfmpeg), !fixtureFfmpeg);
+  const ffmpeg = fixtureFfmpeg || bundledFfmpeg;
   for (const title of ['春', '夏']) {
     execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'anullsrc', '-t', '30',
       path.join(folder, 'ヨルシカ - ' + title + '.wav')]);
@@ -52,13 +54,14 @@ async function smoke(bundle, home) {
     await page.locator('#page .atlas-story-tab').click();
     await page.locator('#page .story-options summary').waitFor();
     assert.deepEqual(errors, []);
-    console.log('PASS installed DMG, bundled FFmpeg, import, transport, Dock, atlas, story');
+    console.log('PASS installed DMG, import, transport, Dock, atlas, story' +
+      (fixtureFfmpeg ? ' (preview without bundled FFmpeg)' : ' (bundled FFmpeg)'));
   } finally {
     await app.close();
   }
 }
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mac-smoke-')));
-smoke(path.resolve(process.argv[2]), home)
+smoke(path.resolve(process.argv[2]), home, process.argv[3])
   .finally(() => fs.rmSync(home, { recursive: true, force: true }))
   .catch(error => { console.error(error); process.exitCode = 1; });

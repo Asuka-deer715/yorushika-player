@@ -1,5 +1,7 @@
 # Yorushika Player 使用手册
 
+Mac 用户可查看 [macOS 下载与安装指南](install-macos.md)。
+
 菜单名称以简体中文桌面版为准。在线来源和部分功能随版本变化，正式版本见 [Releases](https://github.com/Asuka-deer715/yorushika-player/releases)。
 
 ## 🎵 导入和播放本地音乐
