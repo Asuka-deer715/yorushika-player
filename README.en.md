@@ -3,11 +3,11 @@
 # Yorushika Player
 
 **A place for the sounds you love.**<br>
-A local-first Windows / Linux / macOS music player centered on ヨルシカ and your own collection.
+A local-first Windows / Linux music player centered on ヨルシカ and your own collection. macOS is in maintainer testing.
 
 [简体中文](README.md) · [English](README.en.md)
 
-[Download for Windows](https://github.com/Asuka-deer715/yorushika-player/releases) · [macOS Downloads and Installation](docs/install-macos.en.md) · [Getting started](#getting-started) · [Features](#features) · [Development](#development) · [Report an issue](https://github.com/Asuka-deer715/yorushika-player/issues)
+[Download for Windows](https://github.com/Asuka-deer715/yorushika-player/releases) · [Getting started](#getting-started) · [Features](#features) · [Development](#development) · [Report an issue](https://github.com/Asuka-deer715/yorushika-player/issues)
 
 </div>
 
@@ -108,7 +108,7 @@ $env:YORUSHIKA_FFMPEG = "<full path to your ffmpeg.exe>"
 npm run package:win
 ```
 
-On macOS 13 or later, use Node.js 24 and run `npm ci`, `npm run verify:electron`, then `npm run package:mac`. The ad hoc signed app and DMG are for local review. The default data directory is `~/Library/Application Support/Yorushika Mac/`. Close the window to keep listening or press Command-Q to quit. See the [Mac build notes](docs/developer/platforms-and-release.md#macos-本地试用) for Intel and optional FFmpeg setup.
+On macOS 13 or later, use Node.js 24 and run `npm ci`, `npm run verify:electron`, then `npm run package:mac`. The ad hoc signed app and DMG are for local review. The default data directory is `~/Library/Application Support/Yorushika Mac/`. Close the window to keep listening or press Command-Q to quit. See the [Mac build notes](docs/developer/platforms-and-release.md#macos-本地试用) for Intel and optional FFmpeg setup. See the [maintainer validation guide](docs/install-macos.en.md) for Apple Silicon installation and test coverage.
 
 Linux development and packaging (x64 / arm64; uses system `ffmpeg` on `PATH` by default, or bundles `YORUSHIKA_FFMPEG` if specified):
 
