@@ -53,7 +53,7 @@
 
 - **Windows**：公开的 x64 安装程序见 [Releases](https://github.com/Asuka-deer715/yorushika-player/releases)。
 - **Linux**：主线提供源码运行与 `.deb` 打包入口；已发布的安装包以 Releases 为准。
-- **macOS**：仍在适配与验收，不列为已正式发布的平台。
+- **macOS**：可按[本地试用与打包说明](docs/developer/platforms-and-release.md#macos-本地试用)自行构建，尚未发布正式安装包。
 
 ## 开发
 

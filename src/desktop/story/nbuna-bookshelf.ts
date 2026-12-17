@@ -7,6 +7,7 @@ function displaySource(source: string) {
 }
 // n-buna 的书架：收录夜鹿歌曲背后的文学原著与诗句出处（只呈现原著概要与歌词摘录，留白给听众自行体会）
 import { releases } from '../catalog/catalog-data.js';
+import { OFFICIAL_MARK_DATA_URL, isOfficialMarkSrc } from '../shell/official-mark.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
 import { officialGallery } from '../gallery/official-gallery.js';
 import type { CollectionApi } from '../../shared/collection.js';
@@ -260,7 +261,7 @@ async function resolveBookCover(api: CollectionApi, entry: BookshelfEntry): Prom
       // 回退默认占位徽标
     }
   }
-  return '../renderer/yorushika-official-mark.svg';
+  return OFFICIAL_MARK_DATA_URL;
 }
 
 let savedView: 'cards' | 'shelf' = 'cards';
@@ -349,13 +350,13 @@ export function mountNbunaBookshelf(
     const coverFrame = document.createElement('div');
     coverFrame.className = 'bs-cover-frame';
     const coverImg = document.createElement('img');
-    coverImg.src = '../renderer/yorushika-official-mark.svg';
+    coverImg.src = OFFICIAL_MARK_DATA_URL;
     coverImg.alt = entry.song;
     coverFrame.append(coverImg);
     void resolveBookCover(api, entry).then(url => {
       if (coverImg.isConnected && url) {
         coverImg.src = url;
-        coverImg.classList.toggle('is-art', !url.endsWith('yorushika-official-mark.svg'));
+        coverImg.classList.toggle('is-art', !isOfficialMarkSrc(url));
       }
     });
 

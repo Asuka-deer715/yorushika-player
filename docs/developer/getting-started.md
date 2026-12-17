@@ -27,7 +27,7 @@ python scripts/check_source_routing.py
 
 `build` 包含严格 TypeScript 编译；`test` 会先构建再运行全量单测。改主题或配色必须运行主题检查；改音源优先级、搜索、匹配、回退、美术馆或书签播放必须运行音源路由检查；这两个脚本应输出 `yes`，失败时可加 `--verbose`。
 
-CI 当前在 Windows 和 Linux 执行这些检查；Linux 还会构建应用目录。CI 不等于已完成图形界面、账号、更新安装或真实播放测试。提交 PR 时说明已验证内容与未验证内容。
+CI [按改动范围选择检查](ci-routing.md)。需要播放回归或打包时，Linux 会构建应用目录，macOS 会挂载 Apple Silicon 安装镜像并验证离线播放。提交 PR 时请单独说明真实账号、升级安装和实机操作的验证范围。
 
 ## 打包
 
@@ -35,4 +35,4 @@ Windows 打包需要已有 FFmpeg 可执行文件和项目要求的字体；在 
 
 Linux 请在 Linux 环境运行 `npm run package:linux`。可选地将 `YORUSHIKA_FFMPEG` 指向 FFmpeg 的绝对路径随包分发；未设置时运行环境需要能通过 `PATH` 找到 FFmpeg。Linux 安装包与桌面环境兼容性仍需实机验证。
 
-macOS 支持目前尚未合入主线；不要把社区 fork 当作本仓库已发布的平台支持。请参考 [跨平台协作与发布](platforms-and-release.md)。
+macOS 可用 `npm run package:mac` 构建本机试用版。临时签名、Intel 构建和安装验证见[跨平台协作与发布](platforms-and-release.md)。

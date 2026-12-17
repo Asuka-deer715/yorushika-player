@@ -147,13 +147,16 @@ export function openMultiPlatformPlaylistImport(options: {
           if (track.mediaId && !seenIds.has(track.mediaId)) {
             seenIds.add(track.mediaId);
             directOnline++;
+            const album = track.album?.slice(0, 200);
+            const routing = { title: safeTitle, artist: safeArtist, ...(album ? { album } : {}) };
             const online: MediaRecord = {
               id: track.mediaId,
               name: displayName,
               kind: 'audio',
               url: '',
               missing: false,
-              routing: { title: safeTitle, artist: safeArtist },
+              routing,
+              ...(preview.platform === 'qq' && track.artist ? { actualTrack: routing } : {}),
             };
             onlineTracks.push(online);
             entries.push({track:online});

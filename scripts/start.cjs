@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const project = require(path.join(root, 'package.json'));
@@ -43,22 +43,27 @@ function needsLinuxNoSandbox(executable, options = {}) {
     || readSysctl('/proc/sys/kernel/unprivileged_userns_clone') === '0';
 }
 
+function electronVersion(executable, readPlist = file =>
+  execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', file], {encoding:'utf8'}).trim()) {
+  const folder = path.dirname(executable);
+  if (path.basename(folder) === 'MacOS' && path.basename(path.dirname(folder)) === 'Contents') {
+    return readPlist(path.resolve(folder, '../Info.plist'));
+  }
+  const file = path.resolve(folder, '../package.json');
+  if (!fs.existsSync(file)) return;
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (manifest.name === 'electron') return manifest.version;
+}
+
 function main() {
   try {
     const executable = resolveElectron();
     if (!executable || !path.isAbsolute(executable) || !fs.existsSync(executable)) {
       throw new Error('Electron 路径无效，请检查 ELECTRON_BINARY 或 .local-electron.json。');
     }
-    const adjacentManifest = path.resolve(path.dirname(executable), '..', 'package.json');
-    let foundVersion;
-    if (fs.existsSync(adjacentManifest)) {
-      const manifest = JSON.parse(fs.readFileSync(adjacentManifest, 'utf8'));
-      if (manifest.name === 'electron') {
-        foundVersion = manifest.version;
-        if (foundVersion !== project.devDependencies.electron) {
-          throw new Error(`Electron 版本不匹配：项目需要 ${project.devDependencies.electron}，找到 ${foundVersion}。`);
-        }
-      }
+    const foundVersion = electronVersion(fs.realpathSync(executable));
+    if (foundVersion && foundVersion !== project.devDependencies.electron) {
+      throw new Error(`Electron 版本不匹配：项目需要 ${project.devDependencies.electron}，找到 ${foundVersion}。`);
     }
     if (process.argv.includes('--check')) {
       console.log(`Electron ${foundVersion ?? '版本未核验'}: ${executable}`);
@@ -90,4 +95,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { resolveElectron, needsLinuxNoSandbox };
+module.exports = { resolveElectron, electronVersion, needsLinuxNoSandbox };

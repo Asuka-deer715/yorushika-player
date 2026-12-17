@@ -13,6 +13,19 @@ export function sessionRecord(item:MediaRecord):unknown {
  if(item.id.startsWith('catalog-audio:')&&item.missing&&item.routing)return {id:item.id,name:item.name.slice(0,300),routing:trackFields(item.routing),catalog:true};
  return item.id;
 }
+export function restoreSessionQueue(raw:unknown, records:MediaRecord[]):MediaRecord[] {
+ if(!Array.isArray(raw)||!raw.length)return [];
+ // 本地曲库只索引一次，保留长队列的顺序和重复项。
+ const local=new Map<string,MediaRecord>();
+ for(const record of records)if(!record.missing)local.set(record.id,record);
+ const queue:MediaRecord[]=[];
+ for(const row of raw){
+  const item=typeof row==='string'?local.get(row):restoreSessionRecord(row,records);
+  if(item)queue.push(item);
+ }
+ return queue;
+}
+
 export function restoreSessionRecord(raw:unknown, records:MediaRecord[]):MediaRecord|null {
  if(typeof raw==='string')return records.find(r=>r.id===raw&&!r.missing)??null;
  if(!raw||typeof raw!=='object')return null;

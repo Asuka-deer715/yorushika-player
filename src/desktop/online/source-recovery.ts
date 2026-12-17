@@ -1,3 +1,4 @@
+import {macLoginStorageHint} from './login-storage.js';
 import {searchRecoveryCandidates} from './recovery-search.js';
 import {sourceNames,routingReason} from './routing-status.js';
 import type {MediaRecord} from '../../shared/library.js';
@@ -30,6 +31,8 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  if(!item.missing&&!excluded.has(item.id))return item;
  const identity=item.routing??trackIdentity(item.name);if(!identity)return null;
  const {title,artist}=identity;
+ const album=item.routing?.album?.trim() || item.actualTrack?.album?.trim();
+ const failedSources=new Set(Array.from(excluded, id=>id.split(':',1)[0]));
  let related:string[]=[];
  try{related=await deps.relatedIds?.(item)??[];}catch{/* 关联不可读取时不猜同名缓存。 */}
  const local=deps.records().filter(row=>!row.missing&&!excluded.has(row.id)&&row.kind===item.kind&&(row.id===item.id||related.includes(row.id)));
@@ -38,7 +41,7 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  const prefetch=(p:SourceId,track:NeteaseTrack)=>{try{deps.prefetch(p,track);}catch{/* 歌词预取失败不能否决可播放音源。 */}};
  const selected=(p:SourceId,track:NeteaseTrack,media:MediaRecord)=>{
   if(item.atlas)media.atlas=item.atlas;
-  media.routing=item.routing??{title,artist};
+  media.routing=album?{title,artist,album}:{title,artist};
   prefetch(p,track);
   if(reasons.length)deps.onFallback?.(`${reasons.join('；')}，正在尝试${sourceNames[p]}。`);
   return media;
@@ -47,6 +50,9 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
   if(item.atlas?.exactAlbum&&(!track.album||songKey(track.album)!==songKey(item.routing?.album??'')))return null;
   const valid=platform==='netease'?/^\d{1,20}$/.test(track.id):platform==='qq'?/^[a-z0-9]{1,80}$/i.test(track.id):/^[a-f0-9]{32}$/i.test(track.id);
   const id=platform+':'+track.id;if(!valid||excluded.has(id))return null;
+  // An unavailable release can also have an unlabelled short cut on the same
+  // service. Try other identified releases or the next provider first.
+  if(item.kind==='audio' && album && failedSources.has(platform) && !track.album?.trim())return null;
   // 保留目标原名 title，避免 QQ 音乐将 8/31 改写为 8I31 污染播放页标题
   return onlineAudioRecord(platform, track, title);
  };
@@ -54,7 +60,7 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  for(const platform of [...new Set(deps.order())]){
   try{
    if(!await deps.connected(platform)){reasons.push(`${sourceNames[platform]}未登录或会话失效`);continue;}
-   const tracks=await searchRecoveryCandidates(deps.search,platform,title,artist,item.routing?.album,track=>item.kind==='mv'||audio(platform,track)!==null);
+   const tracks=await searchRecoveryCandidates(deps.search,platform,title,artist,album,track=>item.kind==='mv'||audio(platform,track)!==null);
    let usable=false;
    for(const track of tracks){
     candidates.push({platform,track});
@@ -62,7 +68,11 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
     if(item.kind==='audio')return selected(platform,track,media);
    }
    if(!usable)reasons.push(tracks.length?`${sourceNames[platform]}匹配曲目已尝试或编号无效`:`${sourceNames[platform]}搜索未匹配到同曲同歌手`);
-  }catch(error){reasons.push(`${sourceNames[platform]}${routingReason(error)}`);}
+  }catch(error){
+   const locked=macLoginStorageHint(error);
+   if(locked){deps.onFallback?.(locked);return null;}
+   reasons.push(`${sourceNames[platform]}${routingReason(error)}`);
+  }
  }
  if(item.kind==='mv')for(const {platform,track} of candidates){
   try{const id=await deps.mv(platform,track);const valid=id&&(platform==='netease'?/^\d{1,20}$/:platform==='qq'?/^[A-Za-z0-9]{1,32}$/:/^[a-f0-9]{32}$/i).test(id);const key=platform+'-mv:'+id;if(valid&&!excluded.has(key))return selected(platform,track,{id:key,name:`${artist} - ${title}`,kind:'mv',url:`local-media://${platform}-mv/${id}`,missing:false});}catch{}

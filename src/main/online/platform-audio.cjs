@@ -182,7 +182,9 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
   async function stream(p, id, request) {
     if (!validTrackId(p, id)) return fail(p, id, 400, '无效的歌曲编号。');
     if (!['GET', 'HEAD'].includes(request.method)) return fail(p, id, 405, '不支持的音频请求方式。');
-    const key = sessionKey(p);
+    let key;
+    try { key = sessionKey(p); }
+    catch { return fail(p, id, 401, '无法读取已保存的音乐账号，请检查系统加密存储权限后重试'); }
     if (!key) return fail(p, id, 401, `${NAMES[p]}尚未登录，请先连接账号。`);
     errors.delete(errorKey(p, id));
 

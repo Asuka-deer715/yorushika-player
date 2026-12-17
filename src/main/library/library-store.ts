@@ -1,20 +1,63 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
 import type { MediaKind, VideoCategory } from '../../shared/library';
 
 export interface StoredMedia { id: string; name: string; kind: MediaKind; path: string }
 
-// 数据库只负责记录，不执行文件操作或控制播放器。
+const mediaColumns = `(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('audio','mv')),
+  path TEXT NOT NULL UNIQUE
+)`;
+
+// Rebuild only the legacy NOCASE constraint. Keep row order and IDs used by links,
+// covers, playlists and lyrics. Dropping the old table must not cascade to those rows.
+function upgradePathConstraint(db: DatabaseSync): void {
+  const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='media'").get();
+  if (!/path\s+TEXT\s+NOT\s+NULL\s+COLLATE\s+NOCASE\s+UNIQUE/i.test(String(schema?.sql))) return;
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    // Compare individual violations inside the same transaction. Old playlist orphans
+    // must not block startup, but an equal count can still hide a newly broken link.
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TEMP TABLE media_upgrade_fk_before AS SELECT * FROM pragma_foreign_key_check;
+      CREATE TABLE media_case_upgrade ${mediaColumns};
+      INSERT INTO media_case_upgrade(rowid, id, name, kind, path) SELECT rowid, id, name, kind, path FROM media;
+      DROP TABLE media;
+      ALTER TABLE media_case_upgrade RENAME TO media;`);
+    const added = db.prepare(`SELECT * FROM pragma_foreign_key_check
+      EXCEPT SELECT * FROM temp.media_upgrade_fk_before`).get();
+    if (added) throw Error('媒体库升级未通过关联完整性检查');
+    db.exec('DROP TABLE temp.media_upgrade_fk_before; COMMIT');
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+function sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    const first = statSync(a, {bigint: true});
+    const second = statSync(b, {bigint: true});
+    return Boolean(first.ino) && first.dev === second.dev && first.ino === second.ino;
+  } catch {
+    // A missing file on a disconnected volume is not proof of a duplicate.
+    return false;
+  }
+}
+
 export class LibraryStore {
   private db: DatabaseSync;
   constructor(filename: string) {
     this.db = new DatabaseSync(filename);
+    upgradePathConstraint(this.db);
     this.db.exec(`PRAGMA foreign_keys = ON;
-      CREATE TABLE IF NOT EXISTS media (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK(kind IN ('audio','mv')),
-        path TEXT NOT NULL COLLATE NOCASE UNIQUE
-      );
+      CREATE TABLE IF NOT EXISTS media ${mediaColumns};
+      CREATE INDEX IF NOT EXISTS media_path_candidates ON media(path COLLATE NOCASE);
       CREATE TABLE IF NOT EXISTS video_categories (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,category TEXT NOT NULL CHECK(category IN ('official','live','unclassified')));
       CREATE TABLE IF NOT EXISTS video_sources (media_id TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,self_made INTEGER NOT NULL DEFAULT 0 CHECK(self_made IN (0,1)));`);
   }
@@ -26,7 +69,14 @@ export class LibraryStore {
     if (!row) throw new Error('媒体记录不存在');
     return row as unknown as StoredMedia;
   }
+  // Case folding is only an indexed shortlist. Verify aliases against the actual volume.
+  private hasFile(path: string, exceptId?: string): boolean {
+    const candidates = this.db.prepare('SELECT id, path FROM media WHERE path COLLATE NOCASE IN (?, ?, ?)')
+      .all(path, path.normalize('NFC'), path.normalize('NFD'));
+    return candidates.some(row => row.id !== exceptId && sameFile(String(row.path), path));
+  }
   add(path: string, name: string, kind: MediaKind): void {
+    if (this.hasFile(path)) return;
     this.db.prepare('INSERT INTO media VALUES (?, ?, ?, ?) ON CONFLICT(path) DO NOTHING')
       .run(randomUUID(), name, kind, path);
   }
@@ -64,6 +114,7 @@ export class LibraryStore {
   }
   relink(id: string, path: string): void {
     this.get(id);
+    if (this.hasFile(path, id)) throw Error('该文件已在媒体库中');
     this.db.prepare('UPDATE media SET path = ? WHERE id = ?').run(path, id);
   }
   close(): void { this.db.close(); }

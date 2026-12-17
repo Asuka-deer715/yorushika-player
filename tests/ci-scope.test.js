@@ -19,6 +19,12 @@ test('installer-only changes run packaging, and lockfiles, CI, release and unkno
  assert.deepEqual(classify(['README.md'], {release:true}), all);
  assert.deepEqual(classify([]), all);
 });
+test('Mac package, installer art, shell and smoke tests select the Apple Silicon job', () => {
+ for (const file of ['scripts/package-mac.cjs', 'scripts/mac-installer/summer.jpg', 'src/main/window/mac-menu.cjs', 'scripts/verify-mac.sh', 'scripts/mac-gui-smoke.cjs', 'tests/package-mac.test.js']) {
+  const plan = classify([file]);
+  assert.ok(plan.package || plan.playback, file);
+ }
+});
 test('playback and general suites cover every test without duplicating files', () => {
  const files=readdirSync('tests').filter(name=>name.endsWith('.test.js'));
  const play=testGroup(files,'playback'), general=testGroup(files,'general');

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, net, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, protocol, net, ipcMain, shell, dialog } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { mediaResponse } = require('./library/media-response.cjs');
@@ -13,11 +13,29 @@ const fs = require('node:fs');
 const { LibraryStore } = require('../../dist/main/library/library-store.js');
 const { LibraryService } = require('../../dist/main/library/library-service.js');
 const { registerLibraryIpc } = require('../../dist/main/library/library-ipc.js');
-const dataRoot = process.env.YORUSHIKA_DATA_DIR || (app.isPackaged ? app.getPath('userData') : path.resolve(__dirname, '../../.runtime'));
-for (const name of ['userData', 'sessionData', 'temp', 'logs', 'crashDumps']) {
-  const directory = path.join(dataRoot, name);
-  fs.mkdirSync(directory, { recursive: true });
-  app.setPath(name, directory);
+const { appIconPath, mainWindowFrameOptions, linuxTrayLikelyHidden, playerDataRoot } = require('../../dist/main/platform.js');
+const isMac = process.platform === 'darwin';
+let dataRoot;
+try {
+  dataRoot = playerDataRoot(app);
+  for (const name of ['userData', 'sessionData', 'temp', 'logs', 'crashDumps']) {
+    const directory = path.join(dataRoot, name);
+    fs.mkdirSync(directory, { recursive: true });
+    app.setPath(name, directory);
+  }
+  // An existing installation may have readable directories but no write access.
+  if (app.isPackaged) {
+    for (const directory of [dataRoot, app.getPath('userData'), app.getPath('sessionData')]) {
+      fs.accessSync(directory, fs.constants.R_OK | fs.constants.W_OK);
+    }
+  }
+} catch (error) {
+  const hint = ['ENOSPC', 'EDQUOT'].includes(error.code)
+    ? '磁盘可用空间不足。请腾出空间后重新打开播放器。'
+    : '请检查当前用户对应用数据文件夹的读写权限，并确认磁盘可写后重试。';
+  dialog.showErrorBox('Yorushika 无法打开应用数据文件夹', hint);
+  app.exit(1);
+  return;
 }
 require('./window/diagnostics.cjs').installDiagnostics(app, app.getPath('logs'));
 const hasInstanceLock = app.requestSingleInstanceLock();
@@ -25,7 +43,7 @@ if (!hasInstanceLock) {
   app.quit();
 } else {
 const firstGuide = require('./window/first-launch.cjs').createFirstLaunch(dataRoot, app.isPackaged);
-app.on('second-instance', () => {
+if (!isMac) app.on('second-instance', () => {
   const window = BrowserWindow.getAllWindows()[0];
   if (!window) return;
   if (window.isMinimized()) window.restore();
@@ -40,12 +58,13 @@ const { OnlineSourceStore, registerOnlineSourcesIpc } = require('../../dist/main
 const {PlayerTray}=require('./window/tray.cjs');
 const { defaultInterfaceLanguage, setNativeInterfaceLanguage } = require('../../dist/main/window/interface-language.js');
 const {CloseBehavior}=require('./window/close-behavior.cjs');
-const closeBehavior=new CloseBehavior(app,path.join(dataRoot,'window-preferences.json'));
+const closeBehavior=new CloseBehavior(app,path.join(dataRoot,'window-preferences.json'),isMac ? 'tray' : 'ask');
 let playerTray;
+let macMenus;
+const firstPaints = new WeakMap();
 const windowColors=new WeakMap();
 const introWindows=new WeakSet();
 const dialogBackdrops=new WeakMap();
-const { appIconPath, mainWindowFrameOptions, linuxTrayLikelyHidden } = require('../../dist/main/platform.js');
 const mainFrameOptions = mainWindowFrameOptions();
 const {captionColors,defaults:captionDefaults}=require('./window/titlebar-colors.cjs');
 function updateCaption(window){
@@ -66,7 +85,7 @@ const entryPath = path.join(__dirname, '..', 'desktop', 'index.html');
 const entryUrl = pathToFileURL(entryPath).href;
 
 function createWindow(defaultLanguage) {
-  Menu.setApplicationMenu(null);
+  if (!isMac) Menu.setApplicationMenu(null);
   const windowIcon = appIconPath();
   const window = new BrowserWindow({
     icon: windowIcon,
@@ -76,8 +95,9 @@ function createWindow(defaultLanguage) {
     minHeight: 650,
     backgroundColor: '#f5f5f1',
     show: false,
-    autoHideMenuBar: true,
+    autoHideMenuBar: !isMac,
     titleBarStyle: mainFrameOptions.titleBarStyle,
+    ...(mainFrameOptions.trafficLightPosition ? { trafficLightPosition: mainFrameOptions.trafficLightPosition } : {}),
     ...(mainFrameOptions.titleBarOverlay ? { titleBarOverlay: mainFrameOptions.titleBarOverlay } : {}),
     webPreferences: {
       preload: path.resolve(__dirname, '../../dist/main/preload.js'),
@@ -96,9 +116,11 @@ function createWindow(defaultLanguage) {
   require('./window/auxiliary-windows.cjs').registerAuxiliaryWindows(window, defaultLanguage);
   require('./window/scene-recorder-ipc.cjs').registerSceneRecorderIpc(window, entryUrl, dataRoot);
   closeBehavior.attach(window);
-  window.once('ready-to-show', () => window.show());
+  firstPaints.set(window, require('./window/first-launch.cjs').presentWhenReady(window));
   window.loadFile(entryPath);
-  if (linuxTrayLikelyHidden()) {
+  if (isMac) {
+    macMenus = require('./window/mac-menu.cjs').installMacMenus({ app, Menu }, window, entryUrl);
+  } else if (linuxTrayLikelyHidden()) {
     // 原生 GNOME 默认无 AppIndicator 托盘区域，避免隐藏到托盘后窗口无法找回
     closeBehavior.setTrayUnavailable();
     console.warn('检测到原生 GNOME 桌面环境，已禁用隐藏到托盘以避免窗口丢失（如已安装 AppIndicator 扩展，可设置 YORUSHIKA_LINUX_FORCE_TRAY=1）。');
@@ -121,6 +143,7 @@ app.whenReady().then(() => {
     if (!['zh-CN', 'zh-TW', 'ja', 'en'].includes(language)) return;
     setNativeInterfaceLanguage(language);
     playerTray?.refreshMenu();
+    macMenus?.refreshMenu();
   });
   require('./catalog/catalog-cover-cache.cjs').registerCatalogCoverCache(dataRoot,entryUrl);
 require('./catalog/catalog-updates.cjs').registerCatalogUpdates(dataRoot,entryUrl);
@@ -164,8 +187,7 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
   ipcMain.handle('appearance:visible',event=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
     const window=BrowserWindow.fromWebContents(event.sender);
-    if(window.isVisible())return;
-    return new Promise(resolve=>window.once('show',()=>resolve()));
+    return firstPaints.get(window);
   });
   ipcMain.handle('appearance:first-guide',event=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
@@ -180,7 +202,8 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
     const window=BrowserWindow.fromWebContents(event.sender);
     if(active)introWindows.add(window);else introWindows.delete(window);
     updateCaption(window);
-    window.setClosable(!active);window.setMinimizable(!active);window.setMaximizable(!active);
+    if (isMac) window.setWindowButtonVisibility(!active);
+    else {window.setClosable(!active);window.setMinimizable(!active);window.setMaximizable(!active);}
   });
   ipcMain.handle('appearance:colors',(event,background,foreground)=>{
     if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');
@@ -225,7 +248,7 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
     }
   });
   createWindow(defaultLanguage);
-  app.on('activate', () => {
+  if (!isMac) app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow(defaultLanguage);
   });
 });
