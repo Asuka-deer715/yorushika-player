@@ -14,4 +14,4 @@ Windows 的真实安装检查应在准备发布时手动运行同一工作流。
 
 当分流结果包含播放回归或打包时，macOS 15 任务与 Windows、Ubuntu 检查并行运行。在 Apple Silicon 上构建、测试并挂载 DMG，复制应用后验证签名、内置 FFmpeg 和离线播放。纯文档、翻译或装饰资源改动跳过此任务。真实账号、外设和 Intel 机型需另行验证。
 
-Apple Silicon 验收同时检查内置 FFmpeg 的构建和用户可下载的试用包。通过后工作流把试用 DMG 和 SHA-256 文件上传为 **Yorushika-macOS-arm64-preview**，保留 30 天。维护者可以从这里取得发行候选文件。面向用户的入口见 [macOS 下载与安装](../install-macos.md)。
+Apple Silicon 验收同时检查内置 FFmpeg 的构建和用户可下载的试用包。常规 PR 不上传 DMG。维护者可在上游 `main` 手动运行同一工作流并勾选 `upload_mac_preview`，Mac 检查通过才上传 DMG 和 SHA-256 文件，保留 30 天。见 [macOS 内部试用与验收](../install-macos.md)。
