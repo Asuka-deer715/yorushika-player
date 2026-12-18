@@ -7,7 +7,8 @@ public enum LyricCardRenderer {
         artist: String,
         lines: [String],
         preset: ThemePreset,
-        coverImage: UIImage? = nil
+        coverImage: UIImage? = nil,
+        footerTag: String = "YORUSHIKA PLAYER"
     ) -> UIImage {
         let size = CGSize(width: 1080, height: 1440)
         let format = UIGraphicsImageRendererFormat()
@@ -75,7 +76,7 @@ public enum LyricCardRenderer {
                 .font: UIFont.systemFont(ofSize: 26, weight: .medium),
                 .foregroundColor: accentColor
             ]
-            NSString(string: "YORUSHIKA PLAYER · 留住的一句").draw(at: CGPoint(x: 96, y: 1320), withAttributes: footerAttrs)
+            NSString(string: footerTag).draw(at: CGPoint(x: 96, y: 1320), withAttributes: footerAttrs)
         }
     }
 }

@@ -69,21 +69,21 @@ struct HomeView: View {
 
                 // 2x2 Quick Access Grid (Story / Gallery / Local MV / Online 3-Platform)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    quickCard(title: strings.storyTimeline, subtitle: "\(store.unlockedChapterIds.count) 篇", icon: "book") {
+                    quickCard(title: strings.storyTimeline, subtitle: "\(store.unlockedChapterIds.count) \(strings.unitChapters)", icon: "book") {
                         store.secondaryDestination = .story
                     }
-                    quickCard(title: strings.galleryTitle, subtitle: "\(store.galleryItems.count) 张", icon: "photo.on.rectangle") {
+                    quickCard(title: strings.galleryTitle, subtitle: "\(store.galleryItems.count) \(strings.unitImages)", icon: "photo.on.rectangle") {
                         store.secondaryDestination = .gallery
                     }
-                    quickCard(title: strings.mvLibrary, subtitle: "\(store.mvItems.count) 部", icon: "film") {
+                    quickCard(title: strings.mvLibrary, subtitle: "\(store.mvItems.count) \(strings.unitVideos)", icon: "film") {
                         store.secondaryDestination = .mv
                     }
-                    quickCard(title: strings.onlineSources, subtitle: store.sourcePriority.map(\.shortLabel).joined(separator: "·"), icon: "waveform") {
+                    quickCard(title: strings.onlineSources, subtitle: store.sourcePriority.map { strings.shortLabel(for: $0) }.joined(separator: "·"), icon: "waveform") {
                         store.secondaryDestination = .online
                     }
                 }
 
-                // 留住的一句 Bookmark card
+                // Saved Line Bookmark card
                 Button {
                     if let latest = store.bookmarks.first {
                         store.playFromBookmark(latest)
@@ -96,13 +96,13 @@ struct HomeView: View {
                             Text(strings.bookmarksTitle)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(palette.primary)
-                            Text(store.bookmarks.first.map { "「\($0.lineText)」" } ?? "在播放页收藏你喜欢的歌词句子")
+                            Text(store.bookmarks.first.map { "「\($0.lineText)」" } ?? strings.bookmarksPlaceholder)
                                 .font(.subheadline)
                                 .foregroundStyle(palette.text.opacity(0.84))
                                 .lineLimit(2)
                         }
                         Spacer()
-                        Button("全部 (\(store.bookmarks.count))") {
+                        Button("\(strings.allLabel) (\(store.bookmarks.count))") {
                             store.secondaryDestination = .bookmarks
                         }
                         .font(.caption.weight(.medium))
@@ -132,7 +132,7 @@ struct HomeView: View {
                                             .font(.system(.subheadline).weight(.medium))
                                             .foregroundStyle(palette.text.opacity(0.80))
                                             .lineLimit(1)
-                                        Text("\(release.year) · \(release.tracks.count) 曲")
+                                        Text("\(release.year) · \(release.tracks.count) \(strings.unitTracks)")
                                             .font(.caption)
                                             .foregroundStyle(palette.muted)
                                     }

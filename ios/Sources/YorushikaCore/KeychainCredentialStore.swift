@@ -3,6 +3,31 @@ import Foundation
 import Security
 #endif
 
+public enum CookieNormalizer {
+    /// Normalizes raw cookie input per platform.
+    /// For Netease, accepts either a full cookie string (`MUSIC_U=...; os=pc`) or a bare `MUSIC_U` hex token.
+    public static func normalize(platform: OnlinePlatform, raw: String) -> String {
+        let trimmed = raw
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if platform == .netease {
+            let withKey: String
+            if trimmed.contains("=") {
+                withKey = trimmed
+            } else {
+                withKey = "MUSIC_U=\(trimmed)"
+            }
+            var parts = [withKey]
+            if !withKey.contains("os=") { parts.append("os=pc") }
+            if !withKey.contains("appver=") { parts.append("appver=2.9.7") }
+            return parts.joined(separator: "; ")
+        }
+        return trimmed
+    }
+}
+
 public protocol SecureCredentialStoring: Sendable {
     func saveCredential(platform: OnlinePlatform, cookie: String, nickname: String, customApiBaseUrl: String)
     func loadCookie(platform: OnlinePlatform) -> String
@@ -19,7 +44,7 @@ public final class InMemoryCredentialStore: SecureCredentialStoring, @unchecked 
     public init() {}
 
     public func saveCredential(platform: OnlinePlatform, cookie: String, nickname: String = "", customApiBaseUrl: String = "") {
-        let cleanCookie = cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCookie = CookieNormalizer.normalize(platform: platform, raw: cookie)
         let cleanUrl = customApiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         cookies[platform] = cleanCookie
         states[platform] = OnlineAccountState(
@@ -34,7 +59,7 @@ public final class InMemoryCredentialStore: SecureCredentialStoring, @unchecked 
     }
 
     public func loadCookie(platform: OnlinePlatform) -> String {
-        cookies[platform] ?? ""
+        CookieNormalizer.normalize(platform: platform, raw: cookies[platform] ?? "")
     }
 
     public func clearCredential(platform: OnlinePlatform) {
@@ -58,7 +83,7 @@ public final class KeychainCredentialStore: SecureCredentialStoring, @unchecked 
 
     public func saveCredential(platform: OnlinePlatform, cookie: String, nickname: String = "", customApiBaseUrl: String = "") {
         let key = platform.rawValue
-        let cleanCookie = cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCookie = CookieNormalizer.normalize(platform: platform, raw: cookie)
         let cleanUrl = customApiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let cleanNick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -68,7 +93,7 @@ public final class KeychainCredentialStore: SecureCredentialStoring, @unchecked 
     }
 
     public func loadCookie(platform: OnlinePlatform) -> String {
-        readKeychain(account: "cookie_\(platform.rawValue)") ?? ""
+        CookieNormalizer.normalize(platform: platform, raw: readKeychain(account: "cookie_\(platform.rawValue)") ?? "")
     }
 
     public func clearCredential(platform: OnlinePlatform) {

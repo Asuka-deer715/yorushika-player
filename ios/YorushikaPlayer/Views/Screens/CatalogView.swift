@@ -45,7 +45,7 @@ struct CatalogView: View {
                                 Button {
                                     store.catalogCategory = category
                                 } label: {
-                                    Text(category.label)
+                                    Text(strings.label(for: category))
                                         .font(.caption.weight(.medium))
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
@@ -128,10 +128,10 @@ struct CatalogView: View {
                                             .font(.system(.subheadline).weight(.medium))
                                             .foregroundStyle(palette.text.opacity(0.84))
                                             .lineLimit(1)
-                                        Text("\(release.year) · \(release.kind) · \(release.tracks.count) 曲")
+                                        Text("\(release.year) · \(release.kind) · \(release.tracks.count) \(strings.unitTracks)")
                                             .font(.caption)
                                             .foregroundStyle(palette.primary)
-                                        Text(matchedCount > 0 ? "本机已匹配 \(matchedCount) 首" : release.description)
+                                        Text(matchedCount > 0 ? "\(strings.matchedLocalPrefix)\(matchedCount)\(strings.matchedLocalSuffix)" : release.description)
                                             .font(.caption)
                                             .foregroundStyle(palette.muted)
                                             .lineLimit(2)
@@ -154,6 +154,7 @@ struct CatalogView: View {
 
 private struct FlatReleaseDetailView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     let release: YorushikaRelease
     let store: YorushikaAppStore
     let onBack: () -> Void
@@ -169,7 +170,7 @@ private struct FlatReleaseDetailView: View {
                             .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
-                    Text("作品详情")
+                    Text(strings.releaseDetailTitle)
                         .font(.headline)
                         .foregroundStyle(palette.text)
                     Spacer()
@@ -211,7 +212,7 @@ private struct FlatReleaseDetailView: View {
                                     Text(trackName)
                                         .font(.subheadline)
                                         .foregroundStyle(palette.text.opacity(0.86))
-                                    Text(matched != nil ? "已导入 · 点击播放" : "未导入本地音频")
+                                    Text(matched != nil ? strings.importedTapPlay : strings.notImportedLocal)
                                         .font(.caption2)
                                         .foregroundStyle(matched != nil ? palette.primary : palette.muted)
                                 }

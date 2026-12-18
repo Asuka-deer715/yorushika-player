@@ -3,6 +3,7 @@ import YorushikaCore
 
 struct MiniPlayerBar: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     let store: YorushikaAppStore
 
     var body: some View {
@@ -15,11 +16,11 @@ struct MiniPlayerBar: View {
                 SquareCoverImage(assetName: release?.coverAssetName, size: 44)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.title ?? "选择一首，开始聆听")
+                    Text(track?.title ?? strings.miniPlayerEmptyTitle)
                         .font(.system(.subheadline).weight(.medium))
                         .foregroundStyle(palette.text.opacity(0.88))
                         .lineLimit(1)
-                    Text(track?.artist ?? "本地音乐 · Yorushika")
+                    Text(track?.artist ?? strings.miniPlayerEmptySubtitle)
                         .font(.caption)
                         .foregroundStyle(palette.muted)
                         .lineLimit(1)

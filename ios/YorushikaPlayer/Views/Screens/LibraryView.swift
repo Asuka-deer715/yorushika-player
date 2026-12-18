@@ -3,6 +3,7 @@ import YorushikaCore
 
 struct LibraryView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     @Bindable var store: YorushikaAppStore
     let onImportAudio: () -> Void
     @State private var trackForPlaylist: MediaTrack?
@@ -10,12 +11,12 @@ struct LibraryView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Text("本地曲库")
+                Text(strings.libraryTitle)
                     .font(.system(.title, design: .serif).weight(.medium))
                     .foregroundStyle(palette.text)
                 Spacer()
                 Button(action: onImportAudio) {
-                    Label("导入", systemImage: "plus")
+                    Label(strings.importAction, systemImage: "plus")
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -29,7 +30,7 @@ struct LibraryView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(palette.muted)
-                TextField("搜索曲名、歌手或专辑", text: $store.libraryQuery)
+                TextField(strings.searchLibraryPlaceholder, text: $store.libraryQuery)
                     .textFieldStyle(.plain)
                     .foregroundStyle(palette.text)
             }
@@ -38,10 +39,10 @@ struct LibraryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             HStack(spacing: 8) {
-                FilterPill(title: "全部 (\(store.tracks.count))", selected: !store.libraryFavoritesOnly) {
+                FilterPill(title: "\(strings.allLabel) (\(store.tracks.count))", selected: !store.libraryFavoritesOnly) {
                     store.libraryFavoritesOnly = false
                 }
-                FilterPill(title: "我喜欢 (\(store.likedTracks.count))", selected: store.libraryFavoritesOnly) {
+                FilterPill(title: "\(strings.favorites) (\(store.likedTracks.count))", selected: store.libraryFavoritesOnly) {
                     store.libraryFavoritesOnly = true
                 }
                 Spacer()
@@ -50,10 +51,10 @@ struct LibraryView: View {
             let visible = store.filteredTracks
             if visible.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(store.tracks.isEmpty ? "曲库为空" : "没有匹配的歌曲")
+                    Text(store.tracks.isEmpty ? strings.libraryEmptyTitle : strings.libraryNoMatchTitle)
                         .font(.headline)
                         .foregroundStyle(palette.text)
-                    Text(store.tracks.isEmpty ? "点击右上角「导入」从文件 App 选择本地音频。" : "试试调整搜索关键词或筛选条件。")
+                    Text(store.tracks.isEmpty ? strings.libraryEmptyHint : strings.libraryNoMatchHint)
                         .font(.subheadline)
                         .foregroundStyle(palette.muted)
                 }
@@ -123,7 +124,7 @@ struct LibraryView: View {
         }
         .padding(18)
         .background(palette.background.ignoresSafeArea())
-        .confirmationDialog("加入歌单", isPresented: Binding(
+        .confirmationDialog(strings.addToPlaylistTitle, isPresented: Binding(
             get: { trackForPlaylist != nil },
             set: { if !$0 { trackForPlaylist = nil } }
         )) {
@@ -135,7 +136,7 @@ struct LibraryView: View {
                     }
                 }
             }
-            Button("取消", role: .cancel) { trackForPlaylist = nil }
+            Button(strings.cancel, role: .cancel) { trackForPlaylist = nil }
         }
     }
 }

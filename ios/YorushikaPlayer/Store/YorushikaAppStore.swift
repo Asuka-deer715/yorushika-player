@@ -251,12 +251,33 @@ public final class YorushikaAppStore {
 
     public func playTrack(_ trackId: String, queue: [String]? = nil) {
         guard let track = tracks.first(where: { $0.id == trackId }) else { return }
+        if track.filePath.hasPrefix("online://") {
+            let trimmed = String(track.filePath.dropFirst("online://".count))
+            let parts = trimmed.split(separator: "/", maxSplits: 1).map(String.init)
+            let platform = OnlinePlatform(rawValue: parts.first ?? "") ?? .netease
+            let remoteId = parts.count > 1 ? parts[1] : (track.id.components(separatedBy: ":").last ?? track.id)
+            let stub = OnlineTrack(
+                id: track.id,
+                platform: platform,
+                remoteId: remoteId,
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                durationSeconds: track.durationSeconds
+            )
+            queueIds = queue ?? tracks.map(\.id)
+            Task { [weak self] in
+                await self?.playOnlineTrackWithFailover(stub)
+            }
+            return
+        }
         currentTrackId = track.id
         queueIds = queue ?? tracks.map(\.id)
         positionSeconds = 0
         durationSeconds = track.durationSeconds > 0 ? track.durationSeconds : 240
         isPlaying = true
         engine.load(track: track, startAt: 0, autoPlay: true)
+        unlockStoryChapters(for: track)
         persist()
     }
 
@@ -581,6 +602,27 @@ public final class YorushikaAppStore {
         credentialStore.saveCredential(platform: platform, cookie: cookie, nickname: nickname, customApiBaseUrl: customApiBaseUrl)
         onlineAccounts = credentialStore.loadAccountStates()
         statusMessage = "\(platform.label) 凭据已加密保存至 Keychain"
+        if platform == .netease && !cookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Task { [weak self] in
+                guard let self else { return }
+                if let profile = await self.onlineMusicService.verifyNeteaseAccount() {
+                    let displayNick = profile.vipType > 0 ? "\(profile.nickname) (VIP)" : profile.nickname
+                    self.credentialStore.saveCredential(
+                        platform: .netease,
+                        cookie: cookie,
+                        nickname: displayNick,
+                        customApiBaseUrl: customApiBaseUrl
+                    )
+                    self.onlineAccounts = self.credentialStore.loadAccountStates()
+                    let userLists = await self.onlineMusicService.fetchNeteaseUserPlaylists(userId: profile.userId)
+                    if !userLists.isEmpty {
+                        let existingIds = Set(userLists.map(\.id))
+                        self.onlinePlaylists = userLists + self.onlinePlaylists.filter { !existingIds.contains($0.id) }
+                    }
+                    self.statusMessage = "\(displayNick) · \(userLists.count)"
+                }
+            }
+        }
     }
 
     public func clearOnlineCredential(platform: OnlinePlatform) {
@@ -614,6 +656,25 @@ public final class YorushikaAppStore {
     }
 
     public func importOnlinePlaylistToLocal(_ summary: OnlinePlaylistSummary) {
+        if summary.tracks.isEmpty {
+            Task { [weak self] in
+                guard let self else { return }
+                self.onlineLoading = true
+                let loaded = await self.onlineMusicService.fetchPlaylist(platform: summary.platform, playlistId: summary.remoteId)
+                self.onlineLoading = false
+                if let loaded, !loaded.tracks.isEmpty {
+                    self.onlinePlaylists = [loaded] + self.onlinePlaylists.filter { $0.id != loaded.id }
+                    self.commitImportedOnlinePlaylist(loaded)
+                } else {
+                    self.statusMessage = "未读取到\(summary.platform.shortLabel)歌单 #\(summary.remoteId)"
+                }
+            }
+            return
+        }
+        commitImportedOnlinePlaylist(summary)
+    }
+
+    private func commitImportedOnlinePlaylist(_ summary: OnlinePlaylistSummary) {
         var addedIds: [String] = []
         for online in summary.tracks {
             let media = MediaTrack(

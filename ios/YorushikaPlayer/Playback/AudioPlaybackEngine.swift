@@ -89,7 +89,7 @@ public final class AudioPlaybackEngine {
         activeSecurityScopedURL = nil
 
         guard let resolvedURL = resolveTrackURL(track) else { return }
-        if resolvedURL.startAccessingSecurityScopedResource() {
+        if resolvedURL.isFileURL, resolvedURL.startAccessingSecurityScopedResource() {
             activeSecurityScopedURL = resolvedURL
         }
 
@@ -97,7 +97,17 @@ public final class AudioPlaybackEngine {
             NotificationCenter.default.removeObserver(endObserver)
         }
 
-        let item = AVPlayerItem(url: resolvedURL)
+        let item: AVPlayerItem
+        if resolvedURL.scheme == "http" || resolvedURL.scheme == "https" {
+            let asset = AVURLAsset(url: resolvedURL, options: [
+                "AVURLAssetHTTPHeaderFieldsKey": [
+                    "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"
+                ]
+            ])
+            item = AVPlayerItem(asset: asset)
+        } else {
+            item = AVPlayerItem(url: resolvedURL)
+        }
         player.replaceCurrentItem(with: item)
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -148,7 +158,7 @@ public final class AudioPlaybackEngine {
                 return url
             }
         }
-        if track.filePath.hasPrefix("file://") {
+        if track.filePath.hasPrefix("http://") || track.filePath.hasPrefix("https://") || track.filePath.hasPrefix("file://") {
             return URL(string: track.filePath)
         }
         return URL(fileURLWithPath: track.filePath)

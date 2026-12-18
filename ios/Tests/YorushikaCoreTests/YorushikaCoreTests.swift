@@ -27,14 +27,68 @@ final class YorushikaCoreTests: XCTestCase {
         XCTAssertEqual(CatalogData.matchReleaseId(trackTitle: "思想犯"), "plagiarism")
     }
 
-    func testStoryGalleryAndI18nStrings() {
+    func testStoryGalleryAndAllFourI18nLanguages() {
         XCTAssertEqual(StoryData.chapters.count, 7)
         XCTAssertEqual(StoryData.defaultOfficialGallery.count, 6)
-        XCTAssertEqual(AppStrings.forLanguage(.en).tabSettings, "Settings")
+
+        for lang in AppLanguage.allCases {
+            let s = AppStrings.forLanguage(lang)
+            XCTAssertFalse(s.tabHome.isEmpty)
+            XCTAssertFalse(s.libraryTitle.isEmpty)
+            XCTAssertFalse(s.releaseDetailTitle.isEmpty)
+            XCTAssertFalse(s.playlistsTitle.isEmpty)
+            XCTAssertFalse(s.nowPlayingTitle.isEmpty)
+            XCTAssertFalse(s.settingsTitle.isEmpty)
+            XCTAssertFalse(s.routingAndCredentials.isEmpty)
+            XCTAssertFalse(s.saveEncrypted.isEmpty)
+            for mode in PlaybackMode.allCases {
+                XCTAssertFalse(s.label(for: mode).isEmpty)
+            }
+            for platform in OnlinePlatform.allCases {
+                XCTAssertFalse(s.label(for: platform).isEmpty)
+                XCTAssertFalse(s.shortLabel(for: platform).isEmpty)
+            }
+        }
+
+        let en = AppStrings.forLanguage(.en)
+        XCTAssertEqual(en.tabSettings, "Settings")
+        XCTAssertEqual(en.onlineSources, "Online Sources")
+        XCTAssertEqual(en.rememberProgress, "Remember Progress")
+        XCTAssertEqual(en.saveEncrypted, "Save Encrypted")
+        // Verify English dictionary contains no CJK characters in core labels
+        let enSample = [
+            en.tabHome, en.tabLibrary, en.tabCatalog, en.tabPlaylists, en.tabSettings,
+            en.libraryTitle, en.releaseDetailTitle, en.nowPlayingTitle, en.routingTitle, en.saveEncrypted
+        ].joined(separator: " ")
+        XCTAssertNil(enSample.range(of: #"[\u4e00-\u9fff]"#, options: .regularExpression))
+
         XCTAssertEqual(AppStrings.forLanguage(.ja).viewBookshelf, "本棚")
+        XCTAssertEqual(AppStrings.forLanguage(.zhTW).tabSettings, "設定")
     }
 
-    func testOnlineParsersAndMultiSourceFailover() async {
+    func testCookieNormalizerAndEapiEncrypt() {
+        let bare = CookieNormalizer.normalize(platform: .netease, raw: "  DEADBEEF012345  \n")
+        XCTAssertEqual(bare, "MUSIC_U=DEADBEEF012345; os=pc; appver=2.9.7")
+
+        let full = CookieNormalizer.normalize(platform: .netease, raw: "MUSIC_U=abc; os=pc; appver=3.0.0")
+        XCTAssertEqual(full, "MUSIC_U=abc; os=pc; appver=3.0.0")
+
+        let qq = CookieNormalizer.normalize(platform: .qq, raw: "qm_keyst=xyz")
+        XCTAssertEqual(qq, "qm_keyst=xyz")
+
+        #if canImport(CommonCrypto) && canImport(CryptoKit)
+        let encrypted = MultiPlatformOnlineMusicService.eapiEncrypt(
+            apiPath: "/api/nuser/account/get",
+            payloadJson: "{}"
+        )
+        XCTAssertNotNil(encrypted)
+        XCTAssertTrue((encrypted?.count ?? 0) >= 32)
+        XCTAssertEqual((encrypted?.count ?? 0) % 32, 0)
+        XCTAssertEqual(encrypted, encrypted?.uppercased())
+        #endif
+    }
+
+    func testOnlineParsersModernAndLegacyAndMultiSourceFailover() async {
         let lrclibJson = #"[{"id":1,"trackName":"春泥棒","artistName":"ヨルシカ","albumName":"創作","duration":290,"syncedLyrics":"[00:01.00] 花びら","plainLyrics":"花びら"}]"#
         XCTAssertEqual(LrclibOnlineLyricsService.parseSearchJson(lrclibJson).count, 1)
 
@@ -43,13 +97,27 @@ final class YorushikaCoreTests: XCTestCase {
         XCTAssertEqual(neteaseTracks.count, 1)
         XCTAssertTrue(neteaseTracks[0].feeLimited)
 
-        let qqJson = #"{"data":{"song":{"list":[{"songmid":"qq101","songname":"春泥棒","singer":[{"name":"ヨルシカ"}],"albumname":"創作","interval":290,"pay":{"payplay":0}}]}}}"#
-        XCTAssertEqual(MultiPlatformOnlineMusicService.parseQqSearchJson(qqJson).count, 1)
+        // Legacy QQ JSON
+        let qqLegacyJson = #"{"data":{"song":{"list":[{"songmid":"qq101","songname":"春泥棒","singer":[{"name":"ヨルシカ"}],"albumname":"創作","interval":290,"pay":{"payplay":0}}]}}}"#
+        XCTAssertEqual(MultiPlatformOnlineMusicService.parseQqSearchJson(qqLegacyJson).count, 1)
 
-        let kugouJson = #"{"data":{"info":[{"hash":"kg101","songname":"春泥棒","singername":"ヨルシカ","album_name":"創作","duration":290,"privilege":0}]}}"#
-        XCTAssertEqual(MultiPlatformOnlineMusicService.parseKugouSearchJson(kugouJson).count, 1)
+        // Modern QQ musicu.fcg JSON
+        let qqModernJson = #"{"req":{"data":{"body":{"song":{"list":[{"mid":"001abc","name":"春泥棒","singer":[{"name":"ヨルシカ"}],"album":{"name":"創作"},"interval":290,"pay":{"pay_play":1}}]}}}}}"#
+        let qqModern = MultiPlatformOnlineMusicService.parseQqSearchJson(qqModernJson)
+        XCTAssertEqual(qqModern.count, 1)
+        XCTAssertEqual(qqModern[0].remoteId, "001abc")
+        XCTAssertEqual(qqModern[0].album, "創作")
+        XCTAssertTrue(qqModern[0].feeLimited)
 
-        final class MockOnlineService: OnlineMusicServicing, @unchecked Sendable {
+        // Modern Kugou song_search_v2 JSON with <em> tags
+        let kugouModernJson = #"{"data":{"lists":[{"FileHash":"HASH123","SongName":"<em>春泥棒</em>","SingerName":"ヨルシカ","AlbumName":"創作","Duration":290,"Privilege":0}]}}"#
+        let kugouModern = MultiPlatformOnlineMusicService.parseKugouSearchJson(kugouModernJson)
+        XCTAssertEqual(kugouModern.count, 1)
+        XCTAssertEqual(kugouModern[0].title, "春泥棒")
+        XCTAssertEqual(kugouModern[0].remoteId, "HASH123")
+
+        // 1) When primary platform returns nil streamUrl, failover routes to QQ
+        final class FailoverMockService: OnlineMusicServicing, @unchecked Sendable {
             func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack] {
                 switch platform {
                 case .netease:
@@ -66,10 +134,10 @@ final class YorushikaCoreTests: XCTestCase {
 
         let credStore = InMemoryCredentialStore()
         credStore.saveCredential(platform: .netease, cookie: "MUSIC_U=abc", nickname: "Elma", customApiBaseUrl: "")
-        XCTAssertEqual(credStore.loadCookie(platform: .netease), "MUSIC_U=abc")
+        XCTAssertEqual(credStore.loadCookie(platform: .netease), "MUSIC_U=abc; os=pc; appver=2.9.7")
 
         let resolution = await MultiPlatformOnlineMusicService.resolveWithFailover(
-            service: MockOnlineService(),
+            service: FailoverMockService(),
             track: neteaseTracks[0],
             accounts: credStore.loadAccountStates(),
             preferredOrder: SourceRouting.defaultOrder,
@@ -77,5 +145,25 @@ final class YorushikaCoreTests: XCTestCase {
         )
         XCTAssertEqual(resolution?.resolvedPlatform, .qq)
         XCTAssertEqual(resolution?.fallbackFrom, .netease)
+
+        // 2) VIP account: feeLimited=true MUST still try primary platform first and succeed when stream URL is returned
+        final class VipPrimaryMockService: OnlineMusicServicing, @unchecked Sendable {
+            func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack] { [] }
+            func fetchPlaylist(platform: OnlinePlatform, playlistId: String) async -> OnlinePlaylistSummary? { nil }
+            func resolveStreamUrl(track: OnlineTrack) async -> String? {
+                track.platform == .netease ? "http://m701.music.126.net/vip_full.mp3" : nil
+            }
+        }
+
+        let vipResolution = await MultiPlatformOnlineMusicService.resolveWithFailover(
+            service: VipPrimaryMockService(),
+            track: neteaseTracks[0],
+            accounts: credStore.loadAccountStates(),
+            preferredOrder: SourceRouting.defaultOrder,
+            respectUserOrder: true
+        )
+        XCTAssertEqual(vipResolution?.resolvedPlatform, .netease)
+        XCTAssertNil(vipResolution?.fallbackFrom)
+        XCTAssertEqual(vipResolution?.streamUrl, "http://m701.music.126.net/vip_full.mp3")
     }
 }

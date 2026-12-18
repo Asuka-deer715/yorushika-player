@@ -1,4 +1,22 @@
 import Foundation
+#if canImport(CommonCrypto)
+import CommonCrypto
+#endif
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+public struct NeteaseAccountProfile: Equatable, Sendable {
+    public let userId: Int
+    public let nickname: String
+    public let vipType: Int
+
+    public init(userId: Int, nickname: String, vipType: Int) {
+        self.userId = userId
+        self.nickname = nickname
+        self.vipType = vipType
+    }
+}
 
 public protocol OnlineLyricsServicing: Sendable {
     func search(trackTitle: String, artist: String) async -> [OnlineLyricCandidate]
@@ -8,6 +26,13 @@ public protocol OnlineMusicServicing: Sendable {
     func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack]
     func fetchPlaylist(platform: OnlinePlatform, playlistId: String) async -> OnlinePlaylistSummary?
     func resolveStreamUrl(track: OnlineTrack) async -> String?
+    func verifyNeteaseAccount() async -> NeteaseAccountProfile?
+    func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary]
+}
+
+public extension OnlineMusicServicing {
+    func verifyNeteaseAccount() async -> NeteaseAccountProfile? { nil }
+    func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] { [] }
 }
 
 public final class LrclibOnlineLyricsService: OnlineLyricsServicing, @unchecked Sendable {
@@ -52,10 +77,51 @@ public final class LrclibOnlineLyricsService: OnlineLyricsServicing, @unchecked 
 }
 
 public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unchecked Sendable {
+    private static let eapiKey = "e82ckenh8dichen8"
     private let credentialStore: SecureCredentialStoring
 
     public init(credentialStore: SecureCredentialStoring) {
         self.credentialStore = credentialStore
+    }
+
+    /// Netease `eapi` AES-128-ECB + MD5 parameter encryption (matches Netease PC client protocol).
+    public static func eapiEncrypt(apiPath: String, payloadJson: String) -> String? {
+        #if canImport(CommonCrypto) && canImport(CryptoKit)
+        let digestInput = "nobody\(apiPath)use\(payloadJson)md5forencrypt"
+        let md5Hex = Insecure.MD5.hash(data: Data(digestInput.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        let plainText = "\(apiPath)-36cd479b6b5-\(payloadJson)-36cd479b6b5-\(md5Hex)"
+        guard let plainData = plainText.data(using: .utf8),
+              let keyData = eapiKey.data(using: .utf8)
+        else { return nil }
+
+        let outCapacity = plainData.count + kCCBlockSizeAES128
+        var outBytes = [UInt8](repeating: 0, count: outCapacity)
+        var outLength = 0
+
+        let status = plainData.withUnsafeBytes { plainPtr in
+            keyData.withUnsafeBytes { keyPtr in
+                CCCrypt(
+                    CCOperation(kCCEncrypt),
+                    CCAlgorithm(kCCAlgorithmAES),
+                    CCOptions(kCCOptionPKCS7Padding | kCCOptionECBMode),
+                    keyPtr.baseAddress,
+                    keyData.count,
+                    nil,
+                    plainPtr.baseAddress,
+                    plainData.count,
+                    &outBytes,
+                    outCapacity,
+                    &outLength
+                )
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        return outBytes.prefix(outLength).map { String(format: "%02X", $0) }.joined()
+        #else
+        return nil
+        #endif
     }
 
     public func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack] {
@@ -69,22 +135,69 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         switch platform {
         case .netease:
             let urlStr = customBase.isEmpty
-                ? "https://music.163.com/api/search/get/web?s=\(encoded)&type=1&limit=20"
+                ? "https://music.163.com/api/cloudsearch/pc?s=\(encoded)&type=1&limit=20&offset=0"
                 : "\(customBase)/cloudsearch?keywords=\(encoded)&limit=20"
             guard let body = await fetchText(urlStr, referer: "https://music.163.com/", cookie: cookie) else { return [] }
             return Self.parseNeteaseSearchJson(body)
+
         case .qq:
-            let urlStr = customBase.isEmpty
-                ? "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=\(encoded)&n=20&format=json"
-                : "\(customBase)/search?key=\(encoded)&pageSize=20"
-            guard let body = await fetchText(urlStr, referer: "https://y.qq.com/", cookie: cookie) else { return [] }
+            if !customBase.isEmpty {
+                guard let body = await fetchText("\(customBase)/search?key=\(encoded)&pageSize=20", referer: "https://y.qq.com/", cookie: cookie) else { return [] }
+                return Self.parseQqSearchJson(body)
+            }
+            let escapedQuery = clean.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            let reqJson = "{\"req\":{\"module\":\"music.search.SearchCgiService\",\"method\":\"DoSearchForQQMusicDesktop\",\"param\":{\"query\":\"\(escapedQuery)\",\"page_num\":1,\"num_per_page\":20,\"search_type\":0}}}"
+            guard let encodedReq = reqJson.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                  let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(encodedReq)", referer: "https://y.qq.com/", cookie: cookie)
+            else { return [] }
             return Self.parseQqSearchJson(body)
+
         case .kugou:
             let urlStr = customBase.isEmpty
-                ? "https://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=\(encoded)&page=1&pagesize=20"
+                ? "https://songsearch.kugou.com/song_search_v2?keyword=\(encoded)&page=1&pagesize=20&platform=WebFilter"
                 : "\(customBase)/search?keywords=\(encoded)&pagesize=20"
             guard let body = await fetchText(urlStr, referer: "https://www.kugou.com/", cookie: cookie) else { return [] }
             return Self.parseKugouSearchJson(body)
+        }
+    }
+
+    public func verifyNeteaseAccount() async -> NeteaseAccountProfile? {
+        let cookie = credentialStore.loadCookie(platform: .netease)
+        guard !cookie.isEmpty else { return nil }
+        guard let body = await eapiPost(apiPath: "/api/nuser/account/get", payloadJson: "{}", cookie: cookie),
+              let data = body.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let profile = root["profile"] as? [String: Any],
+              let userId = profile["userId"] as? Int, userId > 0
+        else { return nil }
+        let nickname = (profile["nickname"] as? String) ?? ""
+        let vipType = (profile["vipType"] as? Int) ?? ((root["account"] as? [String: Any])?["vipType"] as? Int) ?? 0
+        return NeteaseAccountProfile(userId: userId, nickname: nickname, vipType: vipType)
+    }
+
+    public func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] {
+        guard userId > 0 else { return [] }
+        let cookie = credentialStore.loadCookie(platform: .netease)
+        let payload = "{\"uid\":\(userId),\"limit\":30,\"offset\":0}"
+        guard let body = await eapiPost(apiPath: "/api/user/playlist", payloadJson: payload, cookie: cookie),
+              let data = body.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = root["playlist"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { pl in
+            guard let idNum = pl["id"] as? Int, idNum > 0 else { return nil }
+            let name = (pl["name"] as? String) ?? "网易云歌单 #\(idNum)"
+            let creator = (pl["creator"] as? [String: Any])?["nickname"] as? String ?? ""
+            let trackCount = (pl["trackCount"] as? Int) ?? 0
+            return OnlinePlaylistSummary(
+                id: "netease_pl:\(idNum)",
+                platform: .netease,
+                remoteId: String(idNum),
+                name: name,
+                creator: creator,
+                trackCount: trackCount,
+                tracks: []
+            )
         }
     }
 
@@ -96,17 +209,26 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
         switch platform {
         case .netease:
+            if customBase.isEmpty {
+                let payload = "{\"id\":\"\(cleanId)\",\"n\":100,\"s\":8}"
+                if let eapiBody = await eapiPost(apiPath: "/api/v6/playlist/detail", payloadJson: payload, cookie: cookie),
+                   let parsed = Self.parseNeteasePlaylistJson(eapiBody, fallbackId: cleanId) {
+                    return parsed
+                }
+            }
             let urlStr = customBase.isEmpty
-                ? "https://music.163.com/api/v6/playlist/detail?id=\(cleanId)&n=50"
+                ? "https://music.163.com/api/v6/playlist/detail?id=\(cleanId)&n=100"
                 : "\(customBase)/playlist/detail?id=\(cleanId)"
             guard let body = await fetchText(urlStr, referer: "https://music.163.com/", cookie: cookie) else { return nil }
             return Self.parseNeteasePlaylistJson(body, fallbackId: cleanId)
+
         case .qq:
             let urlStr = customBase.isEmpty
                 ? "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&disstid=\(cleanId)&format=json"
                 : "\(customBase)/songlist?id=\(cleanId)"
             guard let body = await fetchText(urlStr, referer: "https://y.qq.com/", cookie: cookie) else { return nil }
             return Self.parseQqPlaylistJson(body, fallbackId: cleanId)
+
         case .kugou:
             let urlStr = customBase.isEmpty
                 ? "https://mobilecdn.kugou.com/api/v3/special/song?specialid=\(cleanId)&page=1&pagesize=50&format=json"
@@ -125,26 +247,49 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
         switch track.platform {
         case .netease:
-            let urlStr = customBase.isEmpty
-                ? "https://music.163.com/api/song/enhance/player/url?ids=[\(track.remoteId)]&br=320000"
-                : "\(customBase)/song/url/v1?id=\(track.remoteId)&level=exhigh"
-            guard let body = await fetchText(urlStr, referer: "https://music.163.com/", cookie: cookie),
-                  let data = body.data(using: .utf8),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let arr = root["data"] as? [[String: Any]],
-                  let url = arr.first?["url"] as? String,
-                  url.hasPrefix("http")
-            else { return nil }
-            return url
+            if !customBase.isEmpty {
+                if let body = await fetchText("\(customBase)/song/url/v1?id=\(track.remoteId)&level=exhigh", referer: "https://music.163.com/", cookie: cookie),
+                   let url = Self.extractNeteaseUrl(from: body) {
+                    return url
+                }
+            }
+            for level in ["exhigh", "standard"] {
+                let payload = "{\"ids\":\"[\(track.remoteId)]\",\"level\":\"\(level)\",\"encodeType\":\"mp3\"}"
+                if let body = await eapiPost(apiPath: "/api/song/enhance/player/url/v1", payloadJson: payload, cookie: cookie),
+                   let url = Self.extractNeteaseUrl(from: body) {
+                    return url
+                }
+            }
+            let legacyUrl = "https://music.163.com/api/song/enhance/player/url?ids=[\(track.remoteId)]&br=320000"
+            if let body = await fetchText(legacyUrl, referer: "https://music.163.com/", cookie: cookie),
+               let url = Self.extractNeteaseUrl(from: body) {
+                return url
+            }
+            return nil
+
         case .qq:
-            guard !customBase.isEmpty,
-                  let body = await fetchText("\(customBase)/song/url?id=\(track.remoteId)", referer: "https://y.qq.com/", cookie: cookie),
+            if !customBase.isEmpty,
+               let body = await fetchText("\(customBase)/song/url?id=\(track.remoteId)", referer: "https://y.qq.com/", cookie: cookie),
+               let data = body.data(using: .utf8),
+               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let url = root["data"] as? String,
+               url.hasPrefix("http") {
+                return url
+            }
+            let vkeyJson = "{\"req_0\":{\"module\":\"vkey.GetVkeyServer\",\"method\":\"CgiGetVkey\",\"param\":{\"guid\":\"10000\",\"songmid\":[\"\(track.remoteId)\"],\"songtype\":[0],\"uin\":\"0\",\"loginflag\":1,\"platform\":\"20\"}}}"
+            guard let encoded = vkeyJson.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                  let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(encoded)", referer: "https://y.qq.com/", cookie: cookie),
                   let data = body.data(using: .utf8),
                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let url = root["data"] as? String,
-                  url.hasPrefix("http")
+                  let req0 = root["req_0"] as? [String: Any],
+                  let d = req0["data"] as? [String: Any],
+                  let midInfo = (d["midurlinfo"] as? [[String: Any]])?.first,
+                  let purl = midInfo["purl"] as? String,
+                  !purl.isEmpty
             else { return nil }
-            return url
+            let sip = (d["sip"] as? [String])?.first ?? "https://ws.stream.qqmusic.qq.com/"
+            return purl.hasPrefix("http") ? purl : "\(sip)\(purl)"
+
         case .kugou:
             let urlStr = customBase.isEmpty
                 ? "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=\(track.remoteId)"
@@ -167,7 +312,8 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         respectUserOrder: Bool,
         excludePlatforms: Set<OnlinePlatform> = []
     ) async -> OnlinePlaybackResolution? {
-        if !excludePlatforms.contains(track.platform) && !track.feeLimited {
+        // Always try the track's own platform first (even if feeLimited, because VIP cookies can unlock it).
+        if !excludePlatforms.contains(track.platform) {
             if let direct = await service.resolveStreamUrl(track: track), !direct.isEmpty {
                 return OnlinePlaybackResolution(track: track, resolvedPlatform: track.platform, streamUrl: direct, fallbackFrom: nil)
             }
@@ -177,13 +323,23 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         let query = "\(track.title) \(track.artist)".trimmingCharacters(in: .whitespaces)
         for fallback in ranked {
             let candidates = await service.searchTracks(platform: fallback, query: query)
-            for candidate in candidates.prefix(3) where !candidate.feeLimited {
+            for candidate in candidates.prefix(3) {
                 if let url = await service.resolveStreamUrl(track: candidate), !url.isEmpty {
                     return OnlinePlaybackResolution(track: candidate, resolvedPlatform: fallback, streamUrl: url, fallbackFrom: track.platform)
                 }
             }
         }
         return nil
+    }
+
+    private static func extractNeteaseUrl(from json: String) -> String? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let arr = root["data"] as? [[String: Any]],
+              let url = arr.first?["url"] as? String,
+              url.hasPrefix("http")
+        else { return nil }
+        return url
     }
 
     public static func parseNeteaseSearchJson(_ json: String) -> [OnlineTrack] {
@@ -218,26 +374,33 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
     public static func parseQqSearchJson(_ json: String) -> [OnlineTrack] {
         guard let data = json.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let d = root["data"] as? [String: Any],
-              let song = d["song"] as? [String: Any],
-              let list = song["list"] as? [[String: Any]]
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
+
+        // Support both modern `u.y.qq.com/cgi-bin/musicu.fcg` (`req.data.body.song.list`)
+        // and legacy `c.y.qq.com` (`data.song.list`).
+        let modernList = (((root["req"] as? [String: Any])?["data"] as? [String: Any])?["body"] as? [String: Any])?["song"] as? [String: Any]
+        let legacyList = (root["data"] as? [String: Any])?["song"] as? [String: Any]
+        guard let list = (modernList?["list"] as? [[String: Any]]) ?? (legacyList?["list"] as? [[String: Any]]) else {
+            return []
+        }
+
         return list.compactMap { obj in
-            let mid = (obj["songmid"] as? String) ?? (obj["mid"] as? String) ?? ""
-            let name = ((obj["songname"] as? String) ?? (obj["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let mid = (obj["mid"] as? String) ?? (obj["songmid"] as? String) ?? ""
+            let name = ((obj["name"] as? String) ?? (obj["songname"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !mid.isEmpty, !name.isEmpty else { return nil }
             let singers = (obj["singer"] as? [[String: Any]]) ?? []
             let artist = singers.compactMap { $0["name"] as? String }.joined(separator: " / ")
+            let albumName = ((obj["album"] as? [String: Any])?["name"] as? String) ?? (obj["albumname"] as? String) ?? ""
             let pay = obj["pay"] as? [String: Any]
-            let payPlay = (pay?["payplay"] as? Int) ?? 0
+            let payPlay = (pay?["pay_play"] as? Int) ?? (pay?["payplay"] as? Int) ?? 0
             return OnlineTrack(
                 id: "qq:\(mid)",
                 platform: .qq,
                 remoteId: mid,
                 title: name,
                 artist: artist.isEmpty ? "ヨルシカ" : artist,
-                album: (obj["albumname"] as? String) ?? "",
+                album: albumName,
                 durationSeconds: Double((obj["interval"] as? Int) ?? 240),
                 feeLimited: payPlay == 1
             )
@@ -247,23 +410,36 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
     public static func parseKugouSearchJson(_ json: String) -> [OnlineTrack] {
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let d = root["data"] as? [String: Any],
-              let info = d["info"] as? [[String: Any]]
+              let d = root["data"] as? [String: Any]
         else { return [] }
-        return info.compactMap { obj in
-            let hash = ((obj["hash"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = ((obj["songname"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !hash.isEmpty, !name.isEmpty else { return nil }
-            let artist = (obj["singername"] as? String) ?? "ヨルシカ"
-            let privilege = (obj["privilege"] as? Int) ?? 0
+
+        // Support both `songsearch.kugou.com/song_search_v2` (`data.lists`)
+        // and legacy `mobilecdn.kugou.com` (`data.info`).
+        let items = (d["lists"] as? [[String: Any]]) ?? (d["info"] as? [[String: Any]]) ?? []
+        return items.compactMap { obj in
+            let hash = ((obj["FileHash"] as? String) ?? (obj["hash"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawName = ((obj["SongName"] as? String) ?? (obj["songname"] as? String) ?? "")
+                .replacingOccurrences(of: "<em>", with: "")
+                .replacingOccurrences(of: "</em>", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !hash.isEmpty, !rawName.isEmpty else { return nil }
+            let artist = ((obj["SingerName"] as? String) ?? (obj["singername"] as? String) ?? "ヨルシカ")
+                .replacingOccurrences(of: "<em>", with: "")
+                .replacingOccurrences(of: "</em>", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let album = ((obj["AlbumName"] as? String) ?? (obj["album_name"] as? String) ?? "")
+                .replacingOccurrences(of: "<em>", with: "")
+                .replacingOccurrences(of: "</em>", with: "")
+            let duration = (obj["Duration"] as? Int) ?? (obj["duration"] as? Int) ?? 240
+            let privilege = (obj["Privilege"] as? Int) ?? (obj["privilege"] as? Int) ?? 0
             return OnlineTrack(
                 id: "kugou:\(hash)",
                 platform: .kugou,
                 remoteId: hash,
-                title: name,
+                title: rawName,
                 artist: artist.isEmpty ? "ヨルシカ" : artist,
-                album: (obj["album_name"] as? String) ?? "",
-                durationSeconds: Double((obj["duration"] as? Int) ?? 240),
+                album: album,
+                durationSeconds: Double(duration),
                 feeLimited: privilege >= 10
             )
         }
@@ -283,16 +459,17 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                   let title = obj["name"] as? String, !title.isEmpty
             else { return nil }
             let ar = (obj["ar"] as? [[String: Any]]) ?? []
-            let artist = (ar.first?["name"] as? String) ?? "ヨルシカ"
+            let artist = ar.compactMap { $0["name"] as? String }.joined(separator: " / ")
             let al = obj["al"] as? [String: Any]
             return OnlineTrack(
                 id: "netease:\(tid)",
                 platform: .netease,
                 remoteId: String(tid),
                 title: title,
-                artist: artist,
+                artist: artist.isEmpty ? "ヨルシカ" : artist,
                 album: (al?["name"] as? String) ?? "",
                 durationSeconds: ((obj["dt"] as? Double) ?? 240_000) / 1000.0,
+                coverUrl: (al?["picUrl"] as? String) ?? "",
                 feeLimited: ((obj["fee"] as? Int) ?? 0) == 1
             )
         }
@@ -375,9 +552,29 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         )
     }
 
+    private func eapiPost(apiPath: String, payloadJson: String, cookie: String) async -> String? {
+        guard let encrypted = Self.eapiEncrypt(apiPath: apiPath, payloadJson: payloadJson) else { return nil }
+        let eapiPath = apiPath.replacingOccurrences(of: "/api/", with: "/eapi/")
+        guard let url = URL(string: "https://interface3.music.163.com\(eapiPath)") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
+        if !cookie.isEmpty {
+            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+        request.httpBody = "params=\(encrypted)".data(using: .utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode)
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     private func fetchText(_ urlString: String, referer: String, cookie: String) async -> String? {
         guard let url = URL(string: urlString) else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 8)
+        var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue(referer, forHTTPHeaderField: "Referer")
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
         if !cookie.isEmpty {

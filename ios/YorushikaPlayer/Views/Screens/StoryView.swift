@@ -3,6 +3,7 @@ import YorushikaCore
 
 struct StoryView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     @Bindable var store: YorushikaAppStore
     let onBack: () -> Void
     let onOpenRelease: (String) -> Void
@@ -18,11 +19,11 @@ struct StoryView: View {
                             .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
-                    Text("故事时间线")
+                    Text(strings.storyTimeline)
                         .font(.system(.title3).weight(.bold))
                         .foregroundStyle(palette.text)
                     Spacer()
-                    Button(store.skipStoryLock ? "已全部解锁" : "直接阅读") {
+                    Button(store.skipStoryLock ? strings.storyAllUnlocked : strings.storyReadDirectly) {
                         store.skipStoryLock.toggle()
                     }
                     .font(.caption.weight(.medium))
@@ -37,7 +38,7 @@ struct StoryView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(palette.primary)
                             Spacer()
-                            Text(unlocked ? "已解锁" : "播放对应专辑解锁")
+                            Text(unlocked ? strings.storyUnlocked : strings.storyLockedHint)
                                 .font(.caption2)
                                 .foregroundStyle(unlocked ? palette.primary : palette.muted)
                         }
@@ -59,7 +60,7 @@ struct StoryView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(palette.background)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                            Button("前往对应作品 →") {
+                            Button(strings.openReleaseAction) {
                                 onOpenRelease(chapter.releaseId)
                             }
                             .font(.caption.weight(.medium))

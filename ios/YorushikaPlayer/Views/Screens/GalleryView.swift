@@ -3,6 +3,7 @@ import YorushikaCore
 
 struct GalleryView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     let store: YorushikaAppStore
     let onBack: () -> Void
     let onOpenRelease: (String) -> Void
@@ -18,7 +19,7 @@ struct GalleryView: View {
                             .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
-                    Text("夜鹿画廊")
+                    Text(strings.galleryTitle)
                         .font(.system(.title3).weight(.bold))
                         .foregroundStyle(palette.text)
                     Spacer()
@@ -51,7 +52,7 @@ struct GalleryView: View {
                                 .buttonStyle(.plain)
                             }
                             if let releaseId = item.releaseId {
-                                Button("查看作品") {
+                                Button(strings.viewReleaseAction) {
                                     onOpenRelease(releaseId)
                                 }
                                 .font(.caption2.weight(.medium))

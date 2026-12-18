@@ -4,6 +4,7 @@ import YorushikaCore
 
 struct MvView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     @Bindable var store: YorushikaAppStore
     let onBack: () -> Void
     let onImportMv: () -> Void
@@ -22,12 +23,12 @@ struct MvView: View {
                             .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
-                    Text("本地 MV")
+                    Text(strings.mvLibrary)
                         .font(.system(.title3).weight(.bold))
                         .foregroundStyle(palette.text)
                     Spacer()
                     Button(action: onImportMv) {
-                        Label("导入视频", systemImage: "plus")
+                        Label(strings.importVideo, systemImage: "plus")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -63,7 +64,7 @@ struct MvView: View {
                 }
 
                 if store.mvItems.isEmpty {
-                    Text("尚未导入本地 MV 视频。支持 MP4 / MOV，导入后可关联音频曲目并沿用同步歌词。")
+                    Text(strings.mvEmptyHint)
                         .font(.subheadline)
                         .foregroundStyle(palette.muted)
                         .padding(20)
@@ -82,7 +83,7 @@ struct MvView: View {
                                         .font(.subheadline.weight(.medium))
                                         .foregroundStyle(palette.text.opacity(0.88))
                                         .lineLimit(1)
-                                    Text(linkedTrack.map { "已关联音频：\($0.title)" } ?? "未关联音频曲目")
+                                    Text(linkedTrack.map { "\(strings.mvLinkedPrefix)\($0.title)" } ?? strings.mvUnlinked)
                                         .font(.caption)
                                         .foregroundStyle(palette.muted)
                                 }
@@ -91,7 +92,7 @@ struct MvView: View {
                             .buttonStyle(.plain)
 
                             Menu {
-                                Button("取消关联") { store.linkMv(mv.id, to: nil) }
+                                Button(strings.mvUnlinkAction) { store.linkMv(mv.id, to: nil) }
                                 ForEach(store.tracks) { track in
                                     Button(track.title) { store.linkMv(mv.id, to: track.id) }
                                 }

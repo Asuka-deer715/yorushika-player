@@ -42,10 +42,10 @@ struct PlaylistsView: View {
 
                         if store.playlists.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("还没有个人歌单")
+                                Text(strings.playlistsEmptyTitle)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(palette.text.opacity(0.86))
-                                Text("点击右上角「新建歌单」，将本地收藏按心情或季节整理。")
+                                Text(strings.playlistsEmptyHint)
                                     .font(.caption)
                                     .foregroundStyle(palette.muted)
                             }
@@ -66,7 +66,7 @@ struct PlaylistsView: View {
                                                 .font(.system(.subheadline).weight(.medium))
                                                 .foregroundStyle(palette.text.opacity(0.86))
                                                 .lineLimit(1)
-                                            Text("\(playlist.trackIds.count) 首歌曲" + (playlist.description.isEmpty ? "" : " · \(playlist.description)"))
+                                            Text("\(playlist.trackIds.count)\(strings.tracksCountSuffix)" + (playlist.description.isEmpty ? "" : " · \(playlist.description)"))
                                                 .font(.caption)
                                                 .foregroundStyle(palette.muted)
                                                 .lineLimit(1)
@@ -93,10 +93,10 @@ struct PlaylistsView: View {
                 .background(palette.background.ignoresSafeArea())
             }
         }
-        .alert("新建歌单", isPresented: $showCreateAlert) {
-            TextField("输入歌单名", text: $draftName)
-            Button("取消", role: .cancel) { draftName = "" }
-            Button("创建") {
+        .alert(strings.createPlaylist, isPresented: $showCreateAlert) {
+            TextField(strings.playlistNamePlaceholder, text: $draftName)
+            Button(strings.cancel, role: .cancel) { draftName = "" }
+            Button(strings.createAction) {
                 if !draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     store.createPlaylist(name: draftName, description: "")
                 }
@@ -104,20 +104,20 @@ struct PlaylistsView: View {
             }
         }
         .alert(
-            "确认删除歌单？",
+            strings.deletePlaylistConfirmTitle,
             isPresented: Binding(
                 get: { pendingDeletePlaylist != nil },
                 set: { if !$0 { pendingDeletePlaylist = nil } }
             ),
             presenting: pendingDeletePlaylist
         ) { target in
-            Button("取消", role: .cancel) { pendingDeletePlaylist = nil }
-            Button("确认删除", role: .destructive) {
+            Button(strings.cancel, role: .cancel) { pendingDeletePlaylist = nil }
+            Button(strings.confirmDelete, role: .destructive) {
                 store.deletePlaylist(target.id)
                 pendingDeletePlaylist = nil
             }
         } message: { target in
-            Text("将删除歌单「\(target.name)」，此操作无法撤销（不会删除本地音频文件）。")
+            Text("\(strings.deletePlaylistWarningPrefix)\(target.name)\(strings.deletePlaylistWarningSuffix)")
         }
     }
 }
@@ -125,6 +125,7 @@ struct PlaylistsView: View {
 /// Spotify 风格歌单详情页：渐变头图 + 居中正方形四宫格封面 + 随机/大圆形播放栏 + 紧凑封面曲目行
 private struct SpotifyPlaylistDetailView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     let playlist: Playlist
     let store: YorushikaAppStore
     let onBack: () -> Void
@@ -180,7 +181,7 @@ private struct SpotifyPlaylistDetailView: View {
                             .scaledToFill()
                             .frame(width: 22, height: 22)
                             .clipShape(Circle())
-                        Text("Yorushika · \(tracks.count) 首歌曲" + (tracks.isEmpty ? "" : " · 约 \(totalMinutes) 分钟"))
+                        Text("Yorushika · \(tracks.count)\(strings.tracksCountSuffix)" + (tracks.isEmpty ? "" : "\(strings.approxMinutesPrefix)\(totalMinutes)\(strings.approxMinutesSuffix)"))
                             .font(.caption)
                             .foregroundStyle(palette.muted)
                     }
@@ -240,11 +241,11 @@ private struct SpotifyPlaylistDetailView: View {
                 if showAddPicker {
                     let candidates = store.tracks.filter { !playlist.trackIds.contains($0.id) }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("从本地曲库添加")
+                        Text(strings.addFromLocalLibrary)
                             .font(.headline)
                             .foregroundStyle(palette.text)
                         if candidates.isEmpty {
-                            Text("所有本地曲目均已在此歌单中。")
+                            Text(strings.allTracksInPlaylist)
                                 .font(.subheadline)
                                 .foregroundStyle(palette.muted)
                         } else {
@@ -274,7 +275,7 @@ private struct SpotifyPlaylistDetailView: View {
                 }
 
                 if tracks.isEmpty {
-                    Text("歌单暂无歌曲，点击上方「+」从本地曲库添加。")
+                    Text(strings.playlistEmptyTracksHint)
                         .font(.subheadline)
                         .foregroundStyle(palette.muted)
                         .padding(18)
@@ -305,7 +306,7 @@ private struct SpotifyPlaylistDetailView: View {
                                 .buttonStyle(.plain)
 
                                 Menu {
-                                    Button("移出歌单", role: .destructive) {
+                                    Button(strings.removeFromPlaylist, role: .destructive) {
                                         store.removeTrack(track.id, from: playlist.id)
                                     }
                                 } label: {

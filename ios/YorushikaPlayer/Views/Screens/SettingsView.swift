@@ -19,10 +19,10 @@ struct SettingsView: View {
                 settingsGroup(title: strings.groupPlayback) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("记住播放进度")
+                            Text(strings.rememberProgress)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(palette.text.opacity(0.88))
-                            Text("下次打开时从原位置待播，不会自动播放。")
+                            Text(strings.rememberProgressSubtitle)
                                 .font(.caption)
                                 .foregroundStyle(palette.muted)
                         }
@@ -39,35 +39,35 @@ struct SettingsView: View {
 
                     rowDivider
                     navRow(
-                        title: "睡眠定时",
-                        subtitle: store.sleepTimerMinutes == 0 ? "未开启" : "\(store.sleepTimerMinutes) 分钟后停止"
+                        title: strings.sleepTimer,
+                        subtitle: strings.sleepTimerValue(store.sleepTimerMinutes)
                     ) { store.cycleSleepTimer() }
 
                     rowDivider
                     navRow(
-                        title: "默认播放模式",
-                        subtitle: store.playbackMode.label
+                        title: strings.defaultPlaybackMode,
+                        subtitle: strings.label(for: store.playbackMode)
                     ) { store.cyclePlaybackMode() }
                 }
 
                 settingsGroup(title: strings.groupLyricsDisplay) {
-                    navRow(title: "竖屏默认页", subtitle: store.portraitDefaultPage.rawValue) {
+                    navRow(title: strings.portraitDefaultPage, subtitle: strings.label(for: store.portraitDefaultPage)) {
                         store.cyclePortraitDefaultPage()
                     }
                     rowDivider
-                    navRow(title: "普通歌词字号", subtitle: store.lyricFontScale.rawValue) {
+                    navRow(title: strings.lyricFontSize, subtitle: strings.label(for: store.lyricFontScale)) {
                         store.cycleLyricFontScale()
                     }
                 }
 
                 settingsGroup(title: strings.groupLocalLibrary) {
-                    navRow(title: "刷新 FLAC 标签与封面", subtitle: "只读已导入副本，不修改音频或歌单。") {
+                    navRow(title: strings.refreshFlacMetadata, subtitle: strings.refreshFlacSubtitle) {
                         store.refreshLocalMetadata()
                     }
                 }
 
                 settingsGroup(title: strings.groupAppearance) {
-                    navRow(title: "主题", subtitle: store.themePreset.label) {
+                    navRow(title: strings.themeTitle, subtitle: strings.label(for: store.themePreset)) {
                         withAnimation(.easeInOut(duration: 0.2)) { themeExpanded.toggle() }
                     }
                     if themeExpanded {
@@ -79,10 +79,10 @@ struct SettingsView: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(preset.label)
+                                        Text(strings.label(for: preset))
                                             .font(.subheadline.weight(.medium))
                                             .foregroundStyle(store.themePreset == preset ? palette.primary : palette.text)
-                                        Text(preset.subtitle)
+                                        Text(strings.subtitle(for: preset))
                                             .font(.caption)
                                             .foregroundStyle(palette.muted)
                                     }
@@ -122,7 +122,7 @@ struct SettingsView: View {
                     .padding(.vertical, 14)
 
                     rowDivider
-                    navRow(title: strings.playbackScene, subtitle: store.playbackScene.label) {
+                    navRow(title: strings.playbackScene, subtitle: strings.label(for: store.playbackScene)) {
                         store.cyclePlaybackScene()
                     }
 

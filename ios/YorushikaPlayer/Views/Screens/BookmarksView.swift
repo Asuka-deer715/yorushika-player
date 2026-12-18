@@ -3,6 +3,7 @@ import YorushikaCore
 
 struct BookmarksView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     let store: YorushikaAppStore
     let onBack: () -> Void
 
@@ -17,14 +18,14 @@ struct BookmarksView: View {
                             .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
-                    Text("留住的一句")
+                    Text(strings.bookmarksTitle)
                         .font(.system(.title3).weight(.bold))
                         .foregroundStyle(palette.text)
                     Spacer()
                 }
 
                 if store.bookmarks.isEmpty {
-                    Text("还没有收藏的歌词句子。在播放页点击书签图标即可留住触动你的一句。")
+                    Text(strings.bookmarksEmptyHint)
                         .font(.subheadline)
                         .foregroundStyle(palette.muted)
                         .padding(20)

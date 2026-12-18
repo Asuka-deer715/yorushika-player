@@ -4,6 +4,7 @@ import YorushikaCore
 /// 播放页：iPhone 竖屏支持点击歌词卡展开全屏沉浸歌词；iPad 宽屏自动分栏（左封面控播 + 右全高歌词）
 struct NowPlayingView: View {
     @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.yorushikaStrings) private var strings
     @Environment(\.horizontalSizeClass) private var sizeClass
     let store: YorushikaAppStore
     let onImportLyrics: () -> Void
@@ -70,7 +71,7 @@ struct NowPlayingView: View {
                     Spacer()
 
                     VStack(spacing: 2) {
-                        Text(fullScreenLyrics ? (track?.title ?? "歌词") : (release?.title ?? "正在播放"))
+                        Text(fullScreenLyrics ? (track?.title ?? strings.lyricsTitle) : (release?.title ?? strings.nowPlayingTitle))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(palette.text)
                             .lineLimit(1)
@@ -154,7 +155,7 @@ struct NowPlayingView: View {
 
                 if !store.onlineLyricResults.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("在线歌词候选（点击套用）")
+                        Text(strings.onlineLyricsCandidatesTitle)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.primary)
                         ForEach(store.onlineLyricResults.prefix(3)) { cand in
@@ -167,7 +168,7 @@ struct NowPlayingView: View {
                                         .foregroundStyle(palette.text)
                                         .lineLimit(1)
                                     Spacer()
-                                    Text(cand.syncedLrc.isEmpty ? "纯文本" : "同步 LRC")
+                                    Text(cand.syncedLrc.isEmpty ? strings.plainTextBadge : strings.syncedLrcBadge)
                                         .font(.caption2)
                                         .foregroundStyle(palette.primary)
                                 }
@@ -211,7 +212,7 @@ struct NowPlayingView: View {
                 VStack(spacing: 0) {
                     if let lyrics, !lyrics.lines.isEmpty {
                         HStack {
-                            Text("歌词 · 点击展开全屏")
+                            Text(strings.lyricsTapExpand)
                                 .font(.caption)
                                 .foregroundStyle(palette.muted)
                             Spacer()
@@ -246,11 +247,11 @@ struct NowPlayingView: View {
                         }
                     } else {
                         VStack(spacing: 8) {
-                            Text("暂无歌词")
+                            Text(strings.noLyrics)
                                 .font(.subheadline)
                                 .foregroundStyle(palette.muted)
                             if track != nil {
-                                Button("导入本地 LRC 歌词", action: onImportLyrics)
+                                Button(strings.importLocalLrc, action: onImportLyrics)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(palette.primary)
                             }
@@ -281,11 +282,11 @@ struct NowPlayingView: View {
     private func trackHeader(track: MediaTrack?) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(track?.title ?? "尚未选择曲目")
+                Text(track?.title ?? strings.noTrackSelected)
                     .font(.system(.title3, design: .serif).weight(.semibold))
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
-                Text(track?.artist ?? "在曲库导入本地音频后开始播放")
+                Text(track?.artist ?? strings.importAudioPrompt)
                     .font(.subheadline)
                     .foregroundStyle(palette.muted)
                     .lineLimit(1)
@@ -321,7 +322,7 @@ struct NowPlayingView: View {
         if let lyrics, !lyrics.lines.isEmpty {
             VStack(spacing: 8) {
                 HStack {
-                    Text(String(format: "歌词偏移 %.1fs", lyrics.offsetSeconds))
+                    Text("\(strings.lyricsOffsetLabel) \(String(format: "%.1fs", lyrics.offsetSeconds))")
                         .font(.caption)
                         .foregroundStyle(palette.muted)
                     Spacer()
@@ -349,11 +350,11 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 10) {
-                Text("暂无歌词")
+                Text(strings.noLyrics)
                     .font(.headline)
                     .foregroundStyle(palette.muted)
                 if track != nil {
-                    Button("导入本地 LRC 歌词", action: onImportLyrics)
+                    Button(strings.importLocalLrc, action: onImportLyrics)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
