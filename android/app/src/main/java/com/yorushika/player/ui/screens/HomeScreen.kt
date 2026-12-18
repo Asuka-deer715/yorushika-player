@@ -88,7 +88,7 @@ fun HomeScreen(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = "为喜欢的声音留一个位置",
+                            text = strings.homeTagline,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -105,12 +105,12 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "让故事，在旋律里继续",
+                        text = strings.homeHeroTitle,
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "本地音乐优先，支持 AndroidX Media3 后台播放、LRC 同步歌词与夜鹿作品目录归类。",
+                        text = strings.homeHeroSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -122,7 +122,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("导入本地音乐")
+                            Text(strings.importAudio)
                         }
                         OutlinedButton(
                             onClick = onOpenFavorites,
@@ -130,7 +130,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("我喜欢 (${state.likedTracks.size})")
+                            Text("${strings.favorites} (${state.likedTracks.size})")
                         }
                     }
                 }
@@ -142,9 +142,9 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                StatChip(label = "本地曲目", value = "${state.tracks.size}", modifier = Modifier.weight(1f))
-                StatChip(label = "个人歌单", value = "${state.playlists.size}", modifier = Modifier.weight(1f))
-                StatChip(label = "收录作品", value = "${CatalogData.releases.size}", modifier = Modifier.weight(1f))
+                StatChip(label = strings.statTracks, value = "${state.tracks.size}", modifier = Modifier.weight(1f))
+                StatChip(label = strings.statPlaylists, value = "${state.playlists.size}", modifier = Modifier.weight(1f))
+                StatChip(label = strings.statReleases, value = "${CatalogData.releases.size}", modifier = Modifier.weight(1f))
             }
         }
 
@@ -166,7 +166,7 @@ fun HomeScreen(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(strings.storyTimeline, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             Text(
-                                "${state.unlockedChapterIds.size} 篇",
+                                "${state.unlockedChapterIds.size} ${strings.unitChapters}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -184,7 +184,7 @@ fun HomeScreen(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(strings.galleryTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             Text(
-                                "${state.galleryItems.size} 张",
+                                "${state.galleryItems.size} ${strings.unitPhotos}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -207,7 +207,7 @@ fun HomeScreen(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(strings.mvLibrary, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             Text(
-                                "${state.mvItems.size} 部",
+                                "${state.mvItems.size} ${strings.unitVideos}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -223,9 +223,9 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.surface,
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("在线三平台", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            Text(strings.onlineSources, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             Text(
-                                state.sourcePriority.joinToString("·") { it.shortLabel },
+                                state.sourcePriority.joinToString("·") { strings.platformShortLabel(it) },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -258,20 +258,20 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "留住的一句",
+                            text = strings.bookmarksTitle,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = latestBookmark?.let { "「${it.lineText}」" } ?: "在播放页收藏你喜欢的歌词句子",
+                            text = latestBookmark?.let { "「${it.lineText}」" } ?: strings.bookmarkEmptyPrompt,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (latestBookmark != null) {
                             Text(
-                                text = "${latestBookmark.trackTitle} · 点击跳回此句",
+                                text = "${latestBookmark.trackTitle} · ${strings.tapToJumpBookmark}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -281,7 +281,7 @@ fun HomeScreen(
                         onClick = { onOpenSecondary(SecondaryDestination.BOOKMARKS) },
                         modifier = Modifier.testTag("home_open_bookmarks"),
                     ) {
-                        Text("全部 (${state.bookmarks.size})")
+                        Text("${strings.all} (${state.bookmarks.size})")
                     }
                 }
             }
@@ -289,7 +289,7 @@ fun HomeScreen(
 
         item {
             Text(
-                text = "夜鹿作品选集",
+                text = strings.featuredReleases,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -323,7 +323,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "${release.year} · ${release.tracks.size} 曲",
+                                text = "${release.year} · ${release.tracks.size} ${strings.unitTracksShort}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -335,7 +335,7 @@ fun HomeScreen(
 
         item {
             Text(
-                text = if (state.tracks.isEmpty()) "开始你的本地收藏" else "最近添加",
+                text = if (state.tracks.isEmpty()) strings.startCollection else strings.recentlyAdded,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -360,7 +360,7 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "尚未导入本地歌曲，点击上方「导入本地音乐」选择 FLAC / MP3 / M4A 文件。",
+                            text = strings.homeEmptyHint,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -385,7 +385,7 @@ fun HomeScreen(
                             Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "播放", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = strings.play, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

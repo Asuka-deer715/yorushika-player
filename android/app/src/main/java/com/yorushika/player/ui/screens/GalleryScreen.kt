@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.ui.theme.coverDrawableForKey
 
@@ -50,6 +51,7 @@ fun GalleryScreen(
     onToggleFavorite: (String) -> Unit,
     onOpenRelease: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var favoritesOnly by remember { mutableStateOf(false) }
     val items = state.galleryItems.filter { !favoritesOnly || it.favorite }
 
@@ -68,23 +70,23 @@ fun GalleryScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("gallery_back")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                     }
-                    Text("夜鹿画廊", style = MaterialTheme.typography.titleLarge)
+                    Text(strings.galleryTitle, style = MaterialTheme.typography.titleLarge)
                 }
                 Button(onClick = onImportImage, modifier = Modifier.testTag("gallery_import_button")) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("添加图片")
+                    Text(strings.galleryAddImage)
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("全部 (${state.galleryItems.size})") })
+                FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("${strings.all} (${state.galleryItems.size})") })
                 FilterChip(
                     selected = favoritesOnly,
                     onClick = { favoritesOnly = true },
-                    label = { Text("收藏 (${state.galleryItems.count { it.favorite }})") },
+                    label = { Text("${strings.galleryFavorites} (${state.galleryItems.count { it.favorite }})") },
                     modifier = Modifier.testTag("gallery_filter_favorites"),
                 )
             }
@@ -117,7 +119,7 @@ fun GalleryScreen(
                         Text(item.subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (item.releaseId != null) {
                             Spacer(Modifier.height(4.dp))
-                            Text("点击查看关联作品", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(strings.galleryViewRelease, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     IconButton(
@@ -126,7 +128,7 @@ fun GalleryScreen(
                     ) {
                         Icon(
                             imageVector = if (item.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "收藏",
+                            contentDescription = strings.galleryFavorites,
                             tint = if (item.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

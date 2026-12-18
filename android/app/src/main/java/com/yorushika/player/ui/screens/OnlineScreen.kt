@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
@@ -76,6 +77,7 @@ fun OnlineScreen(
     onSaveCredential: (OnlinePlatform, String, String, String) -> Unit,
     onClearCredential: (OnlinePlatform) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var playlistIdInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
     var editingCredentialPlatform by remember { mutableStateOf<OnlinePlatform?>(null) }
@@ -96,10 +98,10 @@ fun OnlineScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack, modifier = Modifier.testTag("online_back")) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                         }
                         Text(
-                            text = "在线三平台",
+                            text = strings.onlineSources,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
@@ -110,7 +112,7 @@ fun OnlineScreen(
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("顺位与凭据")
+                        Text(strings.onlineRoutingButton)
                     }
                 }
             }
@@ -126,7 +128,8 @@ fun OnlineScreen(
                             selected = state.onlineActivePlatform == platform,
                             onClick = { onSelectPlatform(platform) },
                             label = {
-                                Text(if (connected) "${platform.shortLabel} · 已连" else platform.shortLabel)
+                                val shortName = strings.platformShortLabel(platform)
+                                Text(if (connected) "$shortName · ${strings.onlineConnectedShort}" else shortName)
                             },
                             modifier = Modifier.testTag("online_platform_${platform.name}"),
                         )
@@ -148,12 +151,14 @@ fun OnlineScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "多音源顺位与自动容灾切源",
+                                text = strings.onlineRoutingTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                             )
                             Text(
-                                text = "当前顺位：${state.sourcePriority.joinToString(" → ") { it.shortLabel }}（主源受限时自动切至下一可用平台）",
+                                text = strings.formatCurrentPriority(
+                                    state.sourcePriority.joinToString(" → ") { strings.platformShortLabel(it) },
+                                ) + strings.onlineRoutingHintSuffix,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -162,7 +167,7 @@ fun OnlineScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("严格按手动顺位优先", style = MaterialTheme.typography.bodyMedium)
+                                Text(strings.onlineRespectOrder, style = MaterialTheme.typography.bodyMedium)
                                 Switch(
                                     checked = state.respectUserSourceOrder,
                                     onCheckedChange = onToggleRespectOrder,
@@ -177,12 +182,12 @@ fun OnlineScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "${index + 1}. ${platform.label}",
+                                        text = "${index + 1}. ${strings.platformLabel(platform)}",
                                         style = MaterialTheme.typography.titleSmall,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = if (acc?.connected == true) acc.nickname.ifEmpty { "已连接" } else "游客",
+                                        text = if (acc?.connected == true) acc.nickname.ifEmpty { strings.onlineConnected } else strings.onlineGuest,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (acc?.connected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -190,21 +195,21 @@ fun OnlineScreen(
                                         onClick = { editingCredentialPlatform = platform },
                                         modifier = Modifier.testTag("online_cred_${platform.name}"),
                                     ) {
-                                        Icon(Icons.Rounded.Key, contentDescription = "配置凭据", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Key, contentDescription = strings.configureCredential, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onMovePriority(platform, -1) },
                                         enabled = index > 0,
                                         modifier = Modifier.testTag("online_move_up_${platform.name}"),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = strings.moveUp, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onMovePriority(platform, 1) },
                                         enabled = index < state.sourcePriority.lastIndex,
                                         modifier = Modifier.testTag("online_move_down_${platform.name}"),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = strings.moveDown, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -222,7 +227,7 @@ fun OnlineScreen(
                     OutlinedTextField(
                         value = state.onlineQuery,
                         onValueChange = onQueryChange,
-                        label = { Text("在 ${state.onlineActivePlatform.shortLabel} 搜索歌曲") },
+                        label = { Text(strings.formatSearchOnPlatform(strings.platformShortLabel(state.onlineActivePlatform))) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -233,7 +238,7 @@ fun OnlineScreen(
                         enabled = !state.onlineLoading,
                         modifier = Modifier.testTag("online_search_button"),
                     ) {
-                        Icon(Icons.Rounded.Search, contentDescription = "搜索")
+                        Icon(Icons.Rounded.Search, contentDescription = strings.search)
                     }
                 }
             }
@@ -249,7 +254,7 @@ fun OnlineScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "在线歌单导入",
+                            text = strings.onlinePlaylistImportTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                         )
@@ -261,7 +266,7 @@ fun OnlineScreen(
                             OutlinedTextField(
                                 value = playlistIdInput,
                                 onValueChange = { playlistIdInput = it },
-                                label = { Text("输入${state.onlineActivePlatform.shortLabel}歌单 ID") },
+                                label = { Text(strings.formatEnterPlaylistId(strings.platformShortLabel(state.onlineActivePlatform))) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -272,7 +277,7 @@ fun OnlineScreen(
                                 enabled = playlistIdInput.isNotBlank() && !state.onlineLoading,
                                 modifier = Modifier.testTag("online_playlist_fetch_button"),
                             ) {
-                                Text("加载")
+                                Text(strings.onlineLoadButton)
                             }
                         }
                         state.onlinePlaylists.forEach { pl ->
@@ -285,13 +290,14 @@ fun OnlineScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${pl.name} (${pl.platform.shortLabel})",
+                                        text = "${pl.name} (${strings.platformShortLabel(pl.platform)})",
                                         style = MaterialTheme.typography.titleSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${pl.tracks.size} 首曲目" + if (pl.creator.isNotBlank()) " · ${pl.creator}" else "",
+                                        text = strings.formatTracksCount(pl.tracks.size.takeIf { it > 0 } ?: pl.trackCount) +
+                                            if (pl.creator.isNotBlank()) " · ${pl.creator}" else "",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -302,7 +308,7 @@ fun OnlineScreen(
                                 ) {
                                     Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("导入本地")
+                                    Text(strings.onlineImportLocalButton)
                                 }
                             }
                         }
@@ -313,7 +319,7 @@ fun OnlineScreen(
             if (state.onlineSearchResults.isNotEmpty()) {
                 item {
                     Text(
-                        text = "搜索结果 (${state.onlineSearchResults.size})",
+                        text = "${strings.onlineSearchResultsTitle} (${state.onlineSearchResults.size})",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -345,14 +351,14 @@ fun OnlineScreen(
                                     if (track.feeLimited) {
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = "受限·可切源",
+                                            text = strings.onlineFeeLimitedTag,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
                                 }
                                 Text(
-                                    text = "${track.artist} · ${track.platform.shortLabel}" + if (track.album.isNotBlank()) " · ${track.album}" else "",
+                                    text = "${track.artist} · ${strings.platformShortLabel(track.platform)}" + if (track.album.isNotBlank()) " · ${track.album}" else "",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -361,7 +367,7 @@ fun OnlineScreen(
                             }
                             Icon(
                                 Icons.Rounded.PlayArrow,
-                                contentDescription = "智能切源播放",
+                                contentDescription = strings.play,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -411,25 +417,25 @@ fun OnlineScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "${credPlatform.label} 凭据与接口",
+                                text = "${strings.platformLabel(credPlatform)}${strings.onlineCredTitleSuffix}",
                                 style = MaterialTheme.typography.titleLarge,
                             )
                             Text(
-                                text = "Cookie 通过 Android Keystore AES-256-GCM 加密保存在本机。",
+                                text = strings.onlineCredKeystoreHint,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             OutlinedTextField(
                                 value = nickname,
                                 onValueChange = { nickname = it },
-                                label = { Text("账号备注（可选）") },
+                                label = { Text(strings.onlineCredNicknameHint) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
                                 value = cookie,
                                 onValueChange = { cookie = it },
-                                label = { Text("Cookie / Token") },
+                                label = { Text(strings.onlineCredCookieHint) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -438,7 +444,7 @@ fun OnlineScreen(
                             OutlinedTextField(
                                 value = apiUrl,
                                 onValueChange = { apiUrl = it },
-                                label = { Text("自建 API 地址（可选，如 https://...）") },
+                                label = { Text(strings.onlineCredApiUrlHint) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -452,10 +458,10 @@ fun OnlineScreen(
                                         editingCredentialPlatform = null
                                     },
                                 ) {
-                                    Text("清除凭据")
+                                    Text(strings.onlineCredClear)
                                 }
                                 Row {
-                                    TextButton(onClick = { editingCredentialPlatform = null }) { Text("取消") }
+                                    TextButton(onClick = { editingCredentialPlatform = null }) { Text(strings.cancel) }
                                     Spacer(Modifier.width(6.dp))
                                     Button(
                                         onClick = {
@@ -464,7 +470,7 @@ fun OnlineScreen(
                                         },
                                         modifier = Modifier.testTag("online_cred_save"),
                                     ) {
-                                        Text("加密保存")
+                                        Text(strings.onlineCredSave)
                                     }
                                 }
                             }

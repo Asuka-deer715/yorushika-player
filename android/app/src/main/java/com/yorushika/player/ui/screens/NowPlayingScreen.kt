@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlayerUiState
@@ -92,6 +93,7 @@ fun NowPlayingScreen(
     onOpenLinkedMv: (String) -> Unit = {},
     onSwitchOnlineSource: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
     val track = state.currentTrack
     val linkedMv = track?.let { t -> state.mvItems.firstOrNull { it.linkedTrackId == t.id } }
     val release = track?.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
@@ -151,11 +153,11 @@ fun NowPlayingScreen(
                         },
                         modifier = Modifier.testTag("now_playing_collapse"),
                     ) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起播放页")
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = strings.collapsePlayer)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (fullScreenLyrics) (track?.title ?: "歌词") else (release?.title ?: "正在播放"),
+                            text = if (fullScreenLyrics) (track?.title ?: strings.lyricsTitle) else (release?.title ?: strings.nowPlayingHeader),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -177,7 +179,7 @@ fun NowPlayingScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = "切源 (${state.activeOnlinePlatform.shortLabel})",
+                                    contentDescription = "${strings.switchSourceAction} (${strings.platformShortLabel(state.activeOnlinePlatform)})",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -189,7 +191,7 @@ fun NowPlayingScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Movie,
-                                    contentDescription = "播放关联 MV",
+                                    contentDescription = strings.playLinkedMv,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -200,7 +202,7 @@ fun NowPlayingScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "切换播放场景 (${state.playbackScene.label})",
+                                contentDescription = "${strings.switchSceneAction} (${strings.playbackSceneLabel(state.playbackScene)})",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -210,7 +212,7 @@ fun NowPlayingScreen(
                         ) {
                             Icon(
                                 imageVector = if (fullScreenLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                                contentDescription = if (fullScreenLyrics) "返回封面" else "展开全屏歌词",
+                                contentDescription = if (fullScreenLyrics) strings.returnToCover else strings.expandLyrics,
                                 tint = if (fullScreenLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                             )
                         }
@@ -219,14 +221,14 @@ fun NowPlayingScreen(
                             enabled = track != null && !state.onlineLyricLoading,
                             modifier = Modifier.testTag("now_playing_search_online_lyrics"),
                         ) {
-                            Icon(Icons.Rounded.CloudDownload, contentDescription = "搜索在线歌词")
+                            Icon(Icons.Rounded.CloudDownload, contentDescription = strings.searchOnlineLyrics)
                         }
                         IconButton(
                             onClick = onImportLyrics,
                             enabled = track != null,
                             modifier = Modifier.testTag("now_playing_import_lyrics"),
                         ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = "导入 LRC 歌词")
+                            Icon(Icons.Rounded.FileOpen, contentDescription = strings.importLrcLyrics)
                         }
                     }
                 }
@@ -240,7 +242,7 @@ fun NowPlayingScreen(
                         .padding(vertical = 6.dp),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("在线歌词候选（点击应用）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(strings.onlineLyricsCandidates, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         state.onlineLyricResults.take(3).forEach { candidate ->
                             Row(
                                 modifier = Modifier
@@ -258,7 +260,7 @@ fun NowPlayingScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = if (candidate.syncedLrc.isNotBlank()) "同步" else "纯文本",
+                                    text = if (candidate.syncedLrc.isNotBlank()) strings.syncedTag else strings.plainTag,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -279,10 +281,10 @@ fun NowPlayingScreen(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("暂无歌词", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(strings.noLyricsYet, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                         if (track != null) {
-                            OutlinedButton(onClick = onImportLyrics) { Text("导入本地 LRC 歌词") }
+                            OutlinedButton(onClick = onImportLyrics) { Text(strings.importLocalLrcButton) }
                         }
                     }
                 } else {
@@ -300,7 +302,7 @@ fun NowPlayingScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "歌词偏移 ${lyrics.offsetMs / 1000.0}s",
+                                text = strings.formatLyricsOffset(lyrics.offsetMs / 1000.0),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -311,7 +313,7 @@ fun NowPlayingScreen(
                                         onClick = { onBookmarkActiveLine(currentLine.text, currentLine.timeMs ?: state.positionMs) },
                                         modifier = Modifier.testTag("now_playing_bookmark_line"),
                                     ) {
-                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "留住这句")
+                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = strings.bookmarkThisLine)
                                     }
                                     IconButton(
                                         onClick = {
@@ -321,7 +323,7 @@ fun NowPlayingScreen(
                                         },
                                         modifier = Modifier.testTag("now_playing_share_card"),
                                     ) {
-                                        Icon(Icons.Rounded.Share, contentDescription = "生成歌词分享卡片")
+                                        Icon(Icons.Rounded.Share, contentDescription = strings.shareLyricCard)
                                     }
                                 }
                                 TextButton(
@@ -403,13 +405,13 @@ fun NowPlayingScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = track?.title ?: "尚未选择曲目",
+                            text = track?.title ?: strings.noTrackSelected,
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = track?.artist ?: "在曲库导入本地音频后开始播放",
+                            text = track?.artist ?: strings.importInLibraryToPlay,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -423,7 +425,7 @@ fun NowPlayingScreen(
                         ) {
                             Icon(
                                 imageVector = if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = if (track.liked) "取消喜欢" else "喜欢",
+                                contentDescription = if (track.liked) strings.unlike else strings.like,
                                 tint = if (track.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -451,14 +453,14 @@ fun NowPlayingScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = "暂无歌词",
+                                text = strings.noLyricsYet,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(8.dp))
                             if (track != null) {
                                 OutlinedButton(onClick = onImportLyrics) {
-                                    Text("导入本地 LRC 歌词")
+                                    Text(strings.importLocalLrcButton)
                                 }
                             }
                         }
@@ -472,7 +474,7 @@ fun NowPlayingScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "歌词 · 点击展开全屏",
+                                    text = strings.lyricsTapToExpand,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -553,10 +555,10 @@ fun NowPlayingScreen(
                         PlaybackMode.SHUFFLE -> Icons.Rounded.Shuffle
                         else -> Icons.Rounded.Repeat
                     }
-                    Icon(icon, contentDescription = state.playbackMode.label)
+                    Icon(icon, contentDescription = strings.playbackModeLabel(state.playbackMode))
                 }
                 IconButton(onClick = onSkipPrevious, modifier = Modifier.testTag("now_playing_prev")) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", modifier = Modifier.size(32.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = strings.previous, modifier = Modifier.size(32.dp))
                 }
                 FilledIconButton(
                     onClick = onTogglePlayPause,
@@ -567,12 +569,12 @@ fun NowPlayingScreen(
                 ) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.isPlaying) "暂停" else "播放",
+                        contentDescription = if (state.isPlaying) strings.pause else strings.play,
                         modifier = Modifier.size(32.dp),
                     )
                 }
                 IconButton(onClick = onSkipNext, modifier = Modifier.testTag("now_playing_next")) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", modifier = Modifier.size(32.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = strings.next, modifier = Modifier.size(32.dp))
                 }
                 Spacer(Modifier.width(48.dp))
             }

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.PlayerUiState
@@ -39,6 +40,7 @@ fun BookmarksScreen(
     onPlayBookmark: (LyricBookmark) -> Unit,
     onDeleteBookmark: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -49,13 +51,13 @@ fun BookmarksScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("bookmarks_back")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                 }
-                Text("留住的一句", style = MaterialTheme.typography.titleLarge)
+                Text(strings.bookmarksTitle, style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "收藏你心动的歌词瞬间，点击即可跳回原曲对应秒数继续聆听。",
+                text = strings.bookmarksSubtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -69,7 +71,7 @@ fun BookmarksScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "还没有收藏的歌词。在全屏播放页点击「留住这句」即可保存。",
+                        text = strings.bookmarksEmptyHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(18.dp),
@@ -104,10 +106,10 @@ fun BookmarksScreen(
                             )
                         }
                         IconButton(onClick = { onPlayBookmark(bookmark) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "跳到此句播放", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = strings.jumpToLinePlay, tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除书签")
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.deleteBookmark)
                         }
                     }
                 }

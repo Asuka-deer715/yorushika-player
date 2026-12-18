@@ -83,13 +83,13 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "记住播放进度",
+                            text = strings.rememberProgressTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "下次打开时从原位置待播，不会自动播放。",
+                            text = strings.rememberProgressSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -110,15 +110,15 @@ fun SettingsScreen(
                 }
                 SettingsDivider()
                 SettingsNavRow(
-                    title = "睡眠定时",
-                    subtitle = if (state.sleepTimerMinutes == 0) "未开启" else "${state.sleepTimerMinutes} 分钟后停止",
+                    title = strings.sleepTimerTitle,
+                    subtitle = if (state.sleepTimerMinutes == 0) strings.sleepTimerOff else strings.formatSleepTimerMins(state.sleepTimerMinutes),
                     tag = "settings_sleep_timer",
                     onClick = onCycleSleepTimer,
                 )
                 SettingsDivider()
                 SettingsNavRow(
-                    title = "默认播放模式",
-                    subtitle = state.playbackMode.label,
+                    title = strings.defaultPlaybackModeTitle,
+                    subtitle = strings.playbackModeLabel(state.playbackMode),
                     tag = "settings_cycle_mode",
                     onClick = onCyclePlaybackMode,
                 )
@@ -126,17 +126,17 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsGroup(title = "歌词与显示") {
+            SettingsGroup(title = strings.groupLyricsDisplay) {
                 SettingsNavRow(
-                    title = "竖屏默认页",
-                    subtitle = state.portraitDefaultPage,
+                    title = strings.portraitDefaultPageTitle,
+                    subtitle = strings.portraitPageLabel(state.portraitDefaultPage),
                     tag = "settings_portrait_page",
                     onClick = onCyclePortraitDefaultPage,
                 )
                 SettingsDivider()
                 SettingsNavRow(
-                    title = "普通歌词字号",
-                    subtitle = state.lyricFontScale,
+                    title = strings.lyricFontSizeTitle,
+                    subtitle = strings.lyricScaleLabel(state.lyricFontScale),
                     tag = "settings_lyric_size",
                     onClick = onCycleLyricFontScale,
                 )
@@ -144,10 +144,10 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsGroup(title = "本地曲库") {
+            SettingsGroup(title = strings.groupLocalLibrary) {
                 SettingsNavRow(
-                    title = "刷新 FLAC 标签与封面",
-                    subtitle = "只读已导入副本，不修改音频或歌单。",
+                    title = strings.refreshFlacTitle,
+                    subtitle = strings.refreshFlacSubtitle,
                     tag = "settings_refresh_metadata",
                     onClick = onRefreshMetadata,
                 )
@@ -157,7 +157,7 @@ fun SettingsScreen(
         item {
             SettingsGroup(title = strings.groupAppearance) {
                 SettingsNavRow(
-                    title = "主题",
+                    title = strings.themeTitle,
                     subtitle = state.themePreset.label,
                     tag = "settings_theme_entry",
                     onClick = { themeExpanded = !themeExpanded },
@@ -193,7 +193,7 @@ fun SettingsScreen(
                             if (selected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "已选中",
+                                    contentDescription = strings.selected,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -237,7 +237,7 @@ fun SettingsScreen(
                 SettingsDivider()
                 SettingsNavRow(
                     title = strings.playbackScene,
-                    subtitle = state.playbackScene.label,
+                    subtitle = strings.playbackSceneLabel(state.playbackScene),
                     tag = "settings_playback_scene",
                     onClick = onCyclePlaybackScene,
                 )
@@ -272,7 +272,7 @@ fun SettingsScreen(
                             if (selected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "已选中",
+                                    contentDescription = strings.selected,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yorushika.player.R
 import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.Playlist
@@ -83,6 +84,7 @@ fun PlaylistsScreen(
     onAddTrackToPlaylist: (playlistId: String, trackId: String) -> Unit,
     onRemoveFromPlaylist: (playlistId: String, trackId: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
     val selected = state.selectedPlaylistId?.let { id -> state.playlists.firstOrNull { it.id == id } }
@@ -112,7 +114,7 @@ fun PlaylistsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "个人歌单",
+                        text = strings.playlistsTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -122,7 +124,7 @@ fun PlaylistsScreen(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("新建歌单")
+                        Text(strings.createPlaylist)
                     }
                 }
 
@@ -136,13 +138,13 @@ fun PlaylistsScreen(
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
                             Text(
-                                "还没有个人歌单",
+                                strings.playlistsEmptyTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "点击右上角「新建歌单」，将本地收藏按心情或季节整理。",
+                                text = strings.playlistsEmptyHint,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -154,7 +156,8 @@ fun PlaylistsScreen(
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
                         items(state.playlists, key = { it.id }) { playlist ->
-                            val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+                            val strings = LocalAppStrings.current
+    val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -182,7 +185,7 @@ fun PlaylistsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "${playlist.trackIds.size} 首歌曲" + if (playlist.description.isNotBlank()) " · ${playlist.description}" else "",
+                                            text = strings.formatTracksCount(playlist.trackIds.size) + if (playlist.description.isNotBlank()) " · ${playlist.description}" else "",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -195,7 +198,7 @@ fun PlaylistsScreen(
                                     ) {
                                         Icon(
                                             Icons.Rounded.DeleteOutline,
-                                            contentDescription = "删除歌单",
+                                            contentDescription = strings.delete,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -243,14 +246,14 @@ fun PlaylistsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = "新建歌单",
+                            text = strings.createPlaylist,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         OutlinedTextField(
                             value = name,
                             onValueChange = { name = it },
-                            label = { Text("输入歌单名") },
+                            label = { Text(strings.playlistNameHint) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -260,7 +263,7 @@ fun PlaylistsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            TextButton(onClick = { showCreateDialog = false }) { Text("取消") }
+                            TextButton(onClick = { showCreateDialog = false }) { Text(strings.cancel) }
                             Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = {
@@ -271,7 +274,7 @@ fun PlaylistsScreen(
                                 },
                                 modifier = Modifier.testTag("playlist_confirm_create"),
                             ) {
-                                Text("创建")
+                                Text(strings.createAction)
                             }
                         }
                     }
@@ -316,12 +319,12 @@ fun PlaylistsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "确认删除歌单？",
+                                text = strings.deletePlaylistTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
-                                text = "将删除歌单「${targetDelete.name}」，此操作无法撤销（不会删除本地音频文件）。",
+                                text = strings.formatDeletePlaylistBody(targetDelete.name),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -333,7 +336,7 @@ fun PlaylistsScreen(
                                     onClick = { pendingDeletePlaylist = null },
                                     modifier = Modifier.testTag("playlist_cancel_delete"),
                                 ) {
-                                    Text("取消")
+                                    Text(strings.cancel)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Button(
@@ -343,7 +346,7 @@ fun PlaylistsScreen(
                                     },
                                     modifier = Modifier.testTag("playlist_confirm_delete"),
                                 ) {
-                                    Text("确认删除")
+                                    Text(strings.confirmDelete)
                                 }
                             }
                         }
@@ -365,6 +368,7 @@ private fun SpotifyPlaylistDetailView(
     onAddTrack: (String) -> Unit,
     onRemoveFromPlaylist: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
     val totalMinutes = (tracks.sumOf { it.durationMs.coerceAtLeast(180_000L) } / 60_000L).coerceAtLeast(0L)
     var showAddPicker by remember { mutableStateOf(false) }
@@ -396,10 +400,10 @@ private fun SpotifyPlaylistDetailView(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("playlist_detail_back")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回歌单列表")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除歌单")
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete)
                     }
                 }
 
@@ -447,7 +451,7 @@ private fun SpotifyPlaylistDetailView(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Yorushika · ${tracks.size} 首歌曲" + if (tracks.isNotEmpty()) " · 约 $totalMinutes 分钟" else "",
+                        text = strings.formatPlaylistDuration(tracks.size, totalMinutes),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -465,7 +469,7 @@ private fun SpotifyPlaylistDetailView(
                         IconButton(onClick = { showAddPicker = !showAddPicker }) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                contentDescription = "添加本地歌曲到歌单",
+                                contentDescription = strings.addLocalTracksTitle,
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
@@ -484,7 +488,7 @@ private fun SpotifyPlaylistDetailView(
                         ) {
                             Icon(
                                 Icons.Rounded.Shuffle,
-                                contentDescription = "随机播放",
+                                contentDescription = strings.shufflePlay,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -507,7 +511,7 @@ private fun SpotifyPlaylistDetailView(
                         ) {
                             Icon(
                                 imageVector = if (isPlaylistPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "播放全部",
+                                contentDescription = strings.playAll,
                                 modifier = Modifier.size(30.dp),
                             )
                         }
@@ -527,10 +531,10 @@ private fun SpotifyPlaylistDetailView(
                     color = MaterialTheme.colorScheme.surface,
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("从本地曲库添加", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.addLocalTracksTitle, style = MaterialTheme.typography.titleMedium)
                         if (candidates.isEmpty()) {
                             Text(
-                                "所有本地曲目均已在此歌单中。",
+                                strings.allTracksInPlaylist,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -545,7 +549,7 @@ private fun SpotifyPlaylistDetailView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(candidate.title, style = MaterialTheme.typography.bodyMedium)
-                                    Icon(Icons.Rounded.Add, contentDescription = "添加", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.Add, contentDescription = strings.addAction, tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -557,7 +561,7 @@ private fun SpotifyPlaylistDetailView(
         if (tracks.isEmpty()) {
             item {
                 Text(
-                    text = "歌单暂无歌曲，点击上方「+」从本地曲库添加。",
+                    text = strings.playlistEmptyTracksHint,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -585,6 +589,7 @@ private fun SpotifyTrackRow(
     onToggleLike: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val release = track.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -623,7 +628,7 @@ private fun SpotifyTrackRow(
         IconButton(onClick = onToggleLike) {
             Icon(
                 imageVector = if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (track.liked) "取消喜欢" else "喜欢",
+                contentDescription = if (track.liked) strings.unlike else strings.like,
                 tint = if (track.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
@@ -632,13 +637,13 @@ private fun SpotifyTrackRow(
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
                     Icons.Rounded.MoreVert,
-                    contentDescription = "更多操作",
+                    contentDescription = strings.moreActions,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
-                    text = { Text("移出歌单") },
+                    text = { Text(strings.removeFromPlaylist) },
                     onClick = {
                         menuExpanded = false
                         onRemove()

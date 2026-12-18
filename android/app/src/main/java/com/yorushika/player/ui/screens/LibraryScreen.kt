@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.PlayerUiState
 
@@ -56,6 +57,7 @@ fun LibraryScreen(
     onDeleteTrack: (String) -> Unit,
     onAddTrackToPlaylist: (playlistId: String, trackId: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var trackForPlaylistDialog by remember { mutableStateOf<MediaTrack?>(null) }
 
     Column(
@@ -69,14 +71,14 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("本地曲库", style = MaterialTheme.typography.headlineMedium)
+            Text(strings.libraryTitle, style = MaterialTheme.typography.titleLarge)
             Button(
                 onClick = onImportAudio,
                 modifier = Modifier.testTag("library_import_button"),
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
-                Text("导入")
+                Text(strings.importShort)
             }
         }
 
@@ -88,7 +90,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("library_search_input"),
-            placeholder = { Text("搜索曲名、歌手或专辑") },
+            placeholder = { Text(strings.librarySearchHint) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
@@ -100,12 +102,12 @@ fun LibraryScreen(
             FilterChip(
                 selected = !state.libraryFavoritesOnly,
                 onClick = { if (state.libraryFavoritesOnly) onToggleFavoritesOnly() },
-                label = { Text("全部 (${state.tracks.size})") },
+                label = { Text("${strings.all} (${state.tracks.size})") },
             )
             FilterChip(
                 selected = state.libraryFavoritesOnly,
                 onClick = { if (!state.libraryFavoritesOnly) onToggleFavoritesOnly() },
-                label = { Text("我喜欢 (${state.likedTracks.size})") },
+                label = { Text("${strings.favorites} (${state.likedTracks.size})") },
                 modifier = Modifier.testTag("library_filter_favorites"),
             )
         }
@@ -123,12 +125,12 @@ fun LibraryScreen(
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = if (state.tracks.isEmpty()) "曲库为空" else "没有匹配的歌曲",
+                        text = if (state.tracks.isEmpty()) strings.libraryEmptyTitle else strings.libraryNoMatchTitle,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (state.tracks.isEmpty()) "点击右上角「导入」从本机选择音频文件。" else "试试调整搜索关键词或筛选条件。",
+                        text = if (state.tracks.isEmpty()) strings.libraryEmptyHint else strings.libraryNoMatchHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -176,7 +178,7 @@ fun LibraryScreen(
                             ) {
                                 Icon(
                                     imageVector = if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = if (track.liked) "取消喜欢" else "喜欢",
+                                    contentDescription = if (track.liked) strings.unlike else strings.like,
                                     tint = if (track.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -185,14 +187,14 @@ fun LibraryScreen(
                                     onClick = { trackForPlaylistDialog = track },
                                     modifier = Modifier.testTag("add_playlist_track_${track.id}"),
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "加入歌单")
+                                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = strings.addToPlaylist)
                                 }
                             }
                             IconButton(
                                 onClick = { onDeleteTrack(track.id) },
                                 modifier = Modifier.testTag("delete_track_${track.id}"),
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除")
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete)
                             }
                         }
                     }
@@ -204,7 +206,7 @@ fun LibraryScreen(
     trackForPlaylistDialog?.let { track ->
         AlertDialog(
             onDismissRequest = { trackForPlaylistDialog = null },
-            title = { Text("加入歌单") },
+            title = { Text(strings.addToPlaylist) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.playlists.forEach { playlist ->
@@ -221,7 +223,7 @@ fun LibraryScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { trackForPlaylistDialog = null }) { Text("关闭") }
+                TextButton(onClick = { trackForPlaylistDialog = null }) { Text(strings.close) }
             },
         )
     }

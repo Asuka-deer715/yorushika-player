@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.StoryData
 import com.yorushika.player.ui.theme.coverDrawableForKey
@@ -47,6 +48,7 @@ fun StoryScreen(
     onToggleSkipLock: () -> Unit,
     onOpenRelease: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -62,20 +64,20 @@ fun StoryScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("story_back")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                     }
-                    Text("故事时间线", style = MaterialTheme.typography.titleLarge)
+                    Text(strings.storyTimeline, style = MaterialTheme.typography.titleLarge)
                 }
                 FilterChip(
                     selected = state.skipStoryLock,
                     onClick = onToggleSkipLock,
-                    label = { Text(if (state.skipStoryLock) "已展示全部" else "跳过解锁") },
+                    label = { Text(if (state.skipStoryLock) strings.storyAllShown else strings.storySkipLock) },
                     modifier = Modifier.testTag("story_skip_lock"),
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "聆听对应篇章的歌曲即可自动点亮章节（已解锁 ${state.unlockedChapterIds.size} / ${StoryData.chapters.size}）。",
+                text = strings.formatStoryProgress(state.unlockedChapterIds.size, StoryData.chapters.size),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -105,7 +107,7 @@ fun StoryScreen(
                         )
                         Icon(
                             imageVector = if (unlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                            contentDescription = if (unlocked) "已解锁" else "未解锁",
+                            contentDescription = if (unlocked) strings.storyUnlocked else strings.storyLocked,
                             tint = if (unlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -146,7 +148,7 @@ fun StoryScreen(
                         )
                     } else {
                         Text(
-                            text = "尚未点亮：播放「${chapter.keyTracks.take(2).joinToString(" / ")}」等曲目解锁本篇信笺，或点击右上角跳过解锁。",
+                            text = "${strings.storyUnlockHintPrefix}${chapter.keyTracks.take(2).joinToString(" / ")}${strings.storyUnlockHintSuffix}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

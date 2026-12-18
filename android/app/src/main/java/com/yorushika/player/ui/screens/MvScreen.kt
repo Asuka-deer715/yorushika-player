@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.MvItem
@@ -74,6 +75,7 @@ fun MvScreen(
     onLinkTrack: (mvId: String, trackId: String?) -> Unit,
     loadLyricsForTrack: (String) -> LyricsData?,
 ) {
+    val strings = LocalAppStrings.current
     val activeMv = state.activeMvId?.let { id -> state.mvItems.firstOrNull { it.id == id } }
         ?: state.mvItems.firstOrNull()
     val linkedTrack = activeMv?.linkedTrackId?.let { id -> state.tracks.firstOrNull { it.id == id } }
@@ -95,10 +97,10 @@ fun MvScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("mv_back")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                     }
                     Text(
-                        text = "本地 MV",
+                        text = strings.mvLibrary,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -109,7 +111,7 @@ fun MvScreen(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("导入视频")
+                    Text(strings.mvImportVideo)
                 }
             }
         }
@@ -153,13 +155,13 @@ fun MvScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "尚未导入本地 MV 视频",
+                        text = strings.mvEmptyTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "支持 MP4 / MKV / WebM，导入后可关联音频曲目并在播放时沿用同步歌词。",
+                        text = strings.mvEmptyHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -204,7 +206,7 @@ fun MvScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (mvTrack != null) "已关联音频：${mvTrack.title}" else "未关联音频曲目",
+                                    text = if (mvTrack != null) "${strings.mvLinkedPrefix}${mvTrack.title}" else strings.mvUnlinked,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -216,14 +218,14 @@ fun MvScreen(
                                     onClick = { linkMenuOpen = true },
                                     modifier = Modifier.testTag("mv_link_${mv.id}"),
                                 ) {
-                                    Icon(Icons.Rounded.Link, contentDescription = "关联音频曲目")
+                                    Icon(Icons.Rounded.Link, contentDescription = strings.mvLinkAction)
                                 }
                                 DropdownMenu(
                                     expanded = linkMenuOpen,
                                     onDismissRequest = { linkMenuOpen = false },
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("取消关联") },
+                                        text = { Text(strings.mvUnlinkAction) },
                                         onClick = {
                                             onLinkTrack(mv.id, null)
                                             linkMenuOpen = false
@@ -244,7 +246,7 @@ fun MvScreen(
                                 onClick = { onDeleteMv(mv.id) },
                                 modifier = Modifier.testTag("mv_delete_${mv.id}"),
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除 MV")
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.mvDeleteAction)
                             }
                         }
                     }
@@ -262,6 +264,7 @@ private fun MvVideoStage(
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     var isPlaying by remember(mv.id) { mutableStateOf(false) }
     var positionMs by remember(mv.id) { mutableLongStateOf(0L) }
@@ -342,7 +345,7 @@ private fun MvVideoStage(
                 ) {
                     Icon(
                         imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        contentDescription = if (isFullscreen) "退出全屏" else "全屏播放",
+                        contentDescription = if (isFullscreen) strings.mvExitFullscreen else strings.mvFullscreen,
                         tint = Color.White,
                     )
                 }
@@ -377,7 +380,7 @@ private fun MvVideoStage(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "暂停 MV" else "播放 MV",
+                            contentDescription = if (isPlaying) strings.pause else strings.play,
                             tint = Color.White,
                         )
                     }

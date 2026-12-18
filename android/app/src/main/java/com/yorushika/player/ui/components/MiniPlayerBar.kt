@@ -31,6 +31,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.ui.theme.coverDrawableForKey
 
@@ -42,6 +43,7 @@ fun MiniPlayerBar(
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     val track = state.currentTrack
     val release = track?.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
     val progress = if (state.durationMs > 0L) {
@@ -78,14 +80,14 @@ fun MiniPlayerBar(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track?.title ?: "选择一首，开始聆听",
+                        text = track?.title ?: strings.miniPlaceholderTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = track?.artist ?: "本地音乐 · Yorushika",
+                        text = track?.artist ?: strings.miniPlaceholderArtist,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -98,7 +100,7 @@ fun MiniPlayerBar(
                 ) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.isPlaying) "暂停" else "播放",
+                        contentDescription = if (state.isPlaying) strings.pause else strings.play,
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -108,7 +110,7 @@ fun MiniPlayerBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "下一首",
+                        contentDescription = strings.next,
                     )
                 }
             }

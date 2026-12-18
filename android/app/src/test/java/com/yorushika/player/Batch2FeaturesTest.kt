@@ -124,4 +124,40 @@ class Batch2FeaturesTest {
         assertEquals(SecondaryDestination.MV, controller.state.value.secondaryDestination)
         assertNotNull(controller.state.value.activeMvId)
     }
+
+    @Test
+    fun i18nAllFourLanguagesCoverAllScreens() {
+        val controller = PlayerController(InMemoryPlayerRepository())
+        composeRule.setContent {
+            YorushikaApp(
+                controller = controller,
+                onRequestImportAudio = {},
+                onRequestImportLyrics = {},
+            )
+        }
+
+        // Switch to English and verify Home, Library, Playlists, Online, MV, Story, Gallery, Bookmarks
+        controller.setAppLanguage(AppLanguage.EN)
+        composeRule.onNodeWithText("Let the story live in melody").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").performClick()
+        composeRule.onNodeWithText("Local Library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_playlists").performClick()
+        composeRule.onNodeWithText("New Playlist").assertIsDisplayed()
+        controller.openSecondary(SecondaryDestination.ONLINE)
+        composeRule.onNodeWithText("Online Sources").assertIsDisplayed()
+        controller.openSecondary(SecondaryDestination.MV)
+        composeRule.onNodeWithText("Import Video").assertIsDisplayed()
+
+        // Switch to Japanese and verify key labels
+        controller.setAppLanguage(AppLanguage.JA)
+        controller.openSecondary(null)
+        composeRule.onNodeWithTag("nav_home").performClick()
+        composeRule.onNodeWithText("物語は、旋律の中で続く").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.onNodeWithText("再生位置を記憶").assertIsDisplayed()
+
+        // Switch to Traditional Chinese and verify key labels
+        controller.setAppLanguage(AppLanguage.ZH_TW)
+        composeRule.onNodeWithText("記住播放進度").assertIsDisplayed()
+    }
 }

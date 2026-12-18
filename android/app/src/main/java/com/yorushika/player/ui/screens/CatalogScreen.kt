@@ -137,7 +137,7 @@ fun CatalogScreen(
                     FilterChip(
                         selected = state.catalogCategory == category,
                         onClick = { onSelectCategory(category) },
-                        label = { Text(category.label) },
+                        label = { Text(strings.categoryLabel(category)) },
                         modifier = Modifier.testTag("catalog_cat_${category.name}"),
                     )
                 }
@@ -185,13 +185,13 @@ fun CatalogScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${release.year} · ${release.kind} · ${release.tracks.size} 曲",
+                                text = "${release.year} · ${release.kind} · ${release.tracks.size} ${strings.unitTracksShort}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = if (matchedCount > 0) "本机已匹配 $matchedCount 首" else release.description,
+                                text = if (matchedCount > 0) strings.formatMatchedLocalCount(matchedCount) else release.description,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -320,6 +320,7 @@ private fun ReleaseDetailView(
     onBack: () -> Unit,
     onPlayTrack: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -330,9 +331,9 @@ private fun ReleaseDetailView(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("catalog_detail_back")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回作品目录")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                 }
-                Text("作品详情", style = MaterialTheme.typography.titleMedium)
+                Text(strings.releaseDetailTitle, style = MaterialTheme.typography.titleMedium)
             }
         }
 
@@ -388,13 +389,13 @@ private fun ReleaseDetailView(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(trackTitle, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = if (matchedLocal != null) "本机已匹配 · 点击播放" else "未在本地曲库中找到",
+                            text = if (matchedLocal != null) strings.releaseMatchedTapPlay else strings.releaseNotInLibrary,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (matchedLocal != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (matchedLocal != null) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "播放", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = strings.play, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
                 HorizontalDivider(
