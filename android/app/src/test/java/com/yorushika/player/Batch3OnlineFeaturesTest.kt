@@ -7,10 +7,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.OnlineAccountState
 import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
+import com.yorushika.player.core.OnlineTrackLyrics
 import com.yorushika.player.data.AndroidKeystoreCredentialStore
 import com.yorushika.player.data.InMemoryCredentialStore
 import com.yorushika.player.data.InMemoryPlayerRepository
@@ -56,11 +58,106 @@ class Batch3OnlineFeaturesTest {
         assertEquals(1, kugou.size)
         assertEquals(OnlinePlatform.KUGOU, kugou[0].platform)
 
-        val neteasePlJson = """{"playlist":{"id":888,"name":"夜鹿精选","creator":{"nickname":"Elma"},"trackCount":1,"tracks":[{"id":101,"name":"晴る","ar":[{"name":"ヨルシカ"}],"al":{"name":"二人称"},"dt":270000,"fee":0}]}}"""
+        val neteasePlJson = """{"playlist":{"id":888,"name":"夜鹿精选","coverImgUrl":"http://p2.music.126.net/plcover.jpg","creator":{"nickname":"Elma"},"trackCount":1,"tracks":[{"id":101,"name":"晴る","ar":[{"name":"ヨルシカ"}],"al":{"name":"二人称","picUrl":"http://p2.music.126.net/t101.jpg"},"dt":270000,"fee":0}]}}"""
         val pl = MultiPlatformOnlineMusicService.parseNeteasePlaylistJson(neteasePlJson, "888")
         assertNotNull(pl)
         assertEquals("夜鹿精选", pl!!.name)
+        assertEquals("https://p2.music.126.net/plcover.jpg", pl.coverUrl)
         assertEquals(1, pl.tracks.size)
+        assertEquals("https://p2.music.126.net/t101.jpg", pl.tracks[0].coverUrl)
+    }
+
+    @Test
+    fun neteasePlaylistOver200SongsFetchesAllTracksCoversAndOfficialLyrics() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("yorushika_android.db")
+
+        // Simulate a 250-track Netease playlist where /playlist/detail returns only first 50 inline tracks
+        // and all 250 IDs in `trackIds`, requiring chunked `/api/v3/song/detail` fetches.
+        val inlineTracksJson = (1..50).joinToString(",") { i ->
+            """{"id":$i,"name":"Song $i","ar":[{"name":"Artist $i"}],"al":{"name":"Album $i","picUrl":"http://p2.music.126.net/c$i.jpg"},"dt":210000,"fee":0}"""
+        }
+        val allTrackIdsJson = (1..250).joinToString(",") { i -> """{"id":$i}""" }
+        val playlistDetailJson = """{"playlist":{"id":999,"name":"King_set喜欢的音乐","coverImgUrl":"http://p1.music.126.net/pl_999.jpg","creator":{"nickname":"King_set"},"trackCount":250,"tracks":[$inlineTracksJson],"trackIds":[$allTrackIdsJson]}}"""
+
+        var songDetailCalls = 0
+        val service = MultiPlatformOnlineMusicService(
+            credentialStore = InMemoryCredentialStore(),
+            httpGet = { url, _ ->
+                if (url.contains("fcg_query_lyric_new")) {
+                    """{"lyric":"[00:05.00]I&apos;m a friend","trans":"[00:05.00]我是朋友"}"""
+                } else {
+                    null
+                }
+            },
+            httpPost = { url, _, _ ->
+                when {
+                    url.contains("/eapi/v6/playlist/detail") -> playlistDetailJson
+                    url.contains("/eapi/v3/song/detail") -> {
+                        songDetailCalls++
+                        val start = if (songDetailCalls == 1) 51 else 251
+                        val end = if (songDetailCalls == 1) 250 else 250
+                        val chunk = (start..end).joinToString(",") { i ->
+                            """{"id":$i,"name":"Song $i","ar":[{"name":"Artist $i"}],"al":{"name":"Album $i","picUrl":"http://p2.music.126.net/c$i.jpg"},"dt":210000,"fee":0}"""
+                        }
+                        """{"songs":[$chunk]}"""
+                    }
+                    url.contains("/eapi/song/lyric") -> {
+                        """{"lrc":{"lyric":"[00:00.00]作词: n-buna\n[00:10.00]花に亡霊"},"tlyric":{"lyric":"[00:10.00]花上的亡灵"},"romalrc":{"lyric":"[00:10.00]hana ni bourei"}}"""
+                    }
+                    url.contains("/eapi/song/enhance/player/url/v1") -> {
+                        """{"data":[{"id":250,"url":"http://m701.music.126.net/song250.mp3"}]}"""
+                    }
+                    else -> null
+                }
+            },
+        )
+
+        val fetched = service.fetchPlaylist(OnlinePlatform.NETEASE, "999")
+        assertNotNull(fetched)
+        assertEquals(250, fetched!!.tracks.size)
+        assertEquals("https://p1.music.126.net/pl_999.jpg", fetched.coverUrl)
+        assertEquals("https://p2.music.126.net/c250.jpg", fetched.tracks[249].coverUrl)
+        assertEquals(1, songDetailCalls)
+
+        // Import into SQLite repository, verify all 250 tracks + covers persist across DB reopen
+        val repo1 = SqlitePlayerRepository(context)
+        val controller = PlayerController(repo1, onlineMusicService = service)
+        controller.importOnlinePlaylistToLocal(fetched)
+        assertEquals(250, controller.state.value.tracks.size)
+        assertEquals(250, controller.state.value.playlists.first().trackIds.size)
+        assertEquals("https://p1.music.126.net/pl_999.jpg", controller.state.value.playlists.first().coverUrl)
+
+        // Playing track #250 resolves stream URL, preserves coverUrl, and auto-loads official 3-track lyrics!
+        controller.playTrack("netease:250", queue = controller.state.value.playlists.first().trackIds)
+        val state = controller.state.value
+        assertEquals("netease:250", state.currentTrackId)
+        assertEquals("https://p2.music.126.net/c250.jpg", state.currentTrack?.coverUrl)
+        assertNotNull(state.currentLyrics)
+        assertEquals(2, state.currentLyrics!!.lines.size)
+        assertEquals(1, state.currentLyrics!!.translationLines.size)
+        assertEquals(1, state.currentLyrics!!.romajiLines.size)
+        // Timestamp matching aligns [00:10.00] translation to line index 1 (NOT index 0!)
+        assertEquals(null, LyricsParser.findMatchedText(state.currentLyrics!!.translationLines, state.currentLyrics!!.lines[0].timeMs, 0))
+        assertEquals("花上的亡灵", LyricsParser.findMatchedText(state.currentLyrics!!.translationLines, state.currentLyrics!!.lines[1].timeMs, 1))
+
+        // QQ lyrics HTML entity unescaping + Kugou Base64 decoding
+        val qqLyrics = service.fetchTrackLyrics(OnlineTrack("qq:m1", OnlinePlatform.QQ, "m1", "Heathens", "twenty one pilots"))
+        assertEquals("[00:05.00]I'm a friend", qqLyrics?.lrc)
+        assertEquals("[00:05.00]我是朋友", qqLyrics?.translationLrc)
+
+        val b64 = java.util.Base64.getEncoder().encodeToString("\uFEFF[00:02.00]春泥棒".toByteArray(Charsets.UTF_8))
+        val kgLyrics = MultiPlatformOnlineMusicService.parseKugouLyricsJson("""{"content":"$b64"}""")
+        assertEquals("[00:02.00]春泥棒", kgLyrics?.lrc)
+
+        repo1.close()
+
+        // Reopen SQLite DB and verify covers persisted
+        val repo2 = SqlitePlayerRepository(context)
+        assertEquals(250, repo2.loadTracks().size)
+        assertEquals("https://p2.music.126.net/c250.jpg", repo2.loadTracks().first { it.id == "netease:250" }.coverUrl)
+        assertEquals("https://p1.music.126.net/pl_999.jpg", repo2.loadPlaylists().first().coverUrl)
+        repo2.close()
     }
 
     @Test

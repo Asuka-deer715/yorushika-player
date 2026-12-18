@@ -156,7 +156,9 @@ struct HomeView: View {
                             Button {
                                 store.playTrack(track.id)
                             } label: {
-                                HStack {
+                                HStack(spacing: 12) {
+                                    let rel = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
+                                    SquareCoverImage(assetName: rel?.coverAssetName, size: 44, coverUrl: track.coverUrl)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(track.title)
                                             .font(.system(.subheadline).weight(.medium))

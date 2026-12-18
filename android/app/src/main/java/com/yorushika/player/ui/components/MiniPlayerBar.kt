@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
-import com.yorushika.player.ui.theme.coverDrawableForKey
 
 @Composable
 fun MiniPlayerBar(
@@ -71,11 +70,12 @@ fun MiniPlayerBar(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(
-                    painter = painterResource(coverDrawableForKey(release?.coverKey)),
+                SquareCoverArtwork(
+                    coverUrl = track?.coverUrl,
+                    fallbackCoverKey = release?.coverKey,
                     contentDescription = track?.title ?: "Yorushika",
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.size(44.dp),
+                    maxSizePx = 192,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {

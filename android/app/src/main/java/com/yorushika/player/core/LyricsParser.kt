@@ -52,6 +52,25 @@ object LyricsParser {
         return active
     }
 
+    fun findMatchedText(lines: List<LyricLine>, targetTimeMs: Long?, fallbackIndex: Int): String? {
+        if (lines.isEmpty()) return null
+        if (targetTimeMs != null) {
+            var bestText: String? = null
+            var bestDiff = Long.MAX_VALUE
+            for (line in lines) {
+                val t = line.timeMs ?: continue
+                val diff = kotlin.math.abs(t - targetTimeMs)
+                if (diff <= 450L && diff < bestDiff) {
+                    bestDiff = diff
+                    bestText = line.text
+                }
+            }
+            if (bestText != null) return bestText
+            return null
+        }
+        return lines.getOrNull(fallbackIndex)?.text
+    }
+
     fun formatTimestamp(ms: Long): String {
         val totalSeconds = max(0L, ms / 1000L)
         val minutes = totalSeconds / 60L

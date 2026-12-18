@@ -22,6 +22,7 @@ import com.yorushika.player.core.ThemePreset
 interface PlayerRepository {
     fun loadTracks(): List<MediaTrack>
     fun upsertTrack(track: MediaTrack)
+    fun upsertTracks(tracks: List<MediaTrack>) = tracks.forEach(::upsertTrack)
     fun deleteTrack(trackId: String)
     fun loadPlaylists(): List<Playlist>
     fun upsertPlaylist(playlist: Playlist)
@@ -146,7 +147,7 @@ class InMemoryPlayerRepository(
 }
 
 class SqlitePlayerRepository(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "yorushika_android.db", null, 3),
+    SQLiteOpenHelper(context.applicationContext, "yorushika_android.db", null, 4),
     PlayerRepository {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -161,7 +162,8 @@ class SqlitePlayerRepository(context: Context) :
                 duration_ms INTEGER NOT NULL,
                 liked INTEGER NOT NULL DEFAULT 0,
                 release_id TEXT,
-                added_at_ms INTEGER NOT NULL
+                added_at_ms INTEGER NOT NULL,
+                cover_url TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent(),
         )
@@ -172,7 +174,8 @@ class SqlitePlayerRepository(context: Context) :
                 name TEXT NOT NULL,
                 description TEXT NOT NULL,
                 track_ids TEXT NOT NULL,
-                created_at_ms INTEGER NOT NULL
+                created_at_ms INTEGER NOT NULL,
+                cover_url TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent(),
         )
@@ -259,11 +262,18 @@ class SqlitePlayerRepository(context: Context) :
         if (oldVersion < 3) {
             createV3Tables(db)
         }
+        if (oldVersion < 4) {
+            runCatching { db.execSQL("ALTER TABLE tracks ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE playlists ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''") }
+        }
     }
 
     override fun loadTracks(): List<MediaTrack> {
         val list = mutableListOf<MediaTrack>()
-        readableDatabase.rawQuery("SELECT * FROM tracks ORDER BY added_at_ms ASC", null).use { c ->
+        readableDatabase.rawQuery(
+            "SELECT id, title, artist, album, uri, duration_ms, liked, release_id, added_at_ms, cover_url FROM tracks ORDER BY added_at_ms ASC",
+            null,
+        ).use { c ->
             while (c.moveToNext()) {
                 list += MediaTrack(
                     id = c.getString(0),
@@ -275,6 +285,7 @@ class SqlitePlayerRepository(context: Context) :
                     liked = c.getInt(6) != 0,
                     releaseId = c.getString(7),
                     addedAtMs = c.getLong(8),
+                    coverUrl = c.getString(9).orEmpty(),
                 )
             }
         }
@@ -282,18 +293,35 @@ class SqlitePlayerRepository(context: Context) :
     }
 
     override fun upsertTrack(track: MediaTrack) {
-        val values = ContentValues().apply {
-            put("id", track.id)
-            put("title", track.title)
-            put("artist", track.artist)
-            put("album", track.album)
-            put("uri", track.uri)
-            put("duration_ms", track.durationMs)
-            put("liked", if (track.liked) 1 else 0)
-            put("release_id", track.releaseId)
-            put("added_at_ms", track.addedAtMs)
-        }
+        val values = trackContentValues(track)
         writableDatabase.insertWithOnConflict("tracks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun upsertTracks(tracks: List<MediaTrack>) {
+        if (tracks.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (track in tracks) {
+                db.insertWithOnConflict("tracks", null, trackContentValues(track), SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun trackContentValues(track: MediaTrack): ContentValues = ContentValues().apply {
+        put("id", track.id)
+        put("title", track.title)
+        put("artist", track.artist)
+        put("album", track.album)
+        put("uri", track.uri)
+        put("duration_ms", track.durationMs)
+        put("liked", if (track.liked) 1 else 0)
+        put("release_id", track.releaseId)
+        put("added_at_ms", track.addedAtMs)
+        put("cover_url", track.coverUrl)
     }
 
     override fun deleteTrack(trackId: String) {
@@ -307,7 +335,10 @@ class SqlitePlayerRepository(context: Context) :
 
     override fun loadPlaylists(): List<Playlist> {
         val list = mutableListOf<Playlist>()
-        readableDatabase.rawQuery("SELECT * FROM playlists ORDER BY created_at_ms ASC", null).use { c ->
+        readableDatabase.rawQuery(
+            "SELECT id, name, description, track_ids, created_at_ms, cover_url FROM playlists ORDER BY created_at_ms ASC",
+            null,
+        ).use { c ->
             while (c.moveToNext()) {
                 val rawIds = c.getString(3)
                 list += Playlist(
@@ -316,6 +347,7 @@ class SqlitePlayerRepository(context: Context) :
                     description = c.getString(2),
                     trackIds = if (rawIds.isBlank()) emptyList() else rawIds.split(","),
                     createdAtMs = c.getLong(4),
+                    coverUrl = c.getString(5).orEmpty(),
                 )
             }
         }
@@ -329,6 +361,7 @@ class SqlitePlayerRepository(context: Context) :
             put("description", playlist.description)
             put("track_ids", playlist.trackIds.joinToString(","))
             put("created_at_ms", playlist.createdAtMs)
+            put("cover_url", playlist.coverUrl)
         }
         writableDatabase.insertWithOnConflict("playlists", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }

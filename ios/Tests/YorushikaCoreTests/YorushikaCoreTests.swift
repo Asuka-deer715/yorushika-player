@@ -166,4 +166,34 @@ final class YorushikaCoreTests: XCTestCase {
         XCTAssertNil(vipResolution?.fallbackFrom)
         XCTAssertEqual(vipResolution?.streamUrl, "http://m701.music.126.net/vip_full.mp3")
     }
+
+    func testPlaylistCoversTrackIdsAndOfficialLyricsParsing() {
+        let plJson = #"{"playlist":{"id":999,"name":"King_set喜欢的音乐","coverImgUrl":"http://p1.music.126.net/pl.jpg","creator":{"nickname":"King_set"},"trackCount":250,"tracks":[{"id":1,"name":"Heathens","ar":[{"name":"twenty one pilots"}],"al":{"name":"Heathens","picUrl":"http://p2.music.126.net/t1.jpg"},"dt":195000,"fee":0}],"trackIds":[{"id":1},{"id":2},{"id":3}]}}"#
+        let parsed = MultiPlatformOnlineMusicService.parseNeteasePlaylistJson(plJson, fallbackId: "999")
+        XCTAssertEqual(parsed?.coverUrl, "https://p1.music.126.net/pl.jpg")
+        XCTAssertEqual(parsed?.tracks.first?.coverUrl, "https://p2.music.126.net/t1.jpg")
+        XCTAssertEqual(MultiPlatformOnlineMusicService.extractNeteasePlaylistTrackIds(plJson), ["1", "2", "3"])
+
+        let detailJson = #"{"songs":[{"id":2,"name":"春泥棒","ar":[{"name":"ヨルシカ"}],"al":{"name":"創作","picUrl":"http://p2.music.126.net/t2.jpg"},"dt":290000,"fee":0}]}"#
+        let details = MultiPlatformOnlineMusicService.parseNeteaseSongDetailJson(detailJson)
+        XCTAssertEqual(details.count, 1)
+        XCTAssertEqual(details.first?.coverUrl, "https://p2.music.126.net/t2.jpg")
+
+        let neLyrJson = #"{"lrc":{"lyric":"[00:00.00]作词: n-buna\n[00:10.00]花に亡霊"},"tlyric":{"lyric":"[00:10.00]花上的亡灵"},"romalrc":{"lyric":"[00:10.00]hana ni bourei"}}"#
+        let neLyr = MultiPlatformOnlineMusicService.parseNeteaseLyricsJson(neLyrJson)
+        XCTAssertNotNil(neLyr)
+        let origLines = LyricsParser.parse(neLyr!.lrc)
+        let transLines = LyricsParser.parse(neLyr!.translationLrc)
+        XCTAssertNil(LyricsParser.findMatchedText(in: transLines, targetTimeSeconds: origLines[0].timeSeconds, fallbackIndex: 0))
+        XCTAssertEqual(LyricsParser.findMatchedText(in: transLines, targetTimeSeconds: origLines[1].timeSeconds, fallbackIndex: 1), "花上的亡灵")
+
+        let qqLyrJson = #"{"lyric":"[00:05.00]I&apos;m a friend","trans":"[00:05.00]我是朋友"}"#
+        let qqLyr = MultiPlatformOnlineMusicService.parseQqLyricsJson(qqLyrJson)
+        XCTAssertEqual(qqLyr?.lrc, "[00:05.00]I'm a friend")
+        XCTAssertEqual(qqLyr?.translationLrc, "[00:05.00]我是朋友")
+
+        let kgB64 = Data("\u{FEFF}[00:02.00]春泥棒".utf8).base64EncodedString()
+        let kgLyr = MultiPlatformOnlineMusicService.parseKugouLyricsJson("{\"content\":\"\(kgB64)\"}")
+        XCTAssertEqual(kgLyr?.lrc, "[00:02.00]春泥棒")
+    }
 }

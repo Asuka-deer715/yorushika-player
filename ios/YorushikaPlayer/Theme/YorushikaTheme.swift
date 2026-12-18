@@ -102,18 +102,44 @@ public extension Color {
 
 public struct SquareCoverImage: View {
     let assetName: String?
+    let coverUrl: String?
     let size: CGFloat
 
-    public init(assetName: String?, size: CGFloat) {
+    public init(assetName: String?, size: CGFloat, coverUrl: String? = nil) {
         self.assetName = assetName
+        self.coverUrl = coverUrl
         self.size = size
     }
 
+    private var remoteURL: URL? {
+        guard let raw = coverUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+              raw.hasPrefix("http://") || raw.hasPrefix("https://")
+        else { return nil }
+        return URL(string: raw)
+    }
+
     public var body: some View {
-        Image(assetName ?? "ic_elma")
-            .resizable()
-            .scaledToFill()
+        if let url = remoteURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                default:
+                    Image(assetName ?? "ic_elma")
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
             .frame(width: size, height: size)
             .clipped()
+        } else {
+            Image(assetName ?? "ic_elma")
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipped()
+        }
     }
 }

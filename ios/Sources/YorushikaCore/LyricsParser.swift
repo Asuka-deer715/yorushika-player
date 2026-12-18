@@ -69,6 +69,24 @@ public enum LyricsParser {
         return active
     }
 
+    public static func findMatchedText(in lines: [LyricLine], targetTimeSeconds: Double?, fallbackIndex: Int) -> String? {
+        guard !lines.isEmpty else { return nil }
+        if let target = targetTimeSeconds {
+            var bestText: String?
+            var bestDiff = Double.infinity
+            for line in lines {
+                guard let t = line.timeSeconds else { continue }
+                let diff = abs(t - target)
+                if diff <= 0.45 && diff < bestDiff {
+                    bestDiff = diff
+                    bestText = line.text
+                }
+            }
+            return bestText
+        }
+        return fallbackIndex >= 0 && fallbackIndex < lines.count ? lines[fallbackIndex].text : nil
+    }
+
     public static func formatTimestamp(_ seconds: Double) -> String {
         let safe = max(0, Int(seconds.isFinite ? seconds : 0))
         return String(format: "%d:%02d", safe / 60, safe % 60)

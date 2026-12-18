@@ -26,11 +26,13 @@ public protocol OnlineMusicServicing: Sendable {
     func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack]
     func fetchPlaylist(platform: OnlinePlatform, playlistId: String) async -> OnlinePlaylistSummary?
     func resolveStreamUrl(track: OnlineTrack) async -> String?
+    func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics?
     func verifyNeteaseAccount() async -> NeteaseAccountProfile?
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary]
 }
 
 public extension OnlineMusicServicing {
+    func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? { nil }
     func verifyNeteaseAccount() async -> NeteaseAccountProfile? { nil }
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] { [] }
 }
@@ -82,6 +84,23 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
     public init(credentialStore: SecureCredentialStoring) {
         self.credentialStore = credentialStore
+    }
+
+    public static func normalizeImageUrl(_ raw: String?) -> String {
+        let cleaned = (raw ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "{size}", with: "400")
+        guard !cleaned.isEmpty else { return "" }
+        if cleaned.hasPrefix("http://") &&
+            (cleaned.contains("music.126.net") || cleaned.contains("kugou.com") || cleaned.contains("gtimg.cn")) {
+            return "https://" + cleaned.dropFirst("http://".count)
+        }
+        return cleaned
+    }
+
+    public static func qqAlbumCoverUrl(_ albumMid: String?) -> String {
+        let clean = (albumMid ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "" : "https://y.gtimg.cn/music/photo_new/T002R300x300M000\(clean).jpg"
     }
 
     /// Netease `eapi` AES-128-ECB + MD5 parameter encryption (matches Netease PC client protocol).
@@ -178,7 +197,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
     public func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] {
         guard userId > 0 else { return [] }
         let cookie = credentialStore.loadCookie(platform: .netease)
-        let payload = "{\"uid\":\(userId),\"limit\":30,\"offset\":0}"
+        let payload = "{\"uid\":\(userId),\"limit\":100,\"offset\":0}"
         guard let body = await eapiPost(apiPath: "/api/user/playlist", payloadJson: payload, cookie: cookie),
               let data = body.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -188,6 +207,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             guard let idNum = pl["id"] as? Int, idNum > 0 else { return nil }
             let name = (pl["name"] as? String) ?? "网易云歌单 #\(idNum)"
             let creator = (pl["creator"] as? [String: Any])?["nickname"] as? String ?? ""
+            let coverUrl = Self.normalizeImageUrl(pl["coverImgUrl"] as? String)
             let trackCount = (pl["trackCount"] as? Int) ?? 0
             return OnlinePlaylistSummary(
                 id: "netease_pl:\(idNum)",
@@ -195,6 +215,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 remoteId: String(idNum),
                 name: name,
                 creator: creator,
+                coverUrl: coverUrl,
                 trackCount: trackCount,
                 tracks: []
             )
@@ -209,18 +230,47 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
         switch platform {
         case .netease:
+            var rawBody: String?
             if customBase.isEmpty {
-                let payload = "{\"id\":\"\(cleanId)\",\"n\":100,\"s\":8}"
-                if let eapiBody = await eapiPost(apiPath: "/api/v6/playlist/detail", payloadJson: payload, cookie: cookie),
-                   let parsed = Self.parseNeteasePlaylistJson(eapiBody, fallbackId: cleanId) {
-                    return parsed
-                }
+                let payload = "{\"id\":\(cleanId),\"n\":1000,\"s\":0}"
+                rawBody = await eapiPost(apiPath: "/api/v6/playlist/detail", payloadJson: payload, cookie: cookie)
             }
-            let urlStr = customBase.isEmpty
-                ? "https://music.163.com/api/v6/playlist/detail?id=\(cleanId)&n=100"
-                : "\(customBase)/playlist/detail?id=\(cleanId)"
-            guard let body = await fetchText(urlStr, referer: "https://music.163.com/", cookie: cookie) else { return nil }
-            return Self.parseNeteasePlaylistJson(body, fallbackId: cleanId)
+            if rawBody == nil {
+                let urlStr = customBase.isEmpty
+                    ? "https://music.163.com/api/v6/playlist/detail?id=\(cleanId)&n=1000"
+                    : "\(customBase)/playlist/detail?id=\(cleanId)"
+                rawBody = await fetchText(urlStr, referer: "https://music.163.com/", cookie: cookie)
+            }
+            guard let body = rawBody, let parsed = Self.parseNeteasePlaylistJson(body, fallbackId: cleanId) else {
+                return nil
+            }
+            let allTrackIds = Self.extractNeteasePlaylistTrackIds(body)
+            if allTrackIds.count <= parsed.tracks.count {
+                return parsed
+            }
+            var trackById: [String: OnlineTrack] = Dictionary(uniqueKeysWithValues: parsed.tracks.map { ($0.remoteId, $0) })
+            let missingIds = allTrackIds.filter { trackById[$0] == nil }
+            var idx = 0
+            while idx < missingIds.count {
+                let end = min(idx + 200, missingIds.count)
+                let chunk = Array(missingIds[idx..<end])
+                let fetched = await fetchNeteaseSongsByIds(chunk, cookie: cookie, customBase: customBase)
+                for song in fetched {
+                    trackById[song.remoteId] = song
+                }
+                idx = end
+            }
+            let ordered = allTrackIds.compactMap { trackById[$0] }
+            return OnlinePlaylistSummary(
+                id: parsed.id,
+                platform: parsed.platform,
+                remoteId: parsed.remoteId,
+                name: parsed.name,
+                creator: parsed.creator,
+                coverUrl: parsed.coverUrl.isEmpty ? (ordered.first { !$0.coverUrl.isEmpty }?.coverUrl ?? "") : parsed.coverUrl,
+                trackCount: max(parsed.trackCount, ordered.count),
+                tracks: ordered
+            )
 
         case .qq:
             let urlStr = customBase.isEmpty
@@ -230,11 +280,96 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             return Self.parseQqPlaylistJson(body, fallbackId: cleanId)
 
         case .kugou:
+            if !customBase.isEmpty {
+                guard let body = await fetchText("\(customBase)/playlist/track/all?id=\(cleanId)", referer: "https://www.kugou.com/", cookie: cookie) else { return nil }
+                return Self.parseKugouPlaylistJson(body, fallbackId: cleanId)
+            }
+            var allTracks: [OnlineTrack] = []
+            var name = "酷狗歌单 #\(cleanId)"
+            var cover = ""
+            var total = 0
+            for page in 1...20 {
+                let urlStr = "http://mobilecdn.kugou.com/api/v3/special/song?specialid=\(cleanId)&page=\(page)&pagesize=100&format=json"
+                guard let body = await fetchText(urlStr, referer: "https://www.kugou.com/", cookie: cookie),
+                      let pageSummary = Self.parseKugouPlaylistJson(body, fallbackId: cleanId)
+                else { break }
+                if page == 1 {
+                    name = pageSummary.name
+                    cover = pageSummary.coverUrl
+                    total = pageSummary.trackCount
+                }
+                if pageSummary.tracks.isEmpty { break }
+                allTracks.append(contentsOf: pageSummary.tracks)
+                if total > 0 && allTracks.count >= total { break }
+                if pageSummary.tracks.count < 100 { break }
+            }
+            guard !allTracks.isEmpty else { return nil }
+            return OnlinePlaylistSummary(
+                id: "kugou_pl:\(cleanId)",
+                platform: .kugou,
+                remoteId: cleanId,
+                name: name,
+                coverUrl: cover.isEmpty ? (allTracks.first { !$0.coverUrl.isEmpty }?.coverUrl ?? "") : cover,
+                trackCount: max(total, allTracks.count),
+                tracks: allTracks
+            )
+        }
+    }
+
+    private func fetchNeteaseSongsByIds(_ ids: [String], cookie: String, customBase: String) async -> [OnlineTrack] {
+        guard !ids.isEmpty else { return [] }
+        if !customBase.isEmpty {
+            let joined = ids.joined(separator: ",")
+            guard let body = await fetchText("\(customBase)/song/detail?ids=\(joined)", referer: "https://music.163.com/", cookie: cookie) else { return [] }
+            return Self.parseNeteaseSongDetailJson(body)
+        }
+        let cArray = "[" + ids.map { "{\"id\":\($0)}" }.joined(separator: ",") + "]"
+        let escaped = cArray.replacingOccurrences(of: "\"", with: "\\\"")
+        let payload = "{\"c\":\"\(escaped)\"}"
+        guard let body = await eapiPost(apiPath: "/api/v3/song/detail", payloadJson: payload, cookie: cookie) else { return [] }
+        return Self.parseNeteaseSongDetailJson(body)
+    }
+
+    public func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? {
+        let cookie = credentialStore.loadCookie(platform: track.platform)
+        let customBase = credentialStore.loadAccountStates()[track.platform]?.customApiBaseUrl ?? ""
+        switch track.platform {
+        case .netease:
+            let body: String?
+            if !customBase.isEmpty {
+                body = await fetchText("\(customBase)/lyric?id=\(track.remoteId)", referer: "https://music.163.com/", cookie: cookie)
+            } else {
+                let payload = "{\"id\":\(track.remoteId),\"os\":\"pc\",\"lv\":-1,\"kv\":-1,\"tv\":-1,\"rv\":-1}"
+                body = await eapiPost(apiPath: "/api/song/lyric", payloadJson: payload, cookie: cookie)
+            }
+            guard let body, let parsed = Self.parseNeteaseLyricsJson(body), !parsed.isEmpty else { return nil }
+            return parsed
+
+        case .qq:
             let urlStr = customBase.isEmpty
-                ? "https://mobilecdn.kugou.com/api/v3/special/song?specialid=\(cleanId)&page=1&pagesize=50&format=json"
-                : "\(customBase)/playlist/track/all?id=\(cleanId)"
-            guard let body = await fetchText(urlStr, referer: "https://www.kugou.com/", cookie: cookie) else { return nil }
-            return Self.parseKugouPlaylistJson(body, fallbackId: cleanId)
+                ? "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=\(track.remoteId)&format=json&nobase64=1"
+                : "\(customBase)/lyric?songmid=\(track.remoteId)"
+            guard let body = await fetchText(urlStr, referer: "https://y.qq.com/", cookie: cookie),
+                  let parsed = Self.parseQqLyricsJson(body), !parsed.isEmpty
+            else { return nil }
+            return parsed
+
+        case .kugou:
+            let searchUrl = "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=&duration=&hash=\(track.remoteId)"
+            guard let searchBody = await fetchText(searchUrl, referer: "https://www.kugou.com/", cookie: cookie),
+                  let data = searchBody.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let cands = root["candidates"] as? [[String: Any]],
+                  let first = cands.first,
+                  let cid = first["id"] as? String,
+                  let accesskey = first["accesskey"] as? String,
+                  !cid.isEmpty, !accesskey.isEmpty
+            else { return nil }
+            let dlUrl = "https://lyrics.kugou.com/download?ver=1&client=pc&id=\(cid)&accesskey=\(accesskey)&fmt=lrc&charset=utf8"
+            guard let dlBody = await fetchText(dlUrl, referer: "https://www.kugou.com/", cookie: cookie),
+                  let parsed = Self.parseKugouLyricsJson(dlBody), !parsed.isEmpty
+            else { return nil }
+            return parsed
         }
     }
 
@@ -312,7 +447,6 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         respectUserOrder: Bool,
         excludePlatforms: Set<OnlinePlatform> = []
     ) async -> OnlinePlaybackResolution? {
-        // Always try the track's own platform first (even if feeLimited, because VIP cookies can unlock it).
         if !excludePlatforms.contains(track.platform) {
             if let direct = await service.resolveStreamUrl(track: track), !direct.isEmpty {
                 return OnlinePlaybackResolution(track: track, resolvedPlatform: track.platform, streamUrl: direct, fallbackFrom: nil)
@@ -342,33 +476,55 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         return url
     }
 
+    private static func parseNeteaseSongObject(_ obj: [String: Any]) -> OnlineTrack? {
+        guard let idNum = obj["id"] as? Int, idNum > 0,
+              let name = (obj["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty
+        else { return nil }
+        let ar = (obj["ar"] as? [[String: Any]]) ?? (obj["artists"] as? [[String: Any]]) ?? []
+        let artist = ar.compactMap { $0["name"] as? String }.joined(separator: " / ")
+        let al = (obj["al"] as? [String: Any]) ?? (obj["album"] as? [String: Any])
+        let durationMs = (obj["dt"] as? Double) ?? (obj["duration"] as? Double) ?? 240_000
+        let fee = (obj["fee"] as? Int) ?? 0
+        return OnlineTrack(
+            id: "netease:\(idNum)",
+            platform: .netease,
+            remoteId: String(idNum),
+            title: name,
+            artist: artist.isEmpty ? "ヨルシカ" : artist,
+            album: (al?["name"] as? String) ?? "",
+            durationSeconds: durationMs / 1000.0,
+            coverUrl: normalizeImageUrl(al?["picUrl"] as? String),
+            feeLimited: fee == 1
+        )
+    }
+
     public static func parseNeteaseSearchJson(_ json: String) -> [OnlineTrack] {
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let result = root["result"] as? [String: Any],
               let songs = result["songs"] as? [[String: Any]]
         else { return [] }
-        return songs.compactMap { obj in
-            guard let idNum = obj["id"] as? Int, idNum > 0,
-                  let name = (obj["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !name.isEmpty
-            else { return nil }
-            let ar = (obj["ar"] as? [[String: Any]]) ?? (obj["artists"] as? [[String: Any]]) ?? []
-            let artist = ar.compactMap { $0["name"] as? String }.joined(separator: " / ")
-            let al = (obj["al"] as? [String: Any]) ?? (obj["album"] as? [String: Any])
-            let durationMs = (obj["dt"] as? Double) ?? (obj["duration"] as? Double) ?? 240_000
-            let fee = (obj["fee"] as? Int) ?? 0
-            return OnlineTrack(
-                id: "netease:\(idNum)",
-                platform: .netease,
-                remoteId: String(idNum),
-                title: name,
-                artist: artist.isEmpty ? "ヨルシカ" : artist,
-                album: (al?["name"] as? String) ?? "",
-                durationSeconds: durationMs / 1000.0,
-                coverUrl: (al?["picUrl"] as? String) ?? "",
-                feeLimited: fee == 1
-            )
+        return songs.compactMap(parseNeteaseSongObject)
+    }
+
+    public static func parseNeteaseSongDetailJson(_ json: String) -> [OnlineTrack] {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let songs = root["songs"] as? [[String: Any]]
+        else { return [] }
+        return songs.compactMap(parseNeteaseSongObject)
+    }
+
+    public static func extractNeteasePlaylistTrackIds(_ json: String) -> [String] {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pl = root["playlist"] as? [String: Any],
+              let ids = pl["trackIds"] as? [[String: Any]]
+        else { return [] }
+        return ids.compactMap { obj in
+            guard let id = obj["id"] as? Int, id > 0 else { return nil }
+            return String(id)
         }
     }
 
@@ -376,22 +532,20 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
-
-        // Support both modern `u.y.qq.com/cgi-bin/musicu.fcg` (`req.data.body.song.list`)
-        // and legacy `c.y.qq.com` (`data.song.list`).
         let modernList = (((root["req"] as? [String: Any])?["data"] as? [String: Any])?["body"] as? [String: Any])?["song"] as? [String: Any]
         let legacyList = (root["data"] as? [String: Any])?["song"] as? [String: Any]
         guard let list = (modernList?["list"] as? [[String: Any]]) ?? (legacyList?["list"] as? [[String: Any]]) else {
             return []
         }
-
         return list.compactMap { obj in
             let mid = (obj["mid"] as? String) ?? (obj["songmid"] as? String) ?? ""
             let name = ((obj["name"] as? String) ?? (obj["songname"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !mid.isEmpty, !name.isEmpty else { return nil }
             let singers = (obj["singer"] as? [[String: Any]]) ?? []
             let artist = singers.compactMap { $0["name"] as? String }.joined(separator: " / ")
-            let albumName = ((obj["album"] as? [String: Any])?["name"] as? String) ?? (obj["albumname"] as? String) ?? ""
+            let albumObj = obj["album"] as? [String: Any]
+            let albumName = (albumObj?["name"] as? String) ?? (obj["albumname"] as? String) ?? ""
+            let albumMid = (albumObj?["mid"] as? String) ?? (obj["albummid"] as? String) ?? ""
             let pay = obj["pay"] as? [String: Any]
             let payPlay = (pay?["pay_play"] as? Int) ?? (pay?["payplay"] as? Int) ?? 0
             return OnlineTrack(
@@ -402,6 +556,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 artist: artist.isEmpty ? "ヨルシカ" : artist,
                 album: albumName,
                 durationSeconds: Double((obj["interval"] as? Int) ?? 240),
+                coverUrl: qqAlbumCoverUrl(albumMid),
                 feeLimited: payPlay == 1
             )
         }
@@ -412,9 +567,6 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let d = root["data"] as? [String: Any]
         else { return [] }
-
-        // Support both `songsearch.kugou.com/song_search_v2` (`data.lists`)
-        // and legacy `mobilecdn.kugou.com` (`data.info`).
         let items = (d["lists"] as? [[String: Any]]) ?? (d["info"] as? [[String: Any]]) ?? []
         return items.compactMap { obj in
             let hash = ((obj["FileHash"] as? String) ?? (obj["hash"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -430,6 +582,8 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             let album = ((obj["AlbumName"] as? String) ?? (obj["album_name"] as? String) ?? "")
                 .replacingOccurrences(of: "<em>", with: "")
                 .replacingOccurrences(of: "</em>", with: "")
+            let rawCover = (obj["Image"] as? String)
+                ?? ((obj["trans_param"] as? [String: Any])?["union_cover"] as? String)
             let duration = (obj["Duration"] as? Int) ?? (obj["duration"] as? Int) ?? 240
             let privilege = (obj["Privilege"] as? Int) ?? (obj["privilege"] as? Int) ?? 0
             return OnlineTrack(
@@ -440,6 +594,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 artist: artist.isEmpty ? "ヨルシカ" : artist,
                 album: album,
                 durationSeconds: Double(duration),
+                coverUrl: normalizeImageUrl(rawCover),
                 feeLimited: privilege >= 10
             )
         }
@@ -453,33 +608,17 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         let id = (pl["id"] as? Int).map(String.init) ?? fallbackId
         let name = (pl["name"] as? String) ?? "网易云歌单 #\(id)"
         let creator = (pl["creator"] as? [String: Any])?["nickname"] as? String ?? ""
+        let coverUrl = normalizeImageUrl(pl["coverImgUrl"] as? String)
         let rawTracks = (pl["tracks"] as? [[String: Any]]) ?? []
-        let tracks: [OnlineTrack] = rawTracks.compactMap { obj in
-            guard let tid = obj["id"] as? Int, tid > 0,
-                  let title = obj["name"] as? String, !title.isEmpty
-            else { return nil }
-            let ar = (obj["ar"] as? [[String: Any]]) ?? []
-            let artist = ar.compactMap { $0["name"] as? String }.joined(separator: " / ")
-            let al = obj["al"] as? [String: Any]
-            return OnlineTrack(
-                id: "netease:\(tid)",
-                platform: .netease,
-                remoteId: String(tid),
-                title: title,
-                artist: artist.isEmpty ? "ヨルシカ" : artist,
-                album: (al?["name"] as? String) ?? "",
-                durationSeconds: ((obj["dt"] as? Double) ?? 240_000) / 1000.0,
-                coverUrl: (al?["picUrl"] as? String) ?? "",
-                feeLimited: ((obj["fee"] as? Int) ?? 0) == 1
-            )
-        }
+        let tracks = rawTracks.compactMap(parseNeteaseSongObject)
         return OnlinePlaylistSummary(
             id: "netease_pl:\(id)",
             platform: .netease,
             remoteId: id,
             name: name,
             creator: creator,
-            trackCount: (pl["trackCount"] as? Int) ?? tracks.count,
+            coverUrl: coverUrl.isEmpty ? (tracks.first { !$0.coverUrl.isEmpty }?.coverUrl ?? "") : coverUrl,
+            trackCount: max((pl["trackCount"] as? Int) ?? tracks.count, tracks.count),
             tracks: tracks
         )
     }
@@ -492,21 +631,24 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         else { return nil }
         let name = (pl["dissname"] as? String) ?? "QQ 歌单 #\(fallbackId)"
         let creator = (pl["nickname"] as? String) ?? ""
+        let coverUrl = normalizeImageUrl(pl["logo"] as? String)
         let songlist = (pl["songlist"] as? [[String: Any]]) ?? []
         let tracks: [OnlineTrack] = songlist.compactMap { obj in
             guard let mid = obj["songmid"] as? String, !mid.isEmpty,
                   let title = obj["songname"] as? String, !title.isEmpty
             else { return nil }
             let singers = (obj["singer"] as? [[String: Any]]) ?? []
-            let artist = (singers.first?["name"] as? String) ?? "ヨルシカ"
+            let artist = singers.compactMap { $0["name"] as? String }.joined(separator: " / ")
+            let albumMid = obj["albummid"] as? String
             return OnlineTrack(
                 id: "qq:\(mid)",
                 platform: .qq,
                 remoteId: mid,
                 title: title,
-                artist: artist,
+                artist: artist.isEmpty ? "ヨルシカ" : artist,
                 album: (obj["albumname"] as? String) ?? "",
-                durationSeconds: Double((obj["interval"] as? Int) ?? 240)
+                durationSeconds: Double((obj["interval"] as? Int) ?? 240),
+                coverUrl: qqAlbumCoverUrl(albumMid)
             )
         }
         return OnlinePlaylistSummary(
@@ -515,7 +657,8 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             remoteId: fallbackId,
             name: name,
             creator: creator,
-            trackCount: (pl["songnum"] as? Int) ?? tracks.count,
+            coverUrl: coverUrl.isEmpty ? (tracks.first { !$0.coverUrl.isEmpty }?.coverUrl ?? "") : coverUrl,
+            trackCount: max((pl["songnum"] as? Int) ?? tracks.count, tracks.count),
             tracks: tracks
         )
     }
@@ -533,23 +676,72 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             let parts = filename.components(separatedBy: " - ")
             let artist = parts.count >= 2 ? parts[0].trimmingCharacters(in: .whitespaces) : "ヨルシカ"
             let title = parts.count >= 2 ? parts[1].trimmingCharacters(in: .whitespaces) : filename.trimmingCharacters(in: .whitespaces)
+            let rawCover = ((obj["trans_param"] as? [String: Any])?["union_cover"] as? String) ?? (obj["imgurl"] as? String)
             return OnlineTrack(
                 id: "kugou:\(hash)",
                 platform: .kugou,
                 remoteId: hash,
                 title: title,
                 artist: artist,
-                durationSeconds: Double((obj["duration"] as? Int) ?? 240)
+                durationSeconds: Double((obj["duration"] as? Int) ?? 240),
+                coverUrl: normalizeImageUrl(rawCover)
             )
         }
+        let cover = normalizeImageUrl(d["imgurl"] as? String)
+        let total = (d["total"] as? Int) ?? tracks.count
         return OnlinePlaylistSummary(
             id: "kugou_pl:\(fallbackId)",
             platform: .kugou,
             remoteId: fallbackId,
-            name: "酷狗歌单 #\(fallbackId)",
-            trackCount: tracks.count,
+            name: (d["specialname"] as? String)?.isEmpty == false ? (d["specialname"] as! String) : "酷狗歌单 #\(fallbackId)",
+            coverUrl: cover.isEmpty ? (tracks.first { !$0.coverUrl.isEmpty }?.coverUrl ?? "") : cover,
+            trackCount: max(total, tracks.count),
             tracks: tracks
         )
+    }
+
+    public static func parseNeteaseLyricsJson(_ json: String) -> OnlineTrackLyrics? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        let lrc = stripBom(((root["lrc"] as? [String: Any])?["lyric"] as? String) ?? "")
+        let tlyric = stripBom(((root["tlyric"] as? [String: Any])?["lyric"] as? String) ?? "")
+        let romalrc = stripBom(((root["romalrc"] as? [String: Any])?["lyric"] as? String) ?? "")
+        return OnlineTrackLyrics(lrc: lrc, translationLrc: tlyric, romajiLrc: romalrc)
+    }
+
+    public static func parseQqLyricsJson(_ json: String) -> OnlineTrackLyrics? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        let lrc = stripBom(unescapeHtml((root["lyric"] as? String) ?? ""))
+        let trans = stripBom(unescapeHtml((root["trans"] as? String) ?? ""))
+        return OnlineTrackLyrics(lrc: lrc, translationLrc: trans)
+    }
+
+    public static func parseKugouLyricsJson(_ json: String) -> OnlineTrackLyrics? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let b64 = root["content"] as? String,
+              let decoded = Data(base64Encoded: b64),
+              let text = String(data: decoded, encoding: .utf8)
+        else { return nil }
+        return OnlineTrackLyrics(lrc: stripBom(text))
+    }
+
+    private static func stripBom(_ text: String) -> String {
+        text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+    }
+
+    private static func unescapeHtml(_ text: String) -> String {
+        text.replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&#10;", with: "\n")
+            .replacingOccurrences(of: "&#13;", with: "\r")
     }
 
     private func eapiPost(apiPath: String, payloadJson: String, cookie: String) async -> String? {

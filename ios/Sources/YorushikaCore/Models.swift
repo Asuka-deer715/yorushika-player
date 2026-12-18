@@ -286,6 +286,7 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
     public let remoteId: String
     public let name: String
     public let creator: String
+    public let coverUrl: String
     public let trackCount: Int
     public let tracks: [OnlineTrack]
 
@@ -295,6 +296,7 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
         remoteId: String,
         name: String,
         creator: String = "",
+        coverUrl: String = "",
         trackCount: Int = 0,
         tracks: [OnlineTrack] = []
     ) {
@@ -303,8 +305,39 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
         self.remoteId = remoteId
         self.name = name
         self.creator = creator
+        self.coverUrl = coverUrl
         self.trackCount = trackCount
         self.tracks = tracks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        platform = try c.decode(OnlinePlatform.self, forKey: .platform)
+        remoteId = try c.decode(String.self, forKey: .remoteId)
+        name = try c.decode(String.self, forKey: .name)
+        creator = try c.decodeIfPresent(String.self, forKey: .creator) ?? ""
+        coverUrl = try c.decodeIfPresent(String.self, forKey: .coverUrl) ?? ""
+        trackCount = try c.decodeIfPresent(Int.self, forKey: .trackCount) ?? 0
+        tracks = try c.decodeIfPresent([OnlineTrack].self, forKey: .tracks) ?? []
+    }
+}
+
+public struct OnlineTrackLyrics: Equatable, Sendable {
+    public let lrc: String
+    public let translationLrc: String
+    public let romajiLrc: String
+
+    public var isEmpty: Bool {
+        lrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            translationLrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            romajiLrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public init(lrc: String = "", translationLrc: String = "", romajiLrc: String = "") {
+        self.lrc = lrc
+        self.translationLrc = translationLrc
+        self.romajiLrc = romajiLrc
     }
 }
 
@@ -337,6 +370,7 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
     public var durationSeconds: Double
     public var liked: Bool
     public var releaseId: String?
+    public var coverUrl: String
     public var addedAt: Date
 
     public init(
@@ -349,6 +383,7 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
         durationSeconds: Double = 240,
         liked: Bool = false,
         releaseId: String? = nil,
+        coverUrl: String = "",
         addedAt: Date = Date()
     ) {
         self.id = id
@@ -360,7 +395,23 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
         self.durationSeconds = durationSeconds
         self.liked = liked
         self.releaseId = releaseId
+        self.coverUrl = coverUrl
         self.addedAt = addedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? "ヨルシカ"
+        album = try c.decodeIfPresent(String.self, forKey: .album) ?? ""
+        filePath = try c.decode(String.self, forKey: .filePath)
+        bookmarkData = try c.decodeIfPresent(Data.self, forKey: .bookmarkData)
+        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds) ?? 240
+        liked = try c.decodeIfPresent(Bool.self, forKey: .liked) ?? false
+        releaseId = try c.decodeIfPresent(String.self, forKey: .releaseId)
+        coverUrl = try c.decodeIfPresent(String.self, forKey: .coverUrl) ?? ""
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
     }
 }
 
@@ -369,6 +420,7 @@ public struct Playlist: Identifiable, Codable, Equatable, Sendable {
     public var name: String
     public var description: String
     public var trackIds: [String]
+    public var coverUrl: String
     public var createdAt: Date
 
     public init(
@@ -376,13 +428,25 @@ public struct Playlist: Identifiable, Codable, Equatable, Sendable {
         name: String,
         description: String = "",
         trackIds: [String] = [],
+        coverUrl: String = "",
         createdAt: Date = Date()
     ) {
         self.id = id
         self.name = name
         self.description = description
         self.trackIds = trackIds
+        self.coverUrl = coverUrl
         self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        trackIds = try c.decodeIfPresent([String].self, forKey: .trackIds) ?? []
+        coverUrl = try c.decodeIfPresent(String.self, forKey: .coverUrl) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }
 
@@ -552,6 +616,8 @@ public struct OnlineLyricCandidate: Identifiable, Equatable, Sendable {
     public let durationSeconds: Int
     public let syncedLrc: String
     public let plainLyrics: String
+    public let translationLrc: String
+    public let romajiLrc: String
 
     public init(
         id: Int,
@@ -560,7 +626,9 @@ public struct OnlineLyricCandidate: Identifiable, Equatable, Sendable {
         album: String,
         durationSeconds: Int,
         syncedLrc: String,
-        plainLyrics: String
+        plainLyrics: String,
+        translationLrc: String = "",
+        romajiLrc: String = ""
     ) {
         self.id = id
         self.title = title
@@ -569,6 +637,8 @@ public struct OnlineLyricCandidate: Identifiable, Equatable, Sendable {
         self.durationSeconds = durationSeconds
         self.syncedLrc = syncedLrc
         self.plainLyrics = plainLyrics
+        self.translationLrc = translationLrc
+        self.romajiLrc = romajiLrc
     }
 }
 

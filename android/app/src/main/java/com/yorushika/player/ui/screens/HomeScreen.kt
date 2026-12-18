@@ -47,6 +47,7 @@ import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.core.YorushikaRelease
+import com.yorushika.player.ui.components.SquareCoverArtwork
 import com.yorushika.player.ui.theme.coverDrawableForKey
 
 @Composable
@@ -378,9 +379,18 @@ fun HomeScreen(
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val rel = track.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
+                        SquareCoverArtwork(
+                            coverUrl = track.coverUrl,
+                            fallbackCoverKey = rel?.coverKey,
+                            contentDescription = track.title,
+                            modifier = Modifier.size(44.dp),
+                            maxSizePx = 192,
+                        )
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

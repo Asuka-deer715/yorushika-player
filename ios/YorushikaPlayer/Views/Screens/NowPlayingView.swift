@@ -187,7 +187,7 @@ struct NowPlayingView: View {
                 HStack(spacing: 36) {
                     VStack(spacing: 18) {
                         Spacer(minLength: 0)
-                        SquareCoverImage(assetName: release?.coverAssetName, size: 300)
+                        SquareCoverImage(assetName: release?.coverAssetName, size: 300, coverUrl: track?.coverUrl)
                             .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
                         trackHeader(track: track)
                         transportBlock()
@@ -203,7 +203,7 @@ struct NowPlayingView: View {
                 transportBlock()
             } else {
                 Spacer(minLength: 4)
-                SquareCoverImage(assetName: release?.coverAssetName, size: 232)
+                SquareCoverImage(assetName: release?.coverAssetName, size: 232, coverUrl: track?.coverUrl)
                     .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
 
                 trackHeader(track: track)
@@ -236,11 +236,20 @@ struct NowPlayingView: View {
                             VStack(spacing: 10) {
                                 ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                                     let active = index == activeIndex
-                                    Text(line.text)
-                                        .font(.system(size: previewFontSize, weight: active ? .semibold : .regular))
-                                        .foregroundStyle(active ? palette.primary : palette.muted)
-                                        .multilineTextAlignment(.center)
-                                        .frame(maxWidth: .infinity)
+                                    let translation = LyricsParser.findMatchedText(in: lyrics.translationLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
+                                    VStack(spacing: 3) {
+                                        Text(line.text)
+                                            .font(.system(size: previewFontSize, weight: active ? .semibold : .regular))
+                                            .foregroundStyle(active ? palette.primary : palette.muted)
+                                            .multilineTextAlignment(.center)
+                                        if let translation, !translation.isEmpty {
+                                            Text(translation)
+                                                .font(.caption)
+                                                .foregroundStyle(palette.muted.opacity(0.75))
+                                                .multilineTextAlignment(.center)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
                                 }
                             }
                             .padding(14)
@@ -332,16 +341,30 @@ struct NowPlayingView: View {
                     LazyVStack(alignment: .leading, spacing: 20) {
                         ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                             let active = index == activeIndex
-                            Text(line.text)
-                                .font(.system(size: active ? fullActiveFontSize : fullIdleFontSize, weight: active ? .semibold : .regular, design: .serif))
-                                .foregroundStyle(active ? palette.primary : palette.muted.opacity(0.75))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if let t = line.timeSeconds {
-                                        store.seek(to: t)
-                                    }
+                            let translation = LyricsParser.findMatchedText(in: lyrics.translationLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
+                            let romaji = LyricsParser.findMatchedText(in: lyrics.romajiLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(line.text)
+                                    .font(.system(size: active ? fullActiveFontSize : fullIdleFontSize, weight: active ? .semibold : .regular, design: .serif))
+                                    .foregroundStyle(active ? palette.primary : palette.muted.opacity(0.75))
+                                if let translation, !translation.isEmpty {
+                                    Text(translation)
+                                        .font(.subheadline)
+                                        .foregroundStyle(palette.muted)
                                 }
+                                if let romaji, !romaji.isEmpty {
+                                    Text(romaji)
+                                        .font(.caption)
+                                        .foregroundStyle(palette.muted.opacity(0.75))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if let t = line.timeSeconds {
+                                    store.seek(to: t)
+                                }
+                            }
                         }
                     }
                     .padding(.vertical, 24)

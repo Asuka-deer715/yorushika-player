@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import com.yorushika.player.core.OnlineLyricCandidate
 import com.yorushika.player.ui.components.PlaybackSceneBackdrop
+import com.yorushika.player.ui.components.SquareCoverArtwork
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
@@ -345,8 +346,12 @@ fun NowPlayingScreen(
                         ) {
                             itemsIndexed(lyrics.lines) { index, line ->
                                 val active = index == activeLineIndex
-                                val translation = if (state.showTranslation) lyrics.translationLines.getOrNull(index)?.text else null
-                                val romaji = if (state.showRomaji) lyrics.romajiLines.getOrNull(index)?.text else null
+                                val translation = if (state.showTranslation) {
+                                    LyricsParser.findMatchedText(lyrics.translationLines, line.timeMs, index)
+                                } else null
+                                val romaji = if (state.showRomaji) {
+                                    LyricsParser.findMatchedText(lyrics.romajiLines, line.timeMs, index)
+                                } else null
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -389,11 +394,12 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(12.dp))
 
                 // 直角正方形实体唱片封面
-                Image(
-                    painter = painterResource(coverDrawableForKey(release?.coverKey)),
+                SquareCoverArtwork(
+                    coverUrl = track?.coverUrl,
+                    fallbackCoverKey = release?.coverKey,
                     contentDescription = track?.title ?: "Yorushika",
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.size(224.dp),
+                    maxSizePx = 640,
                 )
 
                 Spacer(Modifier.height(16.dp))
@@ -497,17 +503,32 @@ fun NowPlayingScreen(
                             ) {
                                 itemsIndexed(lyrics.lines) { index, line ->
                                     val active = index == activeLineIndex
-                                    Text(
-                                        text = line.text,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = previewLyricSize),
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
+                                    val translation = if (state.showTranslation) {
+                                        LyricsParser.findMatchedText(lyrics.translationLines, line.timeMs, index)
+                                    } else null
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable { fullScreenLyrics = true }
                                             .padding(vertical = 4.dp),
-                                    )
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = line.text,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = previewLyricSize),
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        if (!translation.isNullOrBlank()) {
+                                            Text(
+                                                text = translation,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

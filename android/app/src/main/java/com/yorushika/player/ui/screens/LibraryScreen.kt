@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,9 +43,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.PlayerUiState
+import com.yorushika.player.ui.components.SquareCoverArtwork
 
 @Composable
 fun LibraryScreen(
@@ -153,9 +156,18 @@ fun LibraryScreen(
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val release = track.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
+                            SquareCoverArtwork(
+                                coverUrl = track.coverUrl,
+                                fallbackCoverKey = release?.coverKey,
+                                contentDescription = track.title,
+                                modifier = Modifier.size(44.dp),
+                                maxSizePx = 192,
+                            )
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = track.title,

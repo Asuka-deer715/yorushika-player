@@ -71,7 +71,7 @@ import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.Playlist
-import com.yorushika.player.ui.theme.coverDrawableForKey
+import com.yorushika.player.ui.components.SquareCoverArtwork
 
 @Composable
 fun PlaylistsScreen(
@@ -172,6 +172,7 @@ fun PlaylistsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     PlaylistCoverMosaic(
+                                        playlistCoverUrl = playlist.coverUrl,
                                         tracks = tracks,
                                         modifier = Modifier.size(56.dp),
                                     )
@@ -414,6 +415,7 @@ private fun SpotifyPlaylistDetailView(
                     contentAlignment = Alignment.Center,
                 ) {
                     PlaylistCoverMosaic(
+                        playlistCoverUrl = playlist.coverUrl,
                         tracks = tracks,
                         modifier = Modifier
                             .size(204.dp)
@@ -600,11 +602,12 @@ private fun SpotifyTrackRow(
             .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(coverDrawableForKey(release?.coverKey)),
+        SquareCoverArtwork(
+            coverUrl = track.coverUrl,
+            fallbackCoverKey = release?.coverKey,
             contentDescription = track.title,
-            contentScale = ContentScale.Crop,
             modifier = Modifier.size(48.dp),
+            maxSizePx = 192,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -656,49 +659,67 @@ private fun SpotifyTrackRow(
 
 @Composable
 private fun PlaylistCoverMosaic(
+    playlistCoverUrl: String,
     tracks: List<MediaTrack>,
     modifier: Modifier = Modifier,
 ) {
-    val coverKeys = tracks
-        .mapNotNull { t -> t.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id }?.coverKey } }
-        .distinct()
+    if (playlistCoverUrl.startsWith("http://") || playlistCoverUrl.startsWith("https://")) {
+        SquareCoverArtwork(
+            coverUrl = playlistCoverUrl,
+            fallbackCoverKey = null,
+            contentDescription = null,
+            modifier = modifier,
+        )
+        return
+    }
 
-    if (coverKeys.size >= 4) {
+    val coverSources: List<Pair<String?, String?>> = tracks.mapNotNull { t ->
+        val remote = t.coverUrl.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        val local = t.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id }?.coverKey }
+        if (remote != null || local != null) (remote to local) else null
+    }.distinct()
+
+    if (coverSources.size >= 4) {
         Column(modifier = modifier) {
             Row(modifier = Modifier.weight(1f)) {
-                Image(
-                    painter = painterResource(coverDrawableForKey(coverKeys[0])),
+                SquareCoverArtwork(
+                    coverUrl = coverSources[0].first,
+                    fallbackCoverKey = coverSources[0].second,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.weight(1f).fillMaxSize(),
+                    maxSizePx = 256,
                 )
-                Image(
-                    painter = painterResource(coverDrawableForKey(coverKeys[1])),
+                SquareCoverArtwork(
+                    coverUrl = coverSources[1].first,
+                    fallbackCoverKey = coverSources[1].second,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.weight(1f).fillMaxSize(),
+                    maxSizePx = 256,
                 )
             }
             Row(modifier = Modifier.weight(1f)) {
-                Image(
-                    painter = painterResource(coverDrawableForKey(coverKeys[2])),
+                SquareCoverArtwork(
+                    coverUrl = coverSources[2].first,
+                    fallbackCoverKey = coverSources[2].second,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.weight(1f).fillMaxSize(),
+                    maxSizePx = 256,
                 )
-                Image(
-                    painter = painterResource(coverDrawableForKey(coverKeys[3])),
+                SquareCoverArtwork(
+                    coverUrl = coverSources[3].first,
+                    fallbackCoverKey = coverSources[3].second,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.weight(1f).fillMaxSize(),
+                    maxSizePx = 256,
                 )
             }
         }
     } else {
-        Image(
-            painter = painterResource(coverDrawableForKey(coverKeys.firstOrNull())),
+        val first = coverSources.firstOrNull()
+        SquareCoverArtwork(
+            coverUrl = first?.first,
+            fallbackCoverKey = first?.second,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
             modifier = modifier,
         )
     }

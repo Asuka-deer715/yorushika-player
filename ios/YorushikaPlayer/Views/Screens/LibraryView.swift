@@ -71,7 +71,7 @@ struct LibraryView: View {
                             let release = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
                             VStack(spacing: 0) {
                                 HStack(spacing: 12) {
-                                    SquareCoverImage(assetName: release?.coverAssetName, size: 46)
+                                    SquareCoverImage(assetName: release?.coverAssetName, size: 46, coverUrl: track.coverUrl)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(track.title)
                                             .font(.subheadline.weight(isCurrent ? .semibold : .medium))

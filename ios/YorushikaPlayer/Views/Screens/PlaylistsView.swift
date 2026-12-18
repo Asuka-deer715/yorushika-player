@@ -60,7 +60,7 @@ struct PlaylistsView: View {
                                     selectedPlaylistId = playlist.id
                                 } label: {
                                     HStack(spacing: 12) {
-                                        PlaylistSquareMosaic(tracks: tracks, size: 56)
+                                        PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size: 56)
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(playlist.name)
                                                 .font(.system(.subheadline).weight(.medium))
@@ -159,7 +159,7 @@ private struct SpotifyPlaylistDetailView: View {
 
                     HStack {
                         Spacer()
-                        PlaylistSquareMosaic(tracks: tracks, size: 204)
+                        PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size: 204)
                             .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
                         Spacer()
                     }
@@ -285,7 +285,7 @@ private struct SpotifyPlaylistDetailView: View {
                             let release = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
                             let isCurrent = store.currentTrackId == track.id
                             HStack(spacing: 12) {
-                                SquareCoverImage(assetName: release?.coverAssetName, size: 48)
+                                SquareCoverImage(assetName: release?.coverAssetName, size: 48, coverUrl: track.coverUrl)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(track.title)
                                         .font(.subheadline.weight(isCurrent ? .semibold : .medium))
@@ -331,29 +331,44 @@ private struct SpotifyPlaylistDetailView: View {
 }
 
 private struct PlaylistSquareMosaic: View {
+    let playlistCoverUrl: String
     let tracks: [MediaTrack]
     let size: CGFloat
 
     var body: some View {
-        let covers: [String] = Array(NSOrderedSet(array: tracks.compactMap { track in
-            track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id }?.coverAssetName }
-        }).compactMap { $0 as? String })
-
-        if covers.count >= 4 {
-            let half = size / 2
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    SquareCoverImage(assetName: covers[0], size: half)
-                    SquareCoverImage(assetName: covers[1], size: half)
-                }
-                HStack(spacing: 0) {
-                    SquareCoverImage(assetName: covers[2], size: half)
-                    SquareCoverImage(assetName: covers[3], size: half)
-                }
-            }
-            .frame(width: size, height: size)
+        if playlistCoverUrl.hasPrefix("http://") || playlistCoverUrl.hasPrefix("https://") {
+            SquareCoverImage(assetName: nil, size: size, coverUrl: playlistCoverUrl)
         } else {
-            SquareCoverImage(assetName: covers.first, size: size)
+            let sources: [(asset: String?, remote: String?)] = {
+                var seen = Set<String>()
+                var list: [(String?, String?)] = []
+                for track in tracks {
+                    let remote = (track.coverUrl.hasPrefix("http://") || track.coverUrl.hasPrefix("https://")) ? track.coverUrl : nil
+                    let asset = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id }?.coverAssetName }
+                    let key = remote ?? asset ?? ""
+                    if !key.isEmpty && seen.insert(key).inserted {
+                        list.append((asset, remote))
+                    }
+                }
+                return list
+            }()
+
+            if sources.count >= 4 {
+                let half = size / 2
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        SquareCoverImage(assetName: sources[0].asset, size: half, coverUrl: sources[0].remote)
+                        SquareCoverImage(assetName: sources[1].asset, size: half, coverUrl: sources[1].remote)
+                    }
+                    HStack(spacing: 0) {
+                        SquareCoverImage(assetName: sources[2].asset, size: half, coverUrl: sources[2].remote)
+                        SquareCoverImage(assetName: sources[3].asset, size: half, coverUrl: sources[3].remote)
+                    }
+                }
+                .frame(width: size, height: size)
+            } else {
+                SquareCoverImage(assetName: sources.first?.asset, size: size, coverUrl: sources.first?.remote)
+            }
         }
     }
 }

@@ -158,7 +158,8 @@ struct OnlineView: View {
                     }
                     ForEach(store.onlinePlaylists) { pl in
                         Divider().overlay(palette.outline.opacity(0.35))
-                        HStack {
+                        HStack(spacing: 10) {
+                            SquareCoverImage(assetName: nil, size: 48, coverUrl: pl.coverUrl)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(pl.name) (\(strings.shortLabel(for: pl.platform)))")
                                     .font(.subheadline.weight(.medium))
@@ -190,7 +191,8 @@ struct OnlineView: View {
                         Button {
                             Task { await store.playOnlineTrackWithFailover(track) }
                         } label: {
-                            HStack {
+                            HStack(spacing: 12) {
+                                SquareCoverImage(assetName: nil, size: 48, coverUrl: track.coverUrl)
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Text(track.title)

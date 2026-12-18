@@ -30,6 +30,8 @@ import com.yorushika.player.playback.PlaybackEngine
 import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.playback.YorushikaPlaybackService
 import com.yorushika.player.ui.YorushikaApp
+import com.yorushika.player.ui.components.RemoteCoverCache
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,14 +89,18 @@ class MainActivity : ComponentActivity() {
         var pendingTrackToPlay: Pair<MediaTrack, Long>? = null
 
         fun startOnController(mc: MediaController, track: MediaTrack, startPositionMs: Long = 0L) {
+            val metaBuilder = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+            if (track.album.isNotBlank()) {
+                metaBuilder.setAlbumTitle(track.album)
+            }
+            if (track.coverUrl.startsWith("http://") || track.coverUrl.startsWith("https://")) {
+                metaBuilder.setArtworkUri(Uri.parse(track.coverUrl))
+            }
             val item = MediaItem.Builder()
                 .setUri(track.uri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(track.title)
-                        .setArtist(track.artist)
-                        .build(),
-                )
+                .setMediaMetadata(metaBuilder.build())
                 .build()
             mc.setMediaItem(item)
             if (startPositionMs > 0L) mc.seekTo(startPositionMs)
@@ -104,32 +110,44 @@ class MainActivity : ComponentActivity() {
 
         val engine = object : PlaybackEngine {
             override fun loadAndPlay(track: MediaTrack) {
-                val mc = mediaController
-                if (mc == null) {
-                    pendingTrackToPlay = track to 0L
-                    return
+                runOnUiThread {
+                    val mc = mediaController
+                    if (mc == null) {
+                        pendingTrackToPlay = track to 0L
+                        return@runOnUiThread
+                    }
+                    startOnController(mc, track, 0L)
                 }
-                startOnController(mc, track, 0L)
             }
 
             override fun setPlaying(playing: Boolean) {
-                val mc = mediaController ?: return
-                if (playing) {
-                    if (mc.mediaItemCount == 0) {
-                        val restored = playerController.state.value.currentTrack
-                        if (restored != null) {
-                            startOnController(mc, restored, playerController.state.value.positionMs)
-                            return
+                runOnUiThread {
+                    val mc = mediaController ?: return@runOnUiThread
+                    if (playing) {
+                        if (mc.mediaItemCount == 0) {
+                            val restored = playerController.state.value.currentTrack
+                            if (restored != null) {
+                                if (restored.uri.startsWith("online://")) {
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        playerController.playTrack(restored.id)
+                                    }
+                                } else {
+                                    startOnController(mc, restored, playerController.state.value.positionMs)
+                                }
+                                return@runOnUiThread
+                            }
                         }
+                        mc.play()
+                    } else {
+                        mc.pause()
                     }
-                    mc.play()
-                } else {
-                    mc.pause()
                 }
             }
 
             override fun seekTo(positionMs: Long) {
-                mediaController?.seekTo(positionMs)
+                runOnUiThread {
+                    mediaController?.seekTo(positionMs)
+                }
             }
         }
         val credentialStore = AndroidKeystoreCredentialStore(this)
@@ -149,7 +167,9 @@ class MainActivity : ComponentActivity() {
                 mc.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED) {
-                            playerController.skipNext()
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                playerController.skipNext()
+                            }
                         }
                     }
                 })
@@ -200,25 +220,31 @@ class MainActivity : ComponentActivity() {
                 onRequestImportMv = { mvPicker.launch(arrayOf("video/*")) },
                 onExportLyricCard = { lines ->
                     val current = playerController.state.value.currentTrack ?: return@YorushikaApp
-                    val release = current.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
-                    val cover = BitmapFactory.decodeResource(resources, coverDrawableForKey(release?.coverKey))
-                    val card = LyricCardRenderer.renderCard(
-                        trackTitle = current.title,
-                        artist = current.artist,
-                        lines = lines,
-                        preset = playerController.state.value.themePreset,
-                        coverBitmap = cover,
-                    )
-                    val outDir = File(getExternalFilesDir(null) ?: filesDir, "lyric-cards").apply { mkdirs() }
-                    val outFile = File(outDir, "yorushika-card-${System.currentTimeMillis()}.png")
-                    val saved = runCatching {
-                        FileOutputStream(outFile).use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    }.isSuccess
-                    card.recycle()
-                    playerController.notifyStatus(
-                        if (saved) "已导出歌词分享卡：${outFile.name}" else "歌词分享卡导出失败",
-                    )
+                    val preset = playerController.state.value.themePreset
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val release = current.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
+                        val cover = current.coverUrl.takeIf { it.startsWith("http") }
+                            ?.let { RemoteCoverCache.loadSync(this@MainActivity, it, maxSizePx = 640) }
+                            ?: BitmapFactory.decodeResource(resources, coverDrawableForKey(release?.coverKey))
+                        val card = LyricCardRenderer.renderCard(
+                            trackTitle = current.title,
+                            artist = current.artist,
+                            lines = lines,
+                            preset = preset,
+                            coverBitmap = cover,
+                        )
+                        val outDir = File(getExternalFilesDir(null) ?: filesDir, "lyric-cards").apply { mkdirs() }
+                        val outFile = File(outDir, "yorushika-card-${System.currentTimeMillis()}.png")
+                        val saved = runCatching {
+                            FileOutputStream(outFile).use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        }.isSuccess
+                        card.recycle()
+                        playerController.notifyStatus(
+                            if (saved) "已导出歌词分享卡：${outFile.name}" else "歌词分享卡导出失败",
+                        )
+                    }
                 },
+                asyncNetwork = true,
             )
         }
     }

@@ -80,9 +80,19 @@ data class OnlinePlaylistSummary(
     val remoteId: String,
     val name: String,
     val creator: String = "",
+    val coverUrl: String = "",
     val trackCount: Int = 0,
     val tracks: List<OnlineTrack> = emptyList(),
 )
+
+data class OnlineTrackLyrics(
+    val lrc: String = "",
+    val translationLrc: String = "",
+    val romajiLrc: String = "",
+) {
+    val isEmpty: Boolean
+        get() = lrc.isBlank() && translationLrc.isBlank() && romajiLrc.isBlank()
+}
 
 data class OnlinePlaybackResolution(
     val track: OnlineTrack,
@@ -131,6 +141,7 @@ data class MediaTrack(
     val durationMs: Long = 0L,
     val liked: Boolean = false,
     val releaseId: String? = null,
+    val coverUrl: String = "",
     val addedAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -139,6 +150,7 @@ data class Playlist(
     val name: String,
     val description: String = "",
     val trackIds: List<String> = emptyList(),
+    val coverUrl: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -198,6 +210,8 @@ data class OnlineLyricCandidate(
     val durationSeconds: Int,
     val syncedLrc: String,
     val plainLyrics: String,
+    val translationLrc: String = "",
+    val romajiLrc: String = "",
 )
 
 data class YorushikaRelease(

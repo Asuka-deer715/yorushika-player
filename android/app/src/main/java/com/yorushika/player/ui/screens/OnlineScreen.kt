@@ -61,6 +61,7 @@ import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.PlayerUiState
+import com.yorushika.player.ui.components.SquareCoverArtwork
 
 @Composable
 fun OnlineScreen(
@@ -288,6 +289,14 @@ fun OnlineScreen(
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                SquareCoverArtwork(
+                                    coverUrl = pl.coverUrl,
+                                    fallbackCoverKey = null,
+                                    contentDescription = pl.name,
+                                    modifier = Modifier.size(48.dp),
+                                    maxSizePx = 192,
+                                )
+                                Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${pl.name} (${strings.platformShortLabel(pl.platform)})",
@@ -335,9 +344,17 @@ fun OnlineScreen(
                         shape = RoundedCornerShape(14.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            SquareCoverArtwork(
+                                coverUrl = track.coverUrl,
+                                fallbackCoverKey = null,
+                                contentDescription = track.title,
+                                modifier = Modifier.size(48.dp),
+                                maxSizePx = 192,
+                            )
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(

@@ -33,7 +33,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import com.yorushika.player.core.AppStringsCatalog
@@ -64,9 +67,19 @@ fun YorushikaApp(
     onRequestImportGalleryImage: () -> Unit = {},
     onRequestImportMv: () -> Unit = {},
     onExportLyricCard: (List<String>) -> Unit = {},
+    asyncNetwork: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val ioScope = rememberCoroutineScope()
+
+    fun runNetwork(block: () -> Unit) {
+        if (asyncNetwork) {
+            ioScope.launch(Dispatchers.IO) { block() }
+        } else {
+            block()
+        }
+    }
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -109,7 +122,7 @@ fun YorushikaApp(
                                 state = state,
                                 onOpenNowPlaying = { controller.openNowPlaying(true) },
                                 onTogglePlayPause = controller::togglePlayPause,
-                                onSkipNext = controller::skipNext,
+                                onSkipNext = { runNetwork { controller.skipNext() } },
                             )
                             NavigationBar {
                                 AppTab.entries.forEach { tab ->
@@ -201,13 +214,13 @@ fun YorushikaApp(
                                 onBack = { controller.openSecondary(null) },
                                 onSelectPlatform = controller::selectOnlinePlatform,
                                 onQueryChange = controller::updateOnlineQuery,
-                                onSearch = { controller.searchOnlineTracks() },
-                                onFetchPlaylist = controller::fetchOnlinePlaylist,
-                                onImportPlaylistToLocal = controller::importOnlinePlaylistToLocal,
-                                onPlayTrackWithFailover = { controller.playOnlineTrackWithFailover(it) },
+                                onSearch = { runNetwork { controller.searchOnlineTracks() } },
+                                onFetchPlaylist = { id -> runNetwork { controller.fetchOnlinePlaylist(id) } },
+                                onImportPlaylistToLocal = { pl -> runNetwork { controller.importOnlinePlaylistToLocal(pl) } },
+                                onPlayTrackWithFailover = { tr -> runNetwork { controller.playOnlineTrackWithFailover(tr) } },
                                 onMovePriority = controller::moveSourcePriority,
                                 onToggleRespectOrder = controller::toggleRespectUserSourceOrder,
-                                onSaveCredential = controller::saveOnlineCredential,
+                                onSaveCredential = { p, c, n, u -> runNetwork { controller.saveOnlineCredential(p, c, n, u) } },
                                 onClearCredential = controller::clearOnlineCredential,
                             )
                             null -> when (tab) {
@@ -218,20 +231,20 @@ fun YorushikaApp(
                                         controller.selectTab(AppTab.CATALOG)
                                         controller.selectRelease(release.id)
                                     },
-                                    onPlayTrack = { controller.playTrack(it) },
+                                    onPlayTrack = { id -> runNetwork { controller.playTrack(id) } },
                                     onOpenFavorites = {
                                         controller.selectTab(AppTab.LIBRARY)
                                         if (!state.libraryFavoritesOnly) controller.toggleLibraryFavoritesOnly()
                                     },
                                     onOpenSecondary = controller::openSecondary,
-                                    onPlayBookmark = controller::playFromBookmark,
+                                    onPlayBookmark = { bm -> runNetwork { controller.playFromBookmark(bm) } },
                                 )
                                 AppTab.LIBRARY -> LibraryScreen(
                                     state = state,
                                     onQueryChange = controller::updateLibraryQuery,
                                     onToggleFavoritesOnly = controller::toggleLibraryFavoritesOnly,
                                     onImportAudio = onRequestImportAudio,
-                                    onPlayTrack = { controller.playTrack(it) },
+                                    onPlayTrack = { id -> runNetwork { controller.playTrack(id) } },
                                     onToggleLike = controller::toggleLike,
                                     onDeleteTrack = controller::deleteTrack,
                                     onAddTrackToPlaylist = controller::addTrackToPlaylist,
@@ -241,14 +254,14 @@ fun YorushikaApp(
                                     onSelectCategory = controller::selectCatalogCategory,
                                     onSelectViewMode = controller::setCatalogViewMode,
                                     onSelectRelease = controller::selectRelease,
-                                    onPlayTrack = { controller.playTrack(it) },
+                                    onPlayTrack = { id -> runNetwork { controller.playTrack(id) } },
                                 )
                                 AppTab.PLAYLISTS -> PlaylistsScreen(
                                     state = state,
                                     onSelectPlaylist = controller::selectPlaylist,
                                     onCreatePlaylist = controller::createPlaylist,
                                     onDeletePlaylist = controller::deletePlaylist,
-                                    onPlayTrack = { trackId, queue -> controller.playTrack(trackId, queue) },
+                                    onPlayTrack = { trackId, queue -> runNetwork { controller.playTrack(trackId, queue) } },
                                     onToggleLike = controller::toggleLike,
                                     onAddTrackToPlaylist = controller::addTrackToPlaylist,
                                     onRemoveFromPlaylist = controller::removeTrackFromPlaylist,
@@ -286,15 +299,15 @@ fun YorushikaApp(
                         state = state,
                         onCollapse = { controller.openNowPlaying(false) },
                         onTogglePlayPause = controller::togglePlayPause,
-                        onSkipPrevious = controller::skipPrevious,
-                        onSkipNext = controller::skipNext,
+                        onSkipPrevious = { runNetwork { controller.skipPrevious() } },
+                        onSkipNext = { runNetwork { controller.skipNext() } },
                         onSeek = controller::seekTo,
                         onCycleMode = controller::cyclePlaybackMode,
                         onToggleLike = controller::toggleLike,
                         onImportLyrics = onRequestImportLyrics,
                         onAdjustLyricsOffset = controller::adjustLyricsOffset,
                         onBookmarkActiveLine = controller::addLyricBookmark,
-                        onSearchOnlineLyrics = controller::searchOnlineLyricsForCurrent,
+                        onSearchOnlineLyrics = { runNetwork { controller.searchOnlineLyricsForCurrent() } },
                         onApplyOnlineLyric = controller::applyOnlineLyricCandidate,
                         onExportLyricCard = onExportLyricCard,
                         onCyclePlaybackScene = controller::cyclePlaybackScene,
@@ -303,7 +316,7 @@ fun YorushikaApp(
                             controller.selectActiveMv(mvId)
                             controller.openSecondary(SecondaryDestination.MV)
                         },
-                        onSwitchOnlineSource = controller::switchCurrentTrackSource,
+                        onSwitchOnlineSource = { runNetwork { controller.switchCurrentTrackSource() } },
                     )
                 }
             }

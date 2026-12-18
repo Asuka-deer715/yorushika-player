@@ -208,7 +208,7 @@ class PlayerController(
             val platform = OnlinePlatform.entries.firstOrNull { it.name.equals(platformName, ignoreCase = true) }
                 ?: OnlinePlatform.NETEASE
             playOnlineTrackWithFailover(
-                OnlineTrack(
+                track = OnlineTrack(
                     id = track.id,
                     platform = platform,
                     remoteId = remoteId,
@@ -216,12 +216,19 @@ class PlayerController(
                     artist = track.artist,
                     album = track.album,
                     durationMs = track.durationMs,
+                    coverUrl = track.coverUrl,
                 ),
+                queueOverride = queue,
             )
             return
         }
         val nextQueue = queue ?: _state.value.tracks.map { it.id }
-        val lyrics = repository.loadLyrics(track.id)
+        var lyrics = repository.loadLyrics(track.id)
+        if (lyrics == null || lyrics.lines.isEmpty()) {
+            parseOnlineTrackStub(track)?.let { stub ->
+                lyrics = fetchAndSaveOfficialLyrics(track.id, stub) ?: lyrics
+            }
+        }
         engine.loadAndPlay(track)
         if (_state.value.rememberProgress) {
             repository.saveLastPlayback(track.id, 0L)
@@ -495,7 +502,25 @@ class PlayerController(
     fun searchOnlineLyricsForCurrent() {
         val track = _state.value.currentTrack ?: return
         _state.update { it.copy(onlineLyricLoading = true, onlineLyricResults = emptyList()) }
-        val results = runCatching { onlineLyricsService.search(track.title, track.artist) }.getOrDefault(emptyList())
+        val officialCandidates = mutableListOf<OnlineLyricCandidate>()
+        parseOnlineTrackStub(track)?.let { stub ->
+            val official = runCatching { onlineMusicService.fetchTrackLyrics(stub) }.getOrNull()
+            if (official != null && !official.isEmpty) {
+                officialCandidates += OnlineLyricCandidate(
+                    id = -1L,
+                    title = "${track.title} (${stub.platform.shortLabel})",
+                    artist = track.artist,
+                    album = track.album,
+                    durationSeconds = (track.durationMs / 1000L).toInt(),
+                    syncedLrc = official.lrc,
+                    plainLyrics = official.lrc,
+                    translationLrc = official.translationLrc,
+                    romajiLrc = official.romajiLrc,
+                )
+            }
+        }
+        val lrclibResults = runCatching { onlineLyricsService.search(track.title, track.artist) }.getOrDefault(emptyList())
+        val results = officialCandidates + lrclibResults
         _state.update {
             it.copy(
                 onlineLyricLoading = false,
@@ -508,8 +533,27 @@ class PlayerController(
     fun applyOnlineLyricCandidate(candidate: OnlineLyricCandidate) {
         val raw = candidate.syncedLrc.ifBlank { candidate.plainLyrics }
         if (raw.isBlank()) return
-        importLyricsForCurrent(raw, LyricTrackType.ORIGINAL)
-        _state.update { it.copy(onlineLyricResults = emptyList()) }
+        val trackId = _state.value.currentTrackId ?: return
+        val existing = repository.loadLyrics(trackId) ?: LyricsData(trackId = trackId)
+        val parsedOrig = LyricsParser.parse(raw)
+        val parsedTrans = if (candidate.translationLrc.isNotBlank()) LyricsParser.parse(candidate.translationLrc) else existing.translationLines
+        val parsedRomaji = if (candidate.romajiLrc.isNotBlank()) LyricsParser.parse(candidate.romajiLrc) else existing.romajiLines
+        val updated = existing.copy(
+            rawLrc = raw,
+            lines = parsedOrig,
+            rawTranslation = candidate.translationLrc.ifBlank { existing.rawTranslation },
+            translationLines = parsedTrans,
+            rawRomaji = candidate.romajiLrc.ifBlank { existing.rawRomaji },
+            romajiLines = parsedRomaji,
+        )
+        repository.saveLyrics(updated)
+        _state.update {
+            it.copy(
+                currentLyrics = updated,
+                onlineLyricResults = emptyList(),
+                statusMessage = "已导入歌词（${parsedOrig.size} 行）",
+            )
+        }
     }
 
     fun adjustLyricsOffset(deltaMs: Long) {
@@ -696,13 +740,21 @@ class PlayerController(
     }
 
     fun importOnlinePlaylistToLocal(summary: OnlinePlaylistSummary) {
-        val resolvedSummary = if (summary.tracks.isEmpty()) {
-            runCatching { onlineMusicService.fetchPlaylist(summary.platform, summary.remoteId) }.getOrNull() ?: summary
+        val needsFullFetch = summary.tracks.isEmpty() || (summary.trackCount > summary.tracks.size)
+        val resolvedSummary = if (needsFullFetch) {
+            _state.update { it.copy(onlineLoading = true) }
+            val fetched = runCatching { onlineMusicService.fetchPlaylist(summary.platform, summary.remoteId) }.getOrNull()
+            _state.update { it.copy(onlineLoading = false) }
+            fetched ?: summary
         } else {
             summary
         }
+        val existingById = _state.value.tracks.associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val toUpsert = mutableListOf<MediaTrack>()
         val addedTrackIds = mutableListOf<String>()
-        for (online in resolvedSummary.tracks) {
+        resolvedSummary.tracks.forEachIndexed { index, online ->
+            val prev = existingById[online.id]
             val localTrack = MediaTrack(
                 id = online.id,
                 title = online.title,
@@ -710,16 +762,24 @@ class PlayerController(
                 album = online.album,
                 uri = online.streamUrl.ifBlank { "online://${online.platform.name.lowercase()}/${online.remoteId}" },
                 durationMs = online.durationMs,
+                liked = prev?.liked ?: false,
                 releaseId = CatalogData.matchReleaseId(online.title, online.album),
+                coverUrl = online.coverUrl.ifBlank { prev?.coverUrl.orEmpty() },
+                addedAtMs = prev?.addedAtMs ?: (now + index),
             )
-            repository.upsertTrack(localTrack)
+            toUpsert += localTrack
             addedTrackIds += localTrack.id
+        }
+        repository.upsertTracks(toUpsert)
+        val playlistCover = resolvedSummary.coverUrl.ifBlank {
+            resolvedSummary.tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
         }
         val playlist = Playlist(
             id = UUID.randomUUID().toString(),
             name = "${resolvedSummary.name} (${resolvedSummary.platform.shortLabel})",
             description = "导入自${resolvedSummary.platform.label}",
             trackIds = addedTrackIds,
+            coverUrl = playlistCover,
         )
         repository.upsertPlaylist(playlist)
         _state.update {
@@ -731,7 +791,11 @@ class PlayerController(
         }
     }
 
-    fun playOnlineTrackWithFailover(track: OnlineTrack, excludePlatforms: Set<OnlinePlatform> = emptySet()) {
+    fun playOnlineTrackWithFailover(
+        track: OnlineTrack,
+        excludePlatforms: Set<OnlinePlatform> = emptySet(),
+        queueOverride: List<String>? = null,
+    ) {
         val current = _state.value
         val resolution = MultiPlatformOnlineMusicService.resolveWithFailover(
             service = onlineMusicService,
@@ -746,6 +810,7 @@ class PlayerController(
             return
         }
         val resolved = resolution.track
+        val prev = current.tracks.firstOrNull { it.id == resolved.id }
         val mediaTrack = MediaTrack(
             id = resolved.id,
             title = resolved.title,
@@ -753,28 +818,92 @@ class PlayerController(
             album = resolved.album,
             uri = resolution.streamUrl,
             durationMs = resolved.durationMs,
+            liked = prev?.liked ?: false,
             releaseId = CatalogData.matchReleaseId(resolved.title, resolved.album),
+            coverUrl = resolved.coverUrl.ifBlank { track.coverUrl }.ifBlank { prev?.coverUrl.orEmpty() },
+            addedAtMs = prev?.addedAtMs ?: System.currentTimeMillis(),
         )
         repository.upsertTrack(mediaTrack)
         val refreshed = repository.loadTracks()
+
+        // Auto-load official platform lyrics (original + translation + romaji), with LRCLIB fallback
+        var lyrics = repository.loadLyrics(mediaTrack.id)
+        if (lyrics == null || lyrics.lines.isEmpty()) {
+            lyrics = fetchAndSaveOfficialLyrics(mediaTrack.id, resolved) ?: lyrics
+        }
+
         engine.loadAndPlay(mediaTrack)
         val notice = if (resolution.fallbackFrom != null) {
             "${resolution.fallbackFrom.shortLabel}受限，已自动切源至 ${resolution.resolvedPlatform.shortLabel}"
         } else {
             "正在通过 ${resolution.resolvedPlatform.shortLabel} 播放《${resolved.title}》"
         }
+        val nextQueue = queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }
         _state.update {
             it.copy(
                 tracks = refreshed,
                 currentTrackId = mediaTrack.id,
-                queueIds = refreshed.map { t -> t.id },
+                queueIds = nextQueue,
                 isPlaying = true,
                 positionMs = 0L,
                 durationMs = mediaTrack.durationMs,
+                currentLyrics = lyrics,
+                onlineLyricResults = emptyList(),
                 activeOnlinePlatform = resolution.resolvedPlatform,
                 statusMessage = notice,
             )
         }
+    }
+
+    private fun parseOnlineTrackStub(track: MediaTrack): OnlineTrack? {
+        val prefix = track.id.substringBefore(':', "")
+        val remoteId = track.id.substringAfter(':', "")
+        if (prefix.isEmpty() || remoteId.isEmpty()) return null
+        val platform = OnlinePlatform.entries.firstOrNull { it.name.equals(prefix, ignoreCase = true) } ?: return null
+        return OnlineTrack(
+            id = track.id,
+            platform = platform,
+            remoteId = remoteId,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            coverUrl = track.coverUrl,
+        )
+    }
+
+    private fun fetchAndSaveOfficialLyrics(trackId: String, onlineTrack: OnlineTrack): LyricsData? {
+        val official = runCatching { onlineMusicService.fetchTrackLyrics(onlineTrack) }.getOrNull()
+        if (official != null && !official.isEmpty) {
+            val origLines = LyricsParser.parse(official.lrc)
+            val transLines = if (official.translationLrc.isNotBlank()) LyricsParser.parse(official.translationLrc) else emptyList()
+            val romajiLines = if (official.romajiLrc.isNotBlank()) LyricsParser.parse(official.romajiLrc) else emptyList()
+            if (origLines.isNotEmpty()) {
+                val data = LyricsData(
+                    trackId = trackId,
+                    offsetMs = 0L,
+                    rawLrc = official.lrc,
+                    lines = origLines,
+                    rawTranslation = official.translationLrc,
+                    translationLines = transLines,
+                    rawRomaji = official.romajiLrc,
+                    romajiLines = romajiLines,
+                )
+                repository.saveLyrics(data)
+                return data
+            }
+        }
+        val fallback = runCatching { onlineLyricsService.search(onlineTrack.title, onlineTrack.artist).firstOrNull() }.getOrNull()
+        val rawFallback = fallback?.syncedLrc?.ifBlank { fallback.plainLyrics }.orEmpty()
+        if (rawFallback.isNotBlank()) {
+            val lines = LyricsParser.parse(rawFallback)
+            if (lines.isNotEmpty()) {
+                val data = LyricsData(trackId = trackId, offsetMs = 0L, rawLrc = rawFallback, lines = lines)
+                repository.saveLyrics(data)
+                return data
+            }
+        }
+        return null
     }
 
     fun switchCurrentTrackSource() {
@@ -788,6 +917,7 @@ class PlayerController(
             artist = track.artist,
             album = track.album,
             durationMs = track.durationMs,
+            coverUrl = track.coverUrl,
         )
         playOnlineTrackWithFailover(onlineStub, excludePlatforms = setOf(currentPlatform))
     }

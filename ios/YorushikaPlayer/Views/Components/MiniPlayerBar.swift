@@ -13,7 +13,7 @@ struct MiniPlayerBar: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                SquareCoverImage(assetName: release?.coverAssetName, size: 44)
+                SquareCoverImage(assetName: release?.coverAssetName, size: 44, coverUrl: track?.coverUrl)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track?.title ?? strings.miniPlayerEmptyTitle)

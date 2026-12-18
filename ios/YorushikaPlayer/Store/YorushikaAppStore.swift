@@ -263,11 +263,13 @@ public final class YorushikaAppStore {
                 title: track.title,
                 artist: track.artist,
                 album: track.album,
-                durationSeconds: track.durationSeconds
+                durationSeconds: track.durationSeconds,
+                coverUrl: track.coverUrl
             )
-            queueIds = queue ?? tracks.map(\.id)
+            let preservedQueue = queue ?? tracks.map(\.id)
+            queueIds = preservedQueue
             Task { [weak self] in
-                await self?.playOnlineTrackWithFailover(stub)
+                await self?.playOnlineTrackWithFailover(stub, queueOverride: preservedQueue)
             }
             return
         }
@@ -278,6 +280,12 @@ public final class YorushikaAppStore {
         isPlaying = true
         engine.load(track: track, startAt: 0, autoPlay: true)
         unlockStoryChapters(for: track)
+        if lyricsByTrackId[track.id]?.lines.isEmpty ?? true,
+           let stub = parseOnlineTrackStub(track) {
+            Task { [weak self] in
+                await self?.fetchAndSaveOfficialLyrics(trackId: track.id, onlineTrack: stub)
+            }
+        }
         persist()
     }
 
@@ -514,7 +522,26 @@ public final class YorushikaAppStore {
     public func searchOnlineLyricsForCurrent() async {
         guard let track = currentTrack else { return }
         onlineLyricLoading = true
-        let results = await lyricsService.search(trackTitle: track.title, artist: track.artist)
+        var officialCandidates: [OnlineLyricCandidate] = []
+        if let stub = parseOnlineTrackStub(track),
+           let official = await onlineMusicService.fetchTrackLyrics(track: stub),
+           !official.isEmpty {
+            officialCandidates.append(
+                OnlineLyricCandidate(
+                    id: -1,
+                    title: "\(track.title) (\(stub.platform.shortLabel))",
+                    artist: track.artist,
+                    album: track.album,
+                    durationSeconds: Int(track.durationSeconds),
+                    syncedLrc: official.lrc,
+                    plainLyrics: official.lrc,
+                    translationLrc: official.translationLrc,
+                    romajiLrc: official.romajiLrc
+                )
+            )
+        }
+        let lrclib = await lyricsService.search(trackTitle: track.title, artist: track.artist)
+        let results = officialCandidates + lrclib
         onlineLyricLoading = false
         onlineLyricResults = results
         statusMessage = results.isEmpty ? "未找到在线歌词候选" : "找到 \(results.count) 条在线歌词"
@@ -522,9 +549,22 @@ public final class YorushikaAppStore {
 
     public func applyOnlineLyricCandidate(_ candidate: OnlineLyricCandidate) {
         let raw = candidate.syncedLrc.isEmpty ? candidate.plainLyrics : candidate.syncedLrc
-        guard !raw.isEmpty else { return }
-        importLyricsText(raw, trackType: .original)
+        guard !raw.isEmpty, let currentTrackId else { return }
+        var existing = lyricsByTrackId[currentTrackId] ?? LyricsData(trackId: currentTrackId)
+        existing.rawLrc = raw
+        existing.lines = LyricsParser.parse(raw)
+        if !candidate.translationLrc.isEmpty {
+            existing.rawTranslation = candidate.translationLrc
+            existing.translationLines = LyricsParser.parse(candidate.translationLrc)
+        }
+        if !candidate.romajiLrc.isEmpty {
+            existing.rawRomaji = candidate.romajiLrc
+            existing.romajiLines = LyricsParser.parse(candidate.romajiLrc)
+        }
+        lyricsByTrackId[currentTrackId] = existing
         onlineLyricResults = []
+        statusMessage = "已导入歌词（\(existing.lines.count) 行）"
+        persist()
     }
 
     // MARK: - Batch 2: i18n, Theme Effects, Playback Scenes, Bookshelf & Local MV
@@ -656,7 +696,7 @@ public final class YorushikaAppStore {
     }
 
     public func importOnlinePlaylistToLocal(_ summary: OnlinePlaylistSummary) {
-        if summary.tracks.isEmpty {
+        if summary.tracks.isEmpty || summary.trackCount > summary.tracks.count {
             Task { [weak self] in
                 guard let self else { return }
                 self.onlineLoading = true
@@ -665,6 +705,8 @@ public final class YorushikaAppStore {
                 if let loaded, !loaded.tracks.isEmpty {
                     self.onlinePlaylists = [loaded] + self.onlinePlaylists.filter { $0.id != loaded.id }
                     self.commitImportedOnlinePlaylist(loaded)
+                } else if !summary.tracks.isEmpty {
+                    self.commitImportedOnlinePlaylist(summary)
                 } else {
                     self.statusMessage = "未读取到\(summary.platform.shortLabel)歌单 #\(summary.remoteId)"
                 }
@@ -677,6 +719,8 @@ public final class YorushikaAppStore {
     private func commitImportedOnlinePlaylist(_ summary: OnlinePlaylistSummary) {
         var addedIds: [String] = []
         for online in summary.tracks {
+            let existingIdx = tracks.firstIndex(where: { $0.id == online.id })
+            let prev = existingIdx.map { tracks[$0] }
             let media = MediaTrack(
                 id: online.id,
                 title: online.title,
@@ -684,21 +728,35 @@ public final class YorushikaAppStore {
                 album: online.album,
                 filePath: online.streamUrl.isEmpty ? "online://\(online.platform.rawValue)/\(online.remoteId)" : online.streamUrl,
                 durationSeconds: online.durationSeconds,
-                releaseId: CatalogData.matchReleaseId(trackTitle: online.title, album: online.album)
+                liked: prev?.liked ?? false,
+                releaseId: CatalogData.matchReleaseId(trackTitle: online.title, album: online.album),
+                coverUrl: online.coverUrl.isEmpty ? (prev?.coverUrl ?? "") : online.coverUrl
             )
-            if let existingIdx = tracks.firstIndex(where: { $0.id == media.id }) {
+            if let existingIdx {
                 tracks[existingIdx] = media
             } else {
                 tracks.append(media)
             }
             addedIds.append(media.id)
         }
-        playlists.append(Playlist(name: "\(summary.name) (\(summary.platform.shortLabel))", description: "导入自\(summary.platform.label)", trackIds: addedIds))
+        let cover = summary.coverUrl.isEmpty ? (summary.tracks.first { !$0.coverUrl.isEmpty }?.coverUrl ?? "") : summary.coverUrl
+        playlists.append(
+            Playlist(
+                name: "\(summary.name) (\(summary.platform.shortLabel))",
+                description: "导入自\(summary.platform.label)",
+                trackIds: addedIds,
+                coverUrl: cover
+            )
+        )
         statusMessage = "已导入歌单「\(summary.name)」到本地 (\(addedIds.count) 首)"
         persist()
     }
 
-    public func playOnlineTrackWithFailover(_ track: OnlineTrack, excludePlatforms: Set<OnlinePlatform> = []) async {
+    public func playOnlineTrackWithFailover(
+        _ track: OnlineTrack,
+        excludePlatforms: Set<OnlinePlatform> = [],
+        queueOverride: [String]? = nil
+    ) async {
         guard let resolution = await MultiPlatformOnlineMusicService.resolveWithFailover(
             service: onlineMusicService,
             track: track,
@@ -711,6 +769,9 @@ public final class YorushikaAppStore {
             return
         }
         let resolved = resolution.track
+        let existingIdx = tracks.firstIndex(where: { $0.id == resolved.id })
+        let prev = existingIdx.map { tracks[$0] }
+        let resolvedCover = !resolved.coverUrl.isEmpty ? resolved.coverUrl : (!track.coverUrl.isEmpty ? track.coverUrl : (prev?.coverUrl ?? ""))
         let media = MediaTrack(
             id: resolved.id,
             title: resolved.title,
@@ -718,21 +779,74 @@ public final class YorushikaAppStore {
             album: resolved.album,
             filePath: resolution.streamUrl,
             durationSeconds: resolved.durationSeconds,
-            releaseId: CatalogData.matchReleaseId(trackTitle: resolved.title, album: resolved.album)
+            liked: prev?.liked ?? false,
+            releaseId: CatalogData.matchReleaseId(trackTitle: resolved.title, album: resolved.album),
+            coverUrl: resolvedCover
         )
-        if let idx = tracks.firstIndex(where: { $0.id == media.id }) {
-            tracks[idx] = media
+        if let existingIdx {
+            tracks[existingIdx] = media
         } else {
             tracks.append(media)
         }
         activeOnlinePlatform = resolution.resolvedPlatform
-        playTrack(media.id)
+        playTrack(media.id, queue: queueOverride)
+        if lyricsByTrackId[media.id]?.lines.isEmpty ?? true {
+            await fetchAndSaveOfficialLyrics(trackId: media.id, onlineTrack: resolved)
+        }
         if let from = resolution.fallbackFrom {
             statusMessage = "\(from.shortLabel)受限，已自动切源至 \(resolution.resolvedPlatform.shortLabel)"
         } else {
             statusMessage = "正在通过 \(resolution.resolvedPlatform.shortLabel) 播放《\(resolved.title)》"
         }
         persist()
+    }
+
+    private func parseOnlineTrackStub(_ track: MediaTrack) -> OnlineTrack? {
+        let parts = track.id.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2,
+              let platform = OnlinePlatform(rawValue: parts[0].lowercased()),
+              !parts[1].isEmpty
+        else { return nil }
+        return OnlineTrack(
+            id: track.id,
+            platform: platform,
+            remoteId: parts[1],
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            durationSeconds: track.durationSeconds,
+            coverUrl: track.coverUrl
+        )
+    }
+
+    private func fetchAndSaveOfficialLyrics(trackId: String, onlineTrack: OnlineTrack) async {
+        if let official = await onlineMusicService.fetchTrackLyrics(track: onlineTrack), !official.isEmpty {
+            let orig = LyricsParser.parse(official.lrc)
+            if !orig.isEmpty {
+                let trans = official.translationLrc.isEmpty ? [] : LyricsParser.parse(official.translationLrc)
+                let romaji = official.romajiLrc.isEmpty ? [] : LyricsParser.parse(official.romajiLrc)
+                lyricsByTrackId[trackId] = LyricsData(
+                    trackId: trackId,
+                    offsetSeconds: 0,
+                    rawLrc: official.lrc,
+                    lines: orig,
+                    rawTranslation: official.translationLrc,
+                    translationLines: trans,
+                    rawRomaji: official.romajiLrc,
+                    romajiLines: romaji
+                )
+                persist()
+                return
+            }
+        }
+        if let fallback = await lyricsService.search(trackTitle: onlineTrack.title, artist: onlineTrack.artist).first {
+            let raw = fallback.syncedLrc.isEmpty ? fallback.plainLyrics : fallback.syncedLrc
+            let lines = LyricsParser.parse(raw)
+            if !lines.isEmpty {
+                lyricsByTrackId[trackId] = LyricsData(trackId: trackId, offsetSeconds: 0, rawLrc: raw, lines: lines)
+                persist()
+            }
+        }
     }
 
     public func switchCurrentTrackSource() async {
@@ -745,7 +859,8 @@ public final class YorushikaAppStore {
             title: track.title,
             artist: track.artist,
             album: track.album,
-            durationSeconds: track.durationSeconds
+            durationSeconds: track.durationSeconds,
+            coverUrl: track.coverUrl
         )
         await playOnlineTrackWithFailover(stub, excludePlatforms: [currentPlat])
     }
