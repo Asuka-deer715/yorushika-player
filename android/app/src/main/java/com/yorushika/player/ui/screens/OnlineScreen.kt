@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,11 +29,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +59,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yorushika.player.core.LocalAppStrings
@@ -61,7 +72,10 @@ import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.PlayerUiState
+import com.yorushika.player.core.QrLoginStatus
+import com.yorushika.player.ui.components.QrCodeRenderer
 import com.yorushika.player.ui.components.SquareCoverArtwork
+import kotlinx.coroutines.delay
 
 @Composable
 fun OnlineScreen(
@@ -77,8 +91,13 @@ fun OnlineScreen(
     onToggleRespectOrder: (Boolean) -> Unit,
     onSaveCredential: (OnlinePlatform, String, String, String) -> Unit,
     onClearCredential: (OnlinePlatform) -> Unit,
+    onStartQrLogin: (OnlinePlatform) -> Unit = {},
+    onPollQrLogin: () -> Unit = {},
+    onCancelQrLogin: () -> Unit = {},
+    onNotifyStatus: (String) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     var playlistIdInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
     var editingCredentialPlatform by remember { mutableStateOf<OnlinePlatform?>(null) }
@@ -138,6 +157,55 @@ fun OnlineScreen(
                 }
             }
 
+            item {
+                val activePlat = state.onlineActivePlatform
+                val activeAcc = state.onlineAccounts[activePlat]
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.platformLabel(activePlat),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (activeAcc?.connected == true) activeAcc.nickname.ifEmpty { strings.onlineConnected } else strings.onlineGuest,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (activeAcc?.connected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onStartQrLogin(activePlat) },
+                                modifier = Modifier.testTag("online_qr_login_button"),
+                            ) {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.qrLoginAction)
+                            }
+                            IconButton(
+                                onClick = { editingCredentialPlatform = activePlat },
+                                modifier = Modifier.testTag("online_active_cred_button"),
+                            ) {
+                                Icon(Icons.Rounded.Key, contentDescription = strings.configureCredential, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
             if (showRoutingPanel) {
                 item {
                     Surface(
@@ -192,6 +260,12 @@ fun OnlineScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (acc?.connected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    IconButton(
+                                        onClick = { onStartQrLogin(platform) },
+                                        modifier = Modifier.testTag("online_qr_${platform.name}"),
+                                    ) {
+                                        Icon(Icons.Rounded.QrCode2, contentDescription = strings.qrLoginAction, modifier = Modifier.size(18.dp))
+                                    }
                                     IconButton(
                                         onClick = { editingCredentialPlatform = platform },
                                         modifier = Modifier.testTag("online_cred_${platform.name}"),
@@ -489,6 +563,175 @@ fun OnlineScreen(
                                     ) {
                                         Text(strings.onlineCredSave)
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val qrSession = state.qrLoginSession
+        LaunchedEffect(qrSession?.sessionKey, qrSession?.status) {
+            if (qrSession != null &&
+                qrSession.sessionKey.isNotBlank() &&
+                (qrSession.status == QrLoginStatus.WAITING_SCAN || qrSession.status == QrLoginStatus.SCANNED_CONFIRM)
+            ) {
+                while (true) {
+                    delay(2000L)
+                    onPollQrLogin()
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = qrSession != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f),
+        ) {
+            if (qrSession != null) {
+                val qrBitmap = remember(qrSession.qrImageBase64, qrSession.qrUrl) {
+                    QrCodeRenderer.decodeOrGenerateBitmap(qrSession.qrImageBase64, qrSession.qrUrl, 512)
+                }
+                val statusHint = when (qrSession.status) {
+                    QrLoginStatus.LOADING -> strings.qrLoading
+                    QrLoginStatus.WAITING_SCAN -> when (qrSession.platform) {
+                        OnlinePlatform.NETEASE -> strings.qrWaitScanNetease
+                        OnlinePlatform.QQ -> strings.qrWaitScanQq
+                        OnlinePlatform.KUGOU -> strings.qrWaitScanKugou
+                    }
+                    QrLoginStatus.SCANNED_CONFIRM -> if (qrSession.nickname.isNotBlank()) {
+                        "${qrSession.nickname} · ${strings.qrScannedConfirm}"
+                    } else {
+                        strings.qrScannedConfirm
+                    }
+                    QrLoginStatus.EXPIRED -> strings.qrExpiredHint
+                    QrLoginStatus.ERROR -> strings.qrErrorHint
+                    QrLoginStatus.CONFIRMED -> strings.onlineConnected
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onCancelQrLogin() }
+                        .testTag("online_qr_dialog"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = "${strings.platformLabel(qrSession.platform)}${strings.qrLoginTitleSuffix}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(220.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .padding(10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (qrSession.status == QrLoginStatus.LOADING) {
+                                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                                } else if (qrBitmap != null) {
+                                    Image(
+                                        bitmap = qrBitmap.asImageBitmap(),
+                                        contentDescription = strings.qrLoginAction,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.QrCode2,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(64.dp),
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = statusHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (qrSession.status == QrLoginStatus.SCANNED_CONFIRM) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+
+                            Text(
+                                text = strings.qrSinglePhoneTip,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            ) {
+                                if (qrBitmap != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val ok = QrCodeRenderer.saveQrBitmapToGallery(context, qrBitmap, qrSession.platform.name.lowercase())
+                                            if (ok) onNotifyStatus(strings.qrSavedToGallery)
+                                        },
+                                        modifier = Modifier.testTag("online_qr_save_image"),
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.qrSaveImage)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { onStartQrLogin(qrSession.platform) },
+                                    modifier = Modifier.testTag("online_qr_refresh"),
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.qrRefresh)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        val p = qrSession.platform
+                                        onCancelQrLogin()
+                                        editingCredentialPlatform = p
+                                    },
+                                ) {
+                                    Text(strings.qrUseCookieFallback)
+                                }
+                                TextButton(
+                                    onClick = onCancelQrLogin,
+                                    modifier = Modifier.testTag("online_qr_cancel"),
+                                ) {
+                                    Text(strings.cancel)
                                 }
                             }
                         }

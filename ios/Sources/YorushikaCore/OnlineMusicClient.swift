@@ -29,12 +29,16 @@ public protocol OnlineMusicServicing: Sendable {
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics?
     func verifyNeteaseAccount() async -> NeteaseAccountProfile?
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary]
+    func createQrLogin(platform: OnlinePlatform) async -> QrLoginSession?
+    func pollQrLogin(session: QrLoginSession) async -> QrPollResult
 }
 
 public extension OnlineMusicServicing {
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? { nil }
     func verifyNeteaseAccount() async -> NeteaseAccountProfile? { nil }
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] { [] }
+    func createQrLogin(platform: OnlinePlatform) async -> QrLoginSession? { nil }
+    func pollQrLogin(session: QrLoginSession) async -> QrPollResult { QrPollResult(status: .error) }
 }
 
 public final class LrclibOnlineLyricsService: OnlineLyricsServicing, @unchecked Sendable {
@@ -411,7 +415,11 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                url.hasPrefix("http") {
                 return url
             }
-            let vkeyJson = "{\"req_0\":{\"module\":\"vkey.GetVkeyServer\",\"method\":\"CgiGetVkey\",\"param\":{\"guid\":\"10000\",\"songmid\":[\"\(track.remoteId)\"],\"songtype\":[0],\"uin\":\"0\",\"loginflag\":1,\"platform\":\"20\"}}}"
+            let rawUin = Self.extractCookieValue(cookie, name: "uin").isEmpty
+                ? Self.extractCookieValue(cookie, name: "p_uin")
+                : Self.extractCookieValue(cookie, name: "uin")
+            let cleanUin = rawUin.hasPrefix("o") ? String(rawUin.dropFirst()) : (rawUin.isEmpty ? "0" : rawUin)
+            let vkeyJson = "{\"req_0\":{\"module\":\"vkey.GetVkeyServer\",\"method\":\"CgiGetVkey\",\"param\":{\"guid\":\"10000\",\"songmid\":[\"\(track.remoteId)\"],\"songtype\":[0],\"uin\":\"\(cleanUin)\",\"loginflag\":1,\"platform\":\"20\"}}}"
             guard let encoded = vkeyJson.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                   let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(encoded)", referer: "https://y.qq.com/", cookie: cookie),
                   let data = body.data(using: .utf8),
@@ -742,6 +750,395 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&#10;", with: "\n")
             .replacingOccurrences(of: "&#13;", with: "\r")
+    }
+
+    public func createQrLogin(platform: OnlinePlatform) async -> QrLoginSession? {
+        switch platform {
+        case .netease:
+            guard let (body, _) = await eapiPostWithHeaders(apiPath: "/api/login/qrcode/unikey", payloadJson: "{\"type\":1}", cookie: ""),
+                  let data = body.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let unikey = root["unikey"] as? String, !unikey.isEmpty
+            else { return nil }
+            return QrLoginSession(
+                platform: .netease,
+                sessionKey: unikey,
+                qrUrl: "https://music.163.com/login?codekey=\(unikey)",
+                status: .waitingScan
+            )
+
+        case .qq:
+            let rand = Double.random(in: 0..<1)
+            let urlStr = "https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=\(rand)&daid=383&pt_3rd_aid=100497308"
+            guard let (rawData, response) = await rawRequest(
+                method: "GET",
+                urlString: urlStr,
+                headers: ["Referer": "https://xui.ptlogin2.qq.com/", "User-Agent": Self.desktopUA],
+                followRedirects: false
+            ), !rawData.isEmpty else { return nil }
+            let cookies = Self.extractSetCookies(from: response)
+            let qrsig = cookies["qrsig"] ?? ""
+            guard !qrsig.isEmpty else { return nil }
+            return QrLoginSession(
+                platform: .qq,
+                sessionKey: qrsig,
+                qrImageBase64: rawData.base64EncodedString(),
+                status: .waitingScan
+            )
+
+        case .kugou:
+            let mid = Self.md5Hex("yorushika-ios-kg-\(UUID().uuidString)")
+            let uuid = Self.md5Hex("yorushika-ios-uuid-\(UUID().uuidString)")
+            var params: [String: String] = [
+                "appid": "1001",
+                "clientver": "1000",
+                "mid": mid,
+                "plat": "4",
+                "qrcode_txt": "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=1001&",
+                "srcappid": "2919",
+                "type": "1",
+                "uuid": uuid,
+                "clienttime": String(Int(Date().timeIntervalSince1970 * 1000))
+            ]
+            params["signature"] = Self.kugouWebSign(params)
+            let query = Self.encodeQuery(params)
+            guard let body = await fetchText("https://login-user.kugou.com/v2/qrcode?\(query)", referer: "https://www.kugou.com/", cookie: "") else {
+                return nil
+            }
+            return Self.parseKugouQrCreateJson(body, mid: mid, uuid: uuid)
+        }
+    }
+
+    public func pollQrLogin(session: QrLoginSession) async -> QrPollResult {
+        switch session.platform {
+        case .netease:
+            let payload = "{\"key\":\"\(session.sessionKey)\",\"type\":1}"
+            guard let (body, cookies) = await eapiPostWithHeaders(apiPath: "/api/login/qrcode/client/login", payloadJson: payload, cookie: "") else {
+                return QrPollResult(status: .error)
+            }
+            return Self.parseNeteaseQrPollResponse(body, cookies: cookies)
+
+        case .qq:
+            let token = Self.qqPtqrToken(session.sessionKey)
+            let ts = Int(Date().timeIntervalSince1970 * 1000)
+            let pollUrl = "https://ssl.ptlogin2.qq.com/ptqrlogin?" +
+                "u1=https%3A%2F%2Fgraph.qq.com%2Foauth2.0%2Flogin_jump" +
+                "&ptqrtoken=\(token)&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052" +
+                "&action=0-0-\(ts)&js_ver=20102616&js_type=1&login_sig=&pt_uistyle=40" +
+                "&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1"
+            guard let body = await fetchText(pollUrl, referer: "https://xui.ptlogin2.qq.com/", cookie: "qrsig=\(session.sessionKey)") else {
+                return QrPollResult(status: .error)
+            }
+            let parsed = Self.parseQqPtuiCb(body)
+            if parsed.status == .confirmed && parsed.cookie.hasPrefix("http") {
+                return await exchangeQqCheckSigForSession(checkSigUrl: parsed.cookie, fallbackNick: parsed.nickname)
+            }
+            return parsed
+
+        case .kugou:
+            let parts = session.extraToken.split(separator: "|").map(String.init)
+            let mid = parts.first ?? Self.md5Hex("yorushika-ios-default")
+            let uuid = parts.count > 1 ? parts[1] : Self.md5Hex("yorushika-ios-uuid")
+            var params: [String: String] = [
+                "appid": "1001",
+                "clientver": "1000",
+                "mid": mid,
+                "plat": "4",
+                "qrcode": session.sessionKey,
+                "srcappid": "2919",
+                "uuid": uuid,
+                "clienttime": String(Int(Date().timeIntervalSince1970 * 1000))
+            ]
+            params["signature"] = Self.kugouWebSign(params)
+            let query = Self.encodeQuery(params)
+            guard let body = await fetchText("https://login-user.kugou.com/v2/get_userinfo_qrcode?\(query)", referer: "https://www.kugou.com/", cookie: "") else {
+                return QrPollResult(status: .error)
+            }
+            return Self.parseKugouQrPollJson(body)
+        }
+    }
+
+    private func exchangeQqCheckSigForSession(checkSigUrl: String, fallbackNick: String) async -> QrPollResult {
+        guard let (_, sigResp) = await rawRequest(
+            method: "GET",
+            urlString: checkSigUrl,
+            headers: ["Referer": "https://xui.ptlogin2.qq.com/", "User-Agent": Self.desktopUA],
+            followRedirects: false
+        ) else { return QrPollResult(status: .error) }
+
+        let cookieMap = Self.extractSetCookies(from: sigResp)
+        let pSkey = cookieMap["p_skey"] ?? ""
+        let uinRaw = (cookieMap["uin"] ?? cookieMap["p_uin"] ?? "")
+        let cookieHeader = cookieMap.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+
+        if !pSkey.isEmpty {
+            let gtk = Self.qqGtk(pSkey)
+            let redirectEnc = "https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https%3A%2F%2Fy.qq.com%2F"
+                .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+            let form = "response_type=code&client_id=100497308&redirect_uri=\(redirectEnc)" +
+                "&scope=get_user_info&state=state&switch=&from_ptlogin=1&src=1&update_auth=1&openapi=1010_1030" +
+                "&g_tk=\(gtk)&auth_time=\(Int(Date().timeIntervalSince1970 * 1000))&ui=\(UUID().uuidString)"
+            if let (_, authResp) = await rawRequest(
+                method: "POST",
+                urlString: "https://graph.qq.com/oauth2.0/authorize",
+                body: form.data(using: .utf8),
+                headers: [
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Referer": "https://graph.qq.com/",
+                    "Cookie": cookieHeader,
+                    "User-Agent": Self.desktopUA
+                ],
+                followRedirects: false
+            ), let loc = authResp.value(forHTTPHeaderField: "Location"),
+               let comps = URLComponents(string: loc),
+               let code = comps.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty {
+                let loginJson = "{\"comm\":{\"g_tk\":\(gtk),\"platform\":\"yqq\",\"format\":\"json\"},\"req\":{\"module\":\"QQConnectLogin.LoginServer\",\"method\":\"QQLogin\",\"param\":{\"code\":\"\(code)\"}}}"
+                if let (loginData, _) = await rawRequest(
+                    method: "POST",
+                    urlString: "https://u.y.qq.com/cgi-bin/musicu.fcg",
+                    body: loginJson.data(using: .utf8),
+                    headers: [
+                        "Content-Type": "application/json",
+                        "Referer": "https://y.qq.com/",
+                        "Cookie": cookieHeader,
+                        "User-Agent": Self.desktopUA
+                    ],
+                    followRedirects: true
+                ), let root = try? JSONSerialization.jsonObject(with: loginData) as? [String: Any],
+                   let dataObj = (root["req"] as? [String: Any])?["data"] as? [String: Any],
+                   let musickey = dataObj["musickey"] as? String, !musickey.isEmpty {
+                    let musicid = (dataObj["musicid"] as? Int) ?? 0
+                    let finalUin = musicid > 0 ? String(musicid) : (uinRaw.hasPrefix("o") ? String(uinRaw.dropFirst()) : uinRaw)
+                    let nick = ((dataObj["nick"] as? String)?.isEmpty == false) ? (dataObj["nick"] as! String) : fallbackNick
+                    return QrPollResult(
+                        status: .confirmed,
+                        cookie: "uin=\(finalUin); qm_keyst=\(musickey); p_skey=\(pSkey)",
+                        nickname: nick
+                    )
+                }
+            }
+        }
+        return cookieHeader.isEmpty
+            ? QrPollResult(status: .error)
+            : QrPollResult(status: .confirmed, cookie: cookieHeader, nickname: fallbackNick)
+    }
+
+    private static let desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    private static let kugouWebSalt = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"
+
+    public static func md5Hex(_ input: String) -> String {
+        #if canImport(CryptoKit)
+        return Insecure.MD5.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+        #else
+        return String(input.hashValue, radix: 16)
+        #endif
+    }
+
+    public static func kugouWebSign(_ params: [String: String]) -> String {
+        let sorted = params.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined()
+        return md5Hex(kugouWebSalt + sorted + kugouWebSalt).uppercased()
+    }
+
+    public static func qqPtqrToken(_ qrsig: String) -> Int {
+        var e: Int64 = 0
+        for scalar in qrsig.unicodeScalars {
+            e = (e &+ (e << 5) &+ Int64(scalar.value)) & 0x7fffffff
+        }
+        return Int(e & 2147483647)
+    }
+
+    public static func qqGtk(_ pSkey: String) -> Int {
+        var hash: Int64 = 5381
+        for scalar in pSkey.unicodeScalars {
+            hash = (hash &+ (hash << 5) &+ Int64(scalar.value)) & 0x7fffffff
+        }
+        return Int(hash & 0x7fffffff)
+    }
+
+    public static func extractCookieValue(_ cookieHeader: String, name: String) -> String {
+        for part in cookieHeader.split(separator: ";") {
+            let kv = part.trimmingCharacters(in: .whitespaces).split(separator: "=", maxSplits: 1).map(String.init)
+            if kv.count == 2 && kv[0].trimmingCharacters(in: .whitespaces) == name {
+                return kv[1].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return ""
+    }
+
+    public static func parseNeteaseQrPollResponse(_ bodyText: String, cookies: [String: String]) -> QrPollResult {
+        guard let data = bodyText.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return QrPollResult(status: .error) }
+        let code = (root["code"] as? Int) ?? 800
+        let nick = (root["nickname"] as? String) ?? ""
+        let msg = (root["message"] as? String) ?? ""
+        switch code {
+        case 800: return QrPollResult(status: .expired, message: msg)
+        case 801: return QrPollResult(status: .waitingScan, message: msg)
+        case 802: return QrPollResult(status: .scannedConfirm, nickname: nick, message: msg)
+        case 803:
+            let joined = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+            let finalCookie = joined.isEmpty ? ((root["cookie"] as? String) ?? "") : joined
+            return QrPollResult(status: .confirmed, cookie: finalCookie, nickname: nick, message: msg)
+        default:
+            return QrPollResult(status: .error, message: msg)
+        }
+    }
+
+    public static func parseQqPtuiCb(_ bodyText: String) -> QrPollResult {
+        guard let start = bodyText.range(of: "ptuiCB("),
+              let end = bodyText.range(of: ")", options: .backwards),
+              start.upperBound < end.lowerBound
+        else { return QrPollResult(status: .error) }
+        let inner = String(bodyText[start.upperBound..<end.lowerBound])
+        let regex = try? NSRegularExpression(pattern: "'([^']*)'")
+        let ns = inner as NSString
+        let matches = regex?.matches(in: inner, range: NSRange(location: 0, length: ns.length)) ?? []
+        let args = matches.map { ns.substring(with: $0.range(at: 1)) }
+        let code = args.indices.contains(0) ? args[0] : ""
+        let sigUrl = args.indices.contains(2) ? args[2] : ""
+        let msg = args.indices.contains(4) ? args[4] : ""
+        let nick = args.indices.contains(5) ? args[5] : ""
+        switch code {
+        case "66": return QrPollResult(status: .waitingScan, message: msg)
+        case "67": return QrPollResult(status: .scannedConfirm, nickname: nick, message: msg)
+        case "65": return QrPollResult(status: .expired, message: msg)
+        case "0": return QrPollResult(status: .confirmed, cookie: sigUrl, nickname: nick, message: msg)
+        default: return QrPollResult(status: .error, message: msg)
+        }
+    }
+
+    public static func parseKugouQrCreateJson(_ json: String, mid: String, uuid: String) -> QrLoginSession? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let d = root["data"] as? [String: Any],
+              let qrcode = (d["qrcode"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !qrcode.isEmpty
+        else { return nil }
+        let rawImg = (d["qrcode_img"] as? String) ?? ""
+        let cleanImg: String
+        if let range = rawImg.range(of: "base64,") {
+            cleanImg = String(rawImg[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            cleanImg = rawImg.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return QrLoginSession(
+            platform: .kugou,
+            sessionKey: qrcode,
+            qrUrl: "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=\(qrcode)",
+            qrImageBase64: cleanImg,
+            extraToken: "\(mid)|\(uuid)",
+            status: .waitingScan
+        )
+    }
+
+    public static func parseKugouQrPollJson(_ json: String) -> QrPollResult {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let d = root["data"] as? [String: Any],
+              let status = d["status"] as? Int
+        else { return QrPollResult(status: .error) }
+        let nick = (d["nickname"] as? String) ?? ""
+        switch status {
+        case 0: return QrPollResult(status: .expired)
+        case 1: return QrPollResult(status: .waitingScan)
+        case 2: return QrPollResult(status: .scannedConfirm, nickname: nick)
+        case 4:
+            let token = ((d["token"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let uid = (d["userid"] as? Int).map(String.init) ?? ((d["userid"] as? String) ?? "")
+            guard !token.isEmpty else { return QrPollResult(status: .error) }
+            return QrPollResult(status: .confirmed, cookie: "token=\(token); userid=\(uid)", nickname: nick)
+        default:
+            return QrPollResult(status: .error)
+        }
+    }
+
+    private static func encodeQuery(_ params: [String: String]) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=?+")
+        return params.map { k, v in
+            "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)"
+        }.joined(separator: "&")
+    }
+
+    private static func extractSetCookies(from response: HTTPURLResponse) -> [String: String] {
+        guard let url = response.url else { return [:] }
+        var map: [String: String] = [:]
+        var headerFields: [String: String] = [:]
+        for (k, v) in response.allHeaderFields {
+            if let ks = k as? String, let vs = v as? String {
+                headerFields[ks] = vs
+            }
+        }
+        let parsed = HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: url)
+        for c in parsed where !c.value.isEmpty {
+            map[c.name] = c.value
+        }
+        return map
+    }
+
+    private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
+
+    private func rawRequest(
+        method: String,
+        urlString: String,
+        body: Data? = nil,
+        headers: [String: String] = [:],
+        followRedirects: Bool = true
+    ) async -> (Data, HTTPURLResponse)? {
+        guard let url = URL(string: urlString) else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = method
+        request.httpBody = body
+        for (k, v) in headers {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
+        let session: URLSession
+        if followRedirects {
+            session = URLSession.shared
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpCookieStorage = nil
+            session = URLSession(configuration: config, delegate: NoRedirectDelegate(), delegateQueue: nil)
+        }
+        defer {
+            if !followRedirects { session.finishTasksAndInvalidate() }
+        }
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse
+        else { return nil }
+        return (data, http)
+    }
+
+    private func eapiPostWithHeaders(apiPath: String, payloadJson: String, cookie: String) async -> (String, [String: String])? {
+        guard let encrypted = Self.eapiEncrypt(apiPath: apiPath, payloadJson: payloadJson) else { return nil }
+        let eapiPath = apiPath.replacingOccurrences(of: "/api/", with: "/eapi/")
+        var headers = [
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Referer": "https://music.163.com/",
+            "User-Agent": Self.desktopUA
+        ]
+        if !cookie.isEmpty { headers["Cookie"] = cookie }
+        guard let (data, http) = await rawRequest(
+            method: "POST",
+            urlString: "https://interface3.music.163.com\(eapiPath)",
+            body: "params=\(encrypted)".data(using: .utf8),
+            headers: headers,
+            followRedirects: true
+        ), (200...299).contains(http.statusCode),
+           let text = String(data: data, encoding: .utf8)
+        else { return nil }
+        return (text, Self.extractSetCookies(from: http))
     }
 
     private func eapiPost(apiPath: String, payloadJson: String, cookie: String) async -> String? {

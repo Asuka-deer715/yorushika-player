@@ -101,6 +101,33 @@ data class OnlinePlaybackResolution(
     val fallbackFrom: OnlinePlatform? = null,
 )
 
+enum class QrLoginStatus {
+    LOADING,
+    WAITING_SCAN,
+    SCANNED_CONFIRM,
+    CONFIRMED,
+    EXPIRED,
+    ERROR,
+}
+
+data class QrLoginSession(
+    val platform: OnlinePlatform,
+    val sessionKey: String = "",
+    val qrUrl: String = "",
+    val qrImageBase64: String = "",
+    val extraToken: String = "",
+    val status: QrLoginStatus = QrLoginStatus.LOADING,
+    val message: String = "",
+    val nickname: String = "",
+)
+
+data class QrPollResult(
+    val status: QrLoginStatus,
+    val cookie: String = "",
+    val nickname: String = "",
+    val message: String = "",
+)
+
 enum class AppLanguage(val label: String) {
     ZH_CN("简体中文"),
     ZH_TW("繁體中文"),
@@ -257,6 +284,7 @@ data class PlayerUiState(
     val onlinePlaylists: List<OnlinePlaylistSummary> = emptyList(),
     val onlineLoading: Boolean = false,
     val activeOnlinePlatform: OnlinePlatform? = null,
+    val qrLoginSession: QrLoginSession? = null,
     val rememberProgress: Boolean = true,
     val sleepTimerMinutes: Int = 0,
     val portraitDefaultPage: String = "自动",

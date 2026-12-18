@@ -196,4 +196,35 @@ final class YorushikaCoreTests: XCTestCase {
         let kgLyr = MultiPlatformOnlineMusicService.parseKugouLyricsJson("{\"content\":\"\(kgB64)\"}")
         XCTAssertEqual(kgLyr?.lrc, "[00:02.00]春泥棒")
     }
+
+    func testQrLoginProtocolsForAllThreePlatforms() {
+        let neWait = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(#"{"code":801,"message":"等待扫码"}"#, cookies: [:])
+        XCTAssertEqual(neWait.status, .waitingScan)
+        let neOk = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(#"{"code":803,"nickname":"Elma"}"#, cookies: ["MUSIC_U": "TOK123"])
+        XCTAssertEqual(neOk.status, .confirmed)
+        XCTAssertTrue(neOk.cookie.contains("MUSIC_U=TOK123"))
+
+        XCTAssertGreaterThan(MultiPlatformOnlineMusicService.qqPtqrToken("sample_qrsig"), 0)
+        XCTAssertGreaterThan(MultiPlatformOnlineMusicService.qqGtk("sample_pskey"), 0)
+        let qqWait = MultiPlatformOnlineMusicService.parseQqPtuiCb("ptuiCB('66','0','','0','二维码未失效。','')")
+        XCTAssertEqual(qqWait.status, .waitingScan)
+        let qqOk = MultiPlatformOnlineMusicService.parseQqPtuiCb("ptuiCB('0','0','https://ptlogin2.graph.qq.com/check_sig?a=1','0','登录成功','Amy')")
+        XCTAssertEqual(qqOk.status, .confirmed)
+        XCTAssertEqual(qqOk.nickname, "Amy")
+
+        let sig = MultiPlatformOnlineMusicService.kugouWebSign(["appid": "1001", "plat": "4"])
+        XCTAssertEqual(sig.count, 32)
+        let kgCreate = MultiPlatformOnlineMusicService.parseKugouQrCreateJson(
+            #"{"status":1,"data":{"qrcode":"kg_qr_1","qrcode_img":"data:image/png;base64,iVBORw0KGgo="}}"#,
+            mid: "m1",
+            uuid: "u1"
+        )
+        XCTAssertEqual(kgCreate?.sessionKey, "kg_qr_1")
+        let kgOk = MultiPlatformOnlineMusicService.parseKugouQrPollJson(
+            #"{"status":1,"data":{"status":4,"token":"kg_tok","userid":4242,"nickname":"Suis"}}"#
+        )
+        XCTAssertEqual(kgOk.status, .confirmed)
+        XCTAssertEqual(kgOk.cookie, "token=kg_tok; userid=4242")
+        XCTAssertEqual(kgOk.nickname, "Suis")
+    }
 }

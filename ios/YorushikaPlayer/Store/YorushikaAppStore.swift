@@ -47,6 +47,7 @@ public final class YorushikaAppStore {
     public var onlinePlaylists: [OnlinePlaylistSummary] = []
     public var onlineLoading: Bool = false
     public var activeOnlinePlatform: OnlinePlatform?
+    public var qrLoginSession: QrLoginSession?
 
     public var nowPlayingPresented: Bool = false
     public var libraryQuery: String = ""
@@ -59,6 +60,7 @@ public final class YorushikaAppStore {
     private let credentialStore: SecureCredentialStoring
     private let onlineMusicService: OnlineMusicServicing
     private var sleepTimerTask: Task<Void, Never>?
+    private var qrPollTask: Task<Void, Never>?
 
     public init(
         engine: AudioPlaybackEngine? = nil,
@@ -669,6 +671,59 @@ public final class YorushikaAppStore {
         credentialStore.clearCredential(platform: platform)
         onlineAccounts = credentialStore.loadAccountStates()
         statusMessage = "已清除 \(platform.label) 凭据"
+    }
+
+    public func startQrLogin(platform: OnlinePlatform) {
+        qrPollTask?.cancel()
+        qrLoginSession = QrLoginSession(platform: platform, status: .loading)
+        qrPollTask = Task { [weak self] in
+            guard let self else { return }
+            guard let created = await self.onlineMusicService.createQrLogin(platform: platform) else {
+                if self.qrLoginSession?.platform == platform {
+                    self.qrLoginSession = QrLoginSession(platform: platform, status: .error)
+                }
+                return
+            }
+            guard !Task.isCancelled, self.qrLoginSession?.platform == platform else { return }
+            self.qrLoginSession = created
+
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let active = self.qrLoginSession, active.sessionKey == created.sessionKey else {
+                    break
+                }
+                guard active.status == .waitingScan || active.status == .scannedConfirm else { break }
+                let poll = await self.onlineMusicService.pollQrLogin(session: active)
+                guard !Task.isCancelled, let latest = self.qrLoginSession, latest.sessionKey == created.sessionKey else {
+                    break
+                }
+                if poll.status == .confirmed && !poll.cookie.isEmpty {
+                    let baseUrl = self.onlineAccounts[platform]?.customApiBaseUrl ?? ""
+                    self.qrLoginSession = nil
+                    self.saveOnlineCredential(
+                        platform: platform,
+                        cookie: poll.cookie,
+                        nickname: poll.nickname.isEmpty ? latest.nickname : poll.nickname,
+                        customApiBaseUrl: baseUrl
+                    )
+                    break
+                }
+                var updated = latest
+                updated.status = poll.status
+                if !poll.nickname.isEmpty { updated.nickname = poll.nickname }
+                updated.message = poll.message
+                self.qrLoginSession = updated
+                if poll.status == .expired || poll.status == .error {
+                    break
+                }
+            }
+        }
+    }
+
+    public func cancelQrLogin() {
+        qrPollTask?.cancel()
+        qrPollTask = nil
+        qrLoginSession = nil
     }
 
     public func searchOnlineTracks() async {

@@ -145,6 +145,18 @@ public struct AppStrings: Sendable {
     public let saveEncrypted: String
     public let clearCredential: String
     public let credentialSheetSuffix: String
+    public let qrLoginAction: String
+    public let qrLoginTitleSuffix: String
+    public let qrLoading: String
+    public let qrWaitScanNetease: String
+    public let qrWaitScanQq: String
+    public let qrWaitScanKugou: String
+    public let qrScannedConfirm: String
+    public let qrExpiredHint: String
+    public let qrErrorHint: String
+    public let qrRefresh: String
+    public let qrUseCookieFallback: String
+    public let qrSinglePhoneTip: String
 
     // Enum labels
     public let modeSequential: String
@@ -321,6 +333,10 @@ public struct AppStrings: Sendable {
                 keychainSectionTitle: "通过 iOS Keychain 加密保存", accountNicknamePlaceholder: "账号备注（可选）",
                 cookieTokenPlaceholder: "Cookie / Token", customApiUrlPlaceholder: "自建 API 地址（可选）",
                 saveEncrypted: "加密保存", clearCredential: "清除凭据", credentialSheetSuffix: " 凭据",
+                qrLoginAction: "扫码登录", qrLoginTitleSuffix: " 扫码登录", qrLoading: "正在获取二维码…",
+                qrWaitScanNetease: "请使用网易云音乐 App 扫码登录", qrWaitScanQq: "请使用手机 QQ 扫码登录", qrWaitScanKugou: "请使用酷狗音乐 App 扫码登录",
+                qrScannedConfirm: "已扫码，请在手机 App 上点击确认", qrExpiredHint: "二维码已过期，请点击刷新", qrErrorHint: "获取或校验二维码失败，请刷新重试",
+                qrRefresh: "刷新二维码", qrUseCookieFallback: "改用 Cookie", qrSinglePhoneTip: "单台手机可截图或分享保存后，在官方 App 扫一扫中从相册识别。",
                 modeSequential: "顺序播放", modeRepeatAll: "列表循环", modeRepeatOne: "单曲循环", modeShuffle: "随机播放",
                 portraitAuto: "自动", portraitCover: "封面", portraitLyrics: "歌词",
                 fontCompact: "紧凑", fontStandard: "标准", fontLarge: "较大",
@@ -384,6 +400,10 @@ public struct AppStrings: Sendable {
                 keychainSectionTitle: "透過 iOS Keychain 加密儲存", accountNicknamePlaceholder: "帳號備註（選填）",
                 cookieTokenPlaceholder: "Cookie / Token", customApiUrlPlaceholder: "自建 API 網址（選填）",
                 saveEncrypted: "加密儲存", clearCredential: "清除憑證", credentialSheetSuffix: " 憑證",
+                qrLoginAction: "掃碼登入", qrLoginTitleSuffix: " 掃碼登入", qrLoading: "正在取得二維碼…",
+                qrWaitScanNetease: "請使用網易雲音樂 App 掃碼登入", qrWaitScanQq: "請使用手機 QQ 掃碼登入", qrWaitScanKugou: "請使用酷狗音樂 App 掃碼登入",
+                qrScannedConfirm: "已掃碼，請在手機 App 上點擊確認", qrExpiredHint: "二維碼已過期，請點擊重新整理", qrErrorHint: "取得或驗證二維碼失敗，請重試",
+                qrRefresh: "重新整理", qrUseCookieFallback: "改用 Cookie", qrSinglePhoneTip: "單台手機可截圖或分享儲存後，在官方 App 掃一掃中從相簿辨識。",
                 modeSequential: "循序播放", modeRepeatAll: "列表循環", modeRepeatOne: "單曲循環", modeShuffle: "隨機播放",
                 portraitAuto: "自動", portraitCover: "封面", portraitLyrics: "歌詞",
                 fontCompact: "精簡", fontStandard: "標準", fontLarge: "較大",
@@ -447,6 +467,10 @@ public struct AppStrings: Sendable {
                 keychainSectionTitle: "iOS Keychain で暗号化保存", accountNicknamePlaceholder: "アカウントメモ（任意）",
                 cookieTokenPlaceholder: "Cookie / Token", customApiUrlPlaceholder: "カスタム API URL（任意）",
                 saveEncrypted: "暗号化して保存", clearCredential: "認証情報を削除", credentialSheetSuffix: " 認証",
+                qrLoginAction: "QR ログイン", qrLoginTitleSuffix: " QR ログイン", qrLoading: "QR コードを取得中…",
+                qrWaitScanNetease: "Netease Music アプリで QR をスキャンしてください", qrWaitScanQq: "QQ アプリで QR をスキャンしてください", qrWaitScanKugou: "Kugou Music アプリで QR をスキャンしてください",
+                qrScannedConfirm: "スキャン済み・アプリ側で承認してください", qrExpiredHint: "QR コードの有効期限切れです。更新してください", qrErrorHint: "QR コードの取得または確認に失敗しました",
+                qrRefresh: "更新", qrUseCookieFallback: "Cookie 入力", qrSinglePhoneTip: "1台の端末の場合は QR を保存または共有し、公式アプリの画像スキャンから読み取ってください。",
                 modeSequential: "順番再生", modeRepeatAll: "全曲リピート", modeRepeatOne: "1曲リピート", modeShuffle: "シャッフル",
                 portraitAuto: "自動", portraitCover: "ジャケット", portraitLyrics: "歌詞",
                 fontCompact: "小さめ", fontStandard: "標準", fontLarge: "大きめ",
@@ -510,6 +534,10 @@ public struct AppStrings: Sendable {
                 keychainSectionTitle: "Encrypted in iOS Keychain", accountNicknamePlaceholder: "Account label (optional)",
                 cookieTokenPlaceholder: "Cookie / Token", customApiUrlPlaceholder: "Custom API URL (optional)",
                 saveEncrypted: "Save Encrypted", clearCredential: "Clear Credential", credentialSheetSuffix: " Auth",
+                qrLoginAction: "QR Login", qrLoginTitleSuffix: " QR Login", qrLoading: "Loading QR code…",
+                qrWaitScanNetease: "Scan with NetEase Cloud Music app", qrWaitScanQq: "Scan with Mobile QQ app", qrWaitScanKugou: "Scan with Kugou Music app",
+                qrScannedConfirm: "Scanned! Confirm login in the app", qrExpiredHint: "QR code expired. Tap Refresh.", qrErrorHint: "Failed to load or check QR code. Please retry.",
+                qrRefresh: "Refresh", qrUseCookieFallback: "Use Cookie", qrSinglePhoneTip: "On one device, save or share the QR image and scan from Photos inside the official app.",
                 modeSequential: "Sequential", modeRepeatAll: "Repeat All", modeRepeatOne: "Repeat One", modeShuffle: "Shuffle",
                 portraitAuto: "Auto", portraitCover: "Cover", portraitLyrics: "Lyrics",
                 fontCompact: "Compact", fontStandard: "Standard", fontLarge: "Large",

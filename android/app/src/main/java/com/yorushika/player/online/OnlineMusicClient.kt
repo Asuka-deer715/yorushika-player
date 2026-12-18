@@ -6,6 +6,9 @@ import com.yorushika.player.core.OnlinePlaybackResolution
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.OnlineTrackLyrics
+import com.yorushika.player.core.QrLoginSession
+import com.yorushika.player.core.QrLoginStatus
+import com.yorushika.player.core.QrPollResult
 import com.yorushika.player.data.SecureCredentialStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,6 +17,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
@@ -23,6 +27,23 @@ data class NeteaseAccountProfile(
     val vipType: Int,
 )
 
+data class HttpRawResponse(
+    val statusCode: Int,
+    val bodyBytes: ByteArray,
+    val headers: Map<String, List<String>>,
+) {
+    val bodyText: String
+        get() = String(bodyBytes, Charsets.UTF_8)
+
+    fun setCookies(): List<String> = headers.entries
+        .filter { it.key.equals("Set-Cookie", ignoreCase = true) }
+        .flatMap { it.value }
+
+    fun locationHeader(): String? = headers.entries
+        .firstOrNull { it.key.equals("Location", ignoreCase = true) }
+        ?.value?.firstOrNull()
+}
+
 interface OnlineMusicService {
     fun searchTracks(platform: OnlinePlatform, query: String): List<OnlineTrack>
     fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary?
@@ -30,6 +51,8 @@ interface OnlineMusicService {
     fun fetchTrackLyrics(track: OnlineTrack): OnlineTrackLyrics? = null
     fun verifyNeteaseAccount(): NeteaseAccountProfile? = null
     fun fetchNeteaseUserPlaylists(userId: Long): List<OnlinePlaylistSummary> = emptyList()
+    fun createQrLogin(platform: OnlinePlatform): QrLoginSession? = null
+    fun pollQrLogin(session: QrLoginSession): QrPollResult = QrPollResult(QrLoginStatus.ERROR)
 }
 
 /**
@@ -384,6 +407,10 @@ class MultiPlatformOnlineMusicService(
                         JSONObject(body).optString("data").takeIf { it.startsWith("http") }
                     }.getOrNull()
                 }
+                val cookieUin = extractCookieValue(cookie, "uin")
+                    .ifBlank { extractCookieValue(cookie, "p_uin") }
+                    .removePrefix("o")
+                    .ifBlank { "0" }
                 val vkeyReq = JSONObject().put(
                     "req_0",
                     JSONObject()
@@ -395,7 +422,7 @@ class MultiPlatformOnlineMusicService(
                                 .put("guid", "10000")
                                 .put("songmid", JSONArray().put(track.remoteId))
                                 .put("songtype", JSONArray().put(0))
-                                .put("uin", "0")
+                                .put("uin", cookieUin)
                                 .put("loginflag", 1)
                                 .put("platform", "20"),
                         ),
@@ -436,6 +463,200 @@ class MultiPlatformOnlineMusicService(
         }
     }
 
+    override fun createQrLogin(platform: OnlinePlatform): QrLoginSession? = when (platform) {
+        OnlinePlatform.NETEASE -> {
+            val raw = eapiPostRaw("/api/login/qrcode/unikey", JSONObject().put("type", 1), "") ?: return null
+            val unikey = runCatching { JSONObject(raw.bodyText).optString("unikey") }.getOrDefault("")
+            if (unikey.isBlank()) null else QrLoginSession(
+                platform = OnlinePlatform.NETEASE,
+                sessionKey = unikey,
+                qrUrl = "https://music.163.com/login?codekey=$unikey",
+                status = QrLoginStatus.WAITING_SCAN,
+            )
+        }
+        OnlinePlatform.QQ -> {
+            val rand = Math.random()
+            val url = "https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=$rand&daid=383&pt_3rd_aid=100497308"
+            val raw = defaultHttpRaw(
+                method = "GET",
+                url = url,
+                headers = mapOf("Referer" to "https://xui.ptlogin2.qq.com/", "User-Agent" to DESKTOP_UA),
+                followRedirects = false,
+            ) ?: return null
+            val qrsig = extractSetCookieValue(raw.setCookies(), "qrsig")
+            if (qrsig.isBlank() || raw.bodyBytes.isEmpty()) null else QrLoginSession(
+                platform = OnlinePlatform.QQ,
+                sessionKey = qrsig,
+                qrImageBase64 = Base64.getEncoder().encodeToString(raw.bodyBytes),
+                status = QrLoginStatus.WAITING_SCAN,
+            )
+        }
+        OnlinePlatform.KUGOU -> {
+            val mid = md5Hex("yorushika-kg-${UUID.randomUUID()}")
+            val uuid = md5Hex("yorushika-uuid-${UUID.randomUUID()}")
+            val params = mutableMapOf(
+                "appid" to "1001",
+                "clientver" to "1000",
+                "mid" to mid,
+                "plat" to "4",
+                "qrcode_txt" to "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=1001&",
+                "srcappid" to "2919",
+                "type" to "1",
+                "uuid" to uuid,
+                "clienttime" to System.currentTimeMillis().toString(),
+            )
+            params["signature"] = kugouWebSign(params)
+            val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+            val body = httpGet("https://login-user.kugou.com/v2/qrcode?$query", mapOf("User-Agent" to DESKTOP_UA)) ?: return null
+            parseKugouQrCreateJson(body, mid, uuid)
+        }
+    }
+
+    override fun pollQrLogin(session: QrLoginSession): QrPollResult = when (session.platform) {
+        OnlinePlatform.NETEASE -> {
+            val raw = eapiPostRaw(
+                "/api/login/qrcode/client/login",
+                JSONObject().put("key", session.sessionKey).put("type", 1),
+                "",
+            ) ?: return QrPollResult(QrLoginStatus.ERROR)
+            parseNeteaseQrPollResponse(raw.bodyText, raw.setCookies())
+        }
+        OnlinePlatform.QQ -> {
+            val token = qqPtqrToken(session.sessionKey)
+            val pollUrl = "https://ssl.ptlogin2.qq.com/ptqrlogin?" +
+                "u1=https%3A%2F%2Fgraph.qq.com%2Foauth2.0%2Flogin_jump" +
+                "&ptqrtoken=$token&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052" +
+                "&action=0-0-${System.currentTimeMillis()}&js_ver=20102616&js_type=1&login_sig=&pt_uistyle=40" +
+                "&aid=716027609&daid=383&pt_3rd_aid=100497308&has_onekey=1"
+            val body = httpGet(
+                pollUrl,
+                mapOf(
+                    "Referer" to "https://xui.ptlogin2.qq.com/",
+                    "Cookie" to "qrsig=${session.sessionKey}",
+                    "User-Agent" to DESKTOP_UA,
+                ),
+            ) ?: return QrPollResult(QrLoginStatus.ERROR)
+            val parsed = parseQqPtuiCb(body)
+            if (parsed.status == QrLoginStatus.CONFIRMED && parsed.cookie.startsWith("http")) {
+                exchangeQqCheckSigForSession(parsed.cookie, parsed.nickname)
+            } else {
+                parsed
+            }
+        }
+        OnlinePlatform.KUGOU -> {
+            val parts = session.extraToken.split("|")
+            val mid = parts.getOrNull(0).orEmpty().ifBlank { md5Hex("yorushika-kg-default") }
+            val uuid = parts.getOrNull(1).orEmpty().ifBlank { md5Hex("yorushika-uuid-default") }
+            val params = mutableMapOf(
+                "appid" to "1001",
+                "clientver" to "1000",
+                "mid" to mid,
+                "plat" to "4",
+                "qrcode" to session.sessionKey,
+                "srcappid" to "2919",
+                "uuid" to uuid,
+                "clienttime" to System.currentTimeMillis().toString(),
+            )
+            params["signature"] = kugouWebSign(params)
+            val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+            val body = httpGet("https://login-user.kugou.com/v2/get_userinfo_qrcode?$query", mapOf("User-Agent" to DESKTOP_UA))
+                ?: return QrPollResult(QrLoginStatus.ERROR)
+            parseKugouQrPollJson(body)
+        }
+    }
+
+    private fun exchangeQqCheckSigForSession(checkSigUrl: String, fallbackNick: String): QrPollResult {
+        val sigRes = defaultHttpRaw(
+            method = "GET",
+            url = checkSigUrl,
+            headers = mapOf("Referer" to "https://xui.ptlogin2.qq.com/", "User-Agent" to DESKTOP_UA),
+            followRedirects = false,
+        ) ?: return QrPollResult(QrLoginStatus.ERROR)
+        val cookieMap = parseCookieMap(sigRes.setCookies())
+        val pSkey = cookieMap["p_skey"].orEmpty()
+        val uinRaw = cookieMap["uin"].orEmpty().ifBlank { cookieMap["p_uin"].orEmpty() }
+        val cookieHeader = cookieMap.entries.joinToString("; ") { (k, v) -> "$k=$v" }
+
+        if (pSkey.isNotBlank()) {
+            val gtk = qqGtk(pSkey)
+            val authForm = "response_type=code&client_id=100497308" +
+                "&redirect_uri=${URLEncoder.encode("https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https%3A%2F%2Fy.qq.com%2F", "UTF-8")}" +
+                "&scope=get_user_info&state=state&switch=&from_ptlogin=1&src=1&update_auth=1&openapi=1010_1030" +
+                "&g_tk=$gtk&auth_time=${System.currentTimeMillis()}&ui=${UUID.randomUUID()}"
+            val authRes = defaultHttpRaw(
+                method = "POST",
+                url = "https://graph.qq.com/oauth2.0/authorize",
+                formBody = authForm,
+                headers = mapOf(
+                    "Content-Type" to "application/x-www-form-urlencoded",
+                    "Referer" to "https://graph.qq.com/",
+                    "Cookie" to cookieHeader,
+                    "User-Agent" to DESKTOP_UA,
+                ),
+                followRedirects = false,
+            )
+            val location = authRes?.locationHeader().orEmpty()
+            val codeMatch = Regex("""[?&]code=([^&]+)""").find(location)?.groupValues?.get(1).orEmpty()
+            if (codeMatch.isNotBlank()) {
+                val loginPayload = JSONObject()
+                    .put("comm", JSONObject().put("g_tk", gtk).put("platform", "yqq").put("format", "json"))
+                    .put(
+                        "req",
+                        JSONObject()
+                            .put("module", "QQConnectLogin.LoginServer")
+                            .put("method", "QQLogin")
+                            .put("param", JSONObject().put("code", codeMatch)),
+                    )
+                    .toString()
+                val loginRes = defaultHttpRaw(
+                    method = "POST",
+                    url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+                    formBody = loginPayload,
+                    headers = mapOf(
+                        "Content-Type" to "application/json",
+                        "Referer" to "https://y.qq.com/",
+                        "Cookie" to cookieHeader,
+                        "User-Agent" to DESKTOP_UA,
+                    ),
+                )
+                val parsedMusic = runCatching {
+                    val data = JSONObject(loginRes?.bodyText.orEmpty()).optJSONObject("req")?.optJSONObject("data")
+                    val musickey = data?.optString("musickey").orEmpty()
+                    val musicid = data?.optLong("musicid", 0L) ?: 0L
+                    val nick = data?.optString("nick").orEmpty().ifBlank { fallbackNick }
+                    if (musickey.isNotBlank()) {
+                        val finalUin = if (musicid > 0L) musicid.toString() else uinRaw.removePrefix("o")
+                        QrPollResult(
+                            status = QrLoginStatus.CONFIRMED,
+                            cookie = "uin=$finalUin; qm_keyst=$musickey; p_skey=$pSkey",
+                            nickname = nick,
+                        )
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+                if (parsedMusic != null) return parsedMusic
+            }
+        }
+        return if (cookieHeader.isNotBlank()) {
+            QrPollResult(status = QrLoginStatus.CONFIRMED, cookie = cookieHeader, nickname = fallbackNick)
+        } else {
+            QrPollResult(QrLoginStatus.ERROR)
+        }
+    }
+
+    private fun eapiPostRaw(apiPath: String, payload: JSONObject, cookie: String): HttpRawResponse? {
+        val encryptedParams = eapiEncrypt(apiPath, payload.toString())
+        val endpoint = "https://interface3.music.163.com" + apiPath.replaceFirst("/api/", "/eapi/")
+        val headers = buildMap {
+            put("Content-Type", "application/x-www-form-urlencoded")
+            put("Referer", "https://music.163.com/")
+            put("User-Agent", DESKTOP_UA)
+            if (cookie.isNotEmpty()) put("Cookie", cookie)
+        }
+        return defaultHttpRaw("POST", endpoint, "params=${URLEncoder.encode(encryptedParams, "UTF-8")}", headers)
+    }
+
     private fun eapiPost(apiPath: String, payload: JSONObject, cookie: String): String? {
         val encryptedParams = eapiEncrypt(apiPath, payload.toString())
         val endpoint = "https://interface3.music.163.com" + apiPath.replaceFirst("/api/", "/eapi/")
@@ -452,6 +673,132 @@ class MultiPlatformOnlineMusicService(
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         private const val EAPI_KEY = "e82ckenh8dichen8"
+        private const val KUGOU_WEB_SALT = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"
+
+        fun md5Hex(input: String): String =
+            MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        fun kugouWebSign(params: Map<String, String>): String {
+            val sorted = params.entries.sortedBy { it.key }.joinToString("") { "${it.key}=${it.value}" }
+            return md5Hex(KUGOU_WEB_SALT + sorted + KUGOU_WEB_SALT).uppercase()
+        }
+
+        fun qqPtqrToken(qrsig: String): Int {
+            var e = 0
+            for (ch in qrsig) {
+                e += (e shl 5) + ch.code
+            }
+            return e and 2147483647
+        }
+
+        fun qqGtk(pSkey: String): Int {
+            var hash = 5381
+            for (ch in pSkey) {
+                hash += (hash shl 5) + ch.code
+            }
+            return hash and 0x7fffffff
+        }
+
+        fun extractCookieValue(cookieHeader: String, name: String): String {
+            for (part in cookieHeader.split(";")) {
+                val kv = part.trim().split("=", limit = 2)
+                if (kv.size == 2 && kv[0].trim() == name) return kv[1].trim()
+            }
+            return ""
+        }
+
+        fun parseCookieMap(setCookies: List<String>): Map<String, String> {
+            val map = linkedMapOf<String, String>()
+            for (line in setCookies) {
+                val first = line.substringBefore(";").trim()
+                val idx = first.indexOf('=')
+                if (idx > 0) {
+                    val key = first.substring(0, idx).trim()
+                    val value = first.substring(idx + 1).trim()
+                    if (key.isNotEmpty() && value.isNotEmpty()) map[key] = value
+                }
+            }
+            return map
+        }
+
+        fun extractSetCookieValue(setCookies: List<String>, name: String): String =
+            parseCookieMap(setCookies)[name].orEmpty()
+
+        fun parseNeteaseQrPollResponse(bodyText: String, setCookies: List<String>): QrPollResult = runCatching {
+            val root = JSONObject(bodyText)
+            val code = root.optInt("code", 800)
+            val nick = root.optString("nickname").orEmpty()
+            val msg = root.optString("message").orEmpty()
+            when (code) {
+                800 -> QrPollResult(QrLoginStatus.EXPIRED, message = msg)
+                801 -> QrPollResult(QrLoginStatus.WAITING_SCAN, message = msg)
+                802 -> QrPollResult(QrLoginStatus.SCANNED_CONFIRM, nickname = nick, message = msg)
+                803 -> {
+                    val cookieMap = parseCookieMap(setCookies)
+                    val headerCookie = cookieMap.entries.joinToString("; ") { (k, v) -> "$k=$v" }
+                    val finalCookie = headerCookie.ifBlank { root.optString("cookie").orEmpty() }
+                    QrPollResult(QrLoginStatus.CONFIRMED, cookie = finalCookie, nickname = nick, message = msg)
+                }
+                else -> QrPollResult(QrLoginStatus.ERROR, message = msg)
+            }
+        }.getOrElse { QrPollResult(QrLoginStatus.ERROR) }
+
+        fun parseQqPtuiCb(bodyText: String): QrPollResult {
+            val match = Regex("""ptuiCB\((.*)\)""").find(bodyText) ?: return QrPollResult(QrLoginStatus.ERROR)
+            val args = Regex("""'([^']*)'""").findAll(match.groupValues[1]).map { it.groupValues[1] }.toList()
+            val code = args.getOrNull(0).orEmpty()
+            val sigUrl = args.getOrNull(2).orEmpty()
+            val message = args.getOrNull(4).orEmpty()
+            val nick = args.getOrNull(5).orEmpty()
+            return when (code) {
+                "66" -> QrPollResult(QrLoginStatus.WAITING_SCAN, message = message)
+                "67" -> QrPollResult(QrLoginStatus.SCANNED_CONFIRM, nickname = nick, message = message)
+                "65" -> QrPollResult(QrLoginStatus.EXPIRED, message = message)
+                "0" -> QrPollResult(QrLoginStatus.CONFIRMED, cookie = sigUrl, nickname = nick, message = message)
+                else -> QrPollResult(QrLoginStatus.ERROR, message = message)
+            }
+        }
+
+        fun parseKugouQrCreateJson(json: String, mid: String, uuid: String): QrLoginSession? = runCatching {
+            val data = JSONObject(json).optJSONObject("data") ?: return null
+            val qrcode = data.optString("qrcode").trim()
+            if (qrcode.isEmpty()) return null
+            val img = data.optString("qrcode_img").substringAfter("base64,", data.optString("qrcode_img")).trim()
+            QrLoginSession(
+                platform = OnlinePlatform.KUGOU,
+                sessionKey = qrcode,
+                qrUrl = "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=$qrcode",
+                qrImageBase64 = img,
+                extraToken = "$mid|$uuid",
+                status = QrLoginStatus.WAITING_SCAN,
+            )
+        }.getOrNull()
+
+        fun parseKugouQrPollJson(json: String): QrPollResult = runCatching {
+            val data = JSONObject(json).optJSONObject("data") ?: return QrPollResult(QrLoginStatus.ERROR)
+            val status = data.optInt("status", -1)
+            val nick = data.optString("nickname").orEmpty()
+            when (status) {
+                0 -> QrPollResult(QrLoginStatus.EXPIRED)
+                1 -> QrPollResult(QrLoginStatus.WAITING_SCAN)
+                2 -> QrPollResult(QrLoginStatus.SCANNED_CONFIRM, nickname = nick)
+                4 -> {
+                    val token = data.optString("token").trim()
+                    val userId = data.optString("userid").trim()
+                    if (token.isNotEmpty()) {
+                        QrPollResult(
+                            status = QrLoginStatus.CONFIRMED,
+                            cookie = "token=$token; userid=$userId",
+                            nickname = nick,
+                        )
+                    } else {
+                        QrPollResult(QrLoginStatus.ERROR)
+                    }
+                }
+                else -> QrPollResult(QrLoginStatus.ERROR)
+            }
+        }.getOrElse { QrPollResult(QrLoginStatus.ERROR) }
 
         fun normalizeImageUrl(raw: String?): String {
             val cleaned = raw.orEmpty().trim().replace("{size}", "400")
@@ -805,6 +1152,43 @@ class MultiPlatformOnlineMusicService(
             .replace("&gt;", ">")
             .replace("&#10;", "\n")
             .replace("&#13;", "\r")
+
+        private fun defaultHttpRaw(
+            method: String,
+            url: String,
+            formBody: String? = null,
+            headers: Map<String, String> = emptyMap(),
+            followRedirects: Boolean = true,
+        ): HttpRawResponse? {
+            var result: HttpRawResponse? = null
+            val worker = Thread {
+                result = runCatching {
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        requestMethod = method
+                        instanceFollowRedirects = followRedirects
+                        connectTimeout = 9000
+                        readTimeout = 10_000
+                        if (formBody != null) doOutput = true
+                        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                    }
+                    try {
+                        if (formBody != null) {
+                            conn.outputStream.use { it.write(formBody.toByteArray(Charsets.UTF_8)) }
+                        }
+                        val code = conn.responseCode
+                        val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+                        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+                        val hdrs = conn.headerFields.filterKeys { it != null }
+                        HttpRawResponse(statusCode = code, bodyBytes = bytes, headers = hdrs)
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+            }
+            worker.start()
+            runCatching { worker.join(12_000L) }
+            return result
+        }
 
         private fun defaultHttpGet(url: String, headers: Map<String, String>): String? {
             var result: String? = null

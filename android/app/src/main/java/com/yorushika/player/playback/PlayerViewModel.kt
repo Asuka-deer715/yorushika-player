@@ -19,6 +19,8 @@ import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlaybackScene
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.Playlist
+import com.yorushika.player.core.QrLoginSession
+import com.yorushika.player.core.QrLoginStatus
 import com.yorushika.player.core.ReleaseCategory
 import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.core.StoryData
@@ -702,6 +704,55 @@ class PlayerController(
                 statusMessage = "已清除 ${platform.label} 凭据",
             )
         }
+    }
+
+    fun startQrLogin(platform: OnlinePlatform) {
+        _state.update {
+            it.copy(qrLoginSession = QrLoginSession(platform = platform, status = QrLoginStatus.LOADING))
+        }
+        val created = runCatching { onlineMusicService.createQrLogin(platform) }.getOrNull()
+        _state.update { current ->
+            if (current.qrLoginSession?.platform != platform) return@update current
+            current.copy(
+                qrLoginSession = created ?: QrLoginSession(platform = platform, status = QrLoginStatus.ERROR),
+            )
+        }
+    }
+
+    fun pollQrLoginOnce() {
+        val session = _state.value.qrLoginSession ?: return
+        if (session.sessionKey.isBlank()) return
+        if (session.status != QrLoginStatus.WAITING_SCAN && session.status != QrLoginStatus.SCANNED_CONFIRM) return
+        val result = runCatching { onlineMusicService.pollQrLogin(session) }.getOrNull() ?: return
+        val latest = _state.value.qrLoginSession ?: return
+        if (latest.sessionKey != session.sessionKey) return
+
+        if (result.status == QrLoginStatus.CONFIRMED && result.cookie.isNotBlank()) {
+            val existingBaseUrl = _state.value.onlineAccounts[session.platform]?.customApiBaseUrl.orEmpty()
+            _state.update { it.copy(qrLoginSession = null) }
+            saveOnlineCredential(
+                platform = session.platform,
+                cookie = result.cookie,
+                nickname = result.nickname.ifBlank { latest.nickname },
+                customApiBaseUrl = existingBaseUrl,
+            )
+            return
+        }
+
+        _state.update { current ->
+            if (current.qrLoginSession?.sessionKey != session.sessionKey) return@update current
+            current.copy(
+                qrLoginSession = current.qrLoginSession.copy(
+                    status = result.status,
+                    nickname = result.nickname.ifBlank { current.qrLoginSession.nickname },
+                    message = result.message,
+                ),
+            )
+        }
+    }
+
+    fun cancelQrLogin() {
+        _state.update { it.copy(qrLoginSession = null) }
     }
 
     fun searchOnlineTracks(queryOverride: String? = null) {

@@ -360,6 +360,68 @@ public struct OnlinePlaybackResolution: Equatable, Sendable {
     }
 }
 
+public enum QrLoginStatus: String, Equatable, Sendable {
+    case loading
+    case waitingScan
+    case scannedConfirm
+    case confirmed
+    case expired
+    case error
+}
+
+public struct QrLoginSession: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let platform: OnlinePlatform
+    public let sessionKey: String
+    public let qrUrl: String
+    public let qrImageBase64: String
+    public let extraToken: String
+    public var status: QrLoginStatus
+    public var message: String
+    public var nickname: String
+
+    public init(
+        id: String = UUID().uuidString,
+        platform: OnlinePlatform,
+        sessionKey: String = "",
+        qrUrl: String = "",
+        qrImageBase64: String = "",
+        extraToken: String = "",
+        status: QrLoginStatus = .loading,
+        message: String = "",
+        nickname: String = ""
+    ) {
+        self.id = id
+        self.platform = platform
+        self.sessionKey = sessionKey
+        self.qrUrl = qrUrl
+        self.qrImageBase64 = qrImageBase64
+        self.extraToken = extraToken
+        self.status = status
+        self.message = message
+        self.nickname = nickname
+    }
+}
+
+public struct QrPollResult: Equatable, Sendable {
+    public let status: QrLoginStatus
+    public let cookie: String
+    public let nickname: String
+    public let message: String
+
+    public init(
+        status: QrLoginStatus,
+        cookie: String = "",
+        nickname: String = "",
+        message: String = ""
+    ) {
+        self.status = status
+        self.cookie = cookie
+        self.nickname = nickname
+        self.message = message
+    }
+}
+
 public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public var title: String

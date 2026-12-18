@@ -1,4 +1,7 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
+import UIKit
 import YorushikaCore
 
 struct OnlineView: View {
@@ -62,6 +65,51 @@ struct OnlineView: View {
                     }
                 }
 
+                // Active platform quick QR login & credential bar
+                let activePlat = store.onlineActivePlatform
+                let activeAcc = store.onlineAccounts[activePlat]
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(strings.label(for: activePlat))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.text)
+                        Text(activeAcc?.connected == true ? (activeAcc?.nickname.isEmpty == false ? activeAcc!.nickname : strings.connectedBadge) : strings.guestBadge)
+                            .font(.caption)
+                            .foregroundStyle(activeAcc?.connected == true ? palette.primary : palette.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button {
+                        store.startQrLogin(platform: activePlat)
+                    } label: {
+                        Label(strings.qrLoginAction, systemImage: "qrcode")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(palette.primary)
+                            .foregroundStyle(palette.onPrimary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        credNickname = activeAcc?.nickname ?? ""
+                        credCookie = ""
+                        credApiUrl = activeAcc?.customApiBaseUrl ?? ""
+                        editingPlatform = activePlat
+                    } label: {
+                        Image(systemName: "key")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.primary)
+                            .frame(width: 34, height: 34)
+                            .background(palette.background)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .background(palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+
                 if showRoutingPanel {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(strings.routingTitle)
@@ -89,6 +137,13 @@ struct OnlineView: View {
                                 Text(acc?.connected == true ? (acc?.nickname.isEmpty == false ? acc!.nickname : strings.connectedBadge) : strings.guestBadge)
                                     .font(.caption)
                                     .foregroundStyle(acc?.connected == true ? palette.primary : palette.muted)
+                                Button {
+                                    store.startQrLogin(platform: platform)
+                                } label: {
+                                    Image(systemName: "qrcode")
+                                        .foregroundStyle(palette.primary)
+                                }
+                                .buttonStyle(.plain)
                                 Button {
                                     credNickname = acc?.nickname ?? ""
                                     credCookie = ""
@@ -251,5 +306,135 @@ struct OnlineView: View {
                 }
             }
         }
+        .sheet(
+            isPresented: Binding(
+                get: { store.qrLoginSession != nil },
+                set: { if !$0 { store.cancelQrLogin() } }
+            )
+        ) {
+            if let session = store.qrLoginSession {
+                NavigationStack {
+                    VStack(spacing: 16) {
+                        let qrUiImage = Self.renderQrImage(base64: session.qrImageBase64, qrUrl: session.qrUrl)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14)
+                                .fill(Color.white)
+                                .frame(width: 224, height: 224)
+                            if session.status == .loading {
+                                ProgressView()
+                            } else if let qrUiImage {
+                                Image(uiImage: qrUiImage)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 204, height: 204)
+                            } else {
+                                Image(systemName: "qrcode")
+                                    .font(.system(size: 64))
+                                    .foregroundStyle(.gray)
+                            }
+                        }
+                        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+
+                        Text(qrStatusText(for: session))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(session.status == .scannedConfirm ? palette.primary : palette.text)
+                            .multilineTextAlignment(.center)
+
+                        Text(strings.qrSinglePhoneTip)
+                            .font(.caption)
+                            .foregroundStyle(palette.muted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+
+                        HStack(spacing: 12) {
+                            Button {
+                                store.startQrLogin(platform: session.platform)
+                            } label: {
+                                Label(strings.qrRefresh, systemImage: "arrow.clockwise")
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .background(palette.primary)
+                                    .foregroundStyle(palette.onPrimary)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                let p = session.platform
+                                store.cancelQrLogin()
+                                let acc = store.onlineAccounts[p]
+                                credNickname = acc?.nickname ?? ""
+                                credCookie = ""
+                                credApiUrl = acc?.customApiBaseUrl ?? ""
+                                editingPlatform = p
+                            } label: {
+                                Text(strings.qrUseCookieFallback)
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                                    .foregroundStyle(palette.text)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Spacer()
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(palette.background.ignoresSafeArea())
+                    .navigationTitle("\(strings.label(for: session.platform))\(strings.qrLoginTitleSuffix)")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(strings.cancel) { store.cancelQrLogin() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func qrStatusText(for session: QrLoginSession) -> String {
+        switch session.status {
+        case .loading: return strings.qrLoading
+        case .waitingScan:
+            switch session.platform {
+            case .netease: return strings.qrWaitScanNetease
+            case .qq: return strings.qrWaitScanQq
+            case .kugou: return strings.qrWaitScanKugou
+            }
+        case .scannedConfirm:
+            return session.nickname.isEmpty ? strings.qrScannedConfirm : "\(session.nickname) · \(strings.qrScannedConfirm)"
+        case .expired: return strings.qrExpiredHint
+        case .error: return strings.qrErrorHint
+        case .confirmed: return strings.connectedBadge
+        }
+    }
+
+    private static func renderQrImage(base64: String, qrUrl: String) -> UIImage? {
+        if !base64.isEmpty {
+            let clean: String
+            if let r = base64.range(of: "base64,") {
+                clean = String(base64[r.upperBound...])
+            } else {
+                clean = base64
+            }
+            if let data = Data(base64Encoded: clean.trimmingCharacters(in: .whitespacesAndNewlines)),
+               let img = UIImage(data: data) {
+                return img
+            }
+        }
+        guard !qrUrl.isEmpty else { return nil }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(qrUrl.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        let context = CIContext()
+        guard let cg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }

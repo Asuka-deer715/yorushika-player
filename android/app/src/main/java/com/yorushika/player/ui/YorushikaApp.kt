@@ -222,6 +222,10 @@ fun YorushikaApp(
                                 onToggleRespectOrder = controller::toggleRespectUserSourceOrder,
                                 onSaveCredential = { p, c, n, u -> runNetwork { controller.saveOnlineCredential(p, c, n, u) } },
                                 onClearCredential = controller::clearOnlineCredential,
+                                onStartQrLogin = { p -> runNetwork { controller.startQrLogin(p) } },
+                                onPollQrLogin = { runNetwork { controller.pollQrLoginOnce() } },
+                                onCancelQrLogin = controller::cancelQrLogin,
+                                onNotifyStatus = controller::notifyStatus,
                             )
                             null -> when (tab) {
                                 AppTab.HOME -> HomeScreen(

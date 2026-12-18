@@ -13,6 +13,10 @@ import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.OnlineTrackLyrics
+import com.yorushika.player.core.QrLoginSession
+import com.yorushika.player.core.QrLoginStatus
+import com.yorushika.player.core.QrPollResult
+import com.yorushika.player.ui.components.QrCodeRenderer
 import com.yorushika.player.data.AndroidKeystoreCredentialStore
 import com.yorushika.player.data.InMemoryCredentialStore
 import com.yorushika.player.data.InMemoryPlayerRepository
@@ -158,6 +162,94 @@ class Batch3OnlineFeaturesTest {
         assertEquals("https://p2.music.126.net/c250.jpg", repo2.loadTracks().first { it.id == "netease:250" }.coverUrl)
         assertEquals("https://p1.music.126.net/pl_999.jpg", repo2.loadPlaylists().first().coverUrl)
         repo2.close()
+    }
+
+    @Test
+    fun qrLoginProtocolsAndUiFlowWorkAcrossAllThreePlatforms() {
+        // 1. Netease QR poll parser (801 -> 802 -> 803 with Set-Cookie)
+        val neWait = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse("""{"code":801,"message":"等待扫码"}""", emptyList())
+        assertEquals(QrLoginStatus.WAITING_SCAN, neWait.status)
+        val neScan = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse("""{"code":802,"nickname":"Elma"}""", emptyList())
+        assertEquals(QrLoginStatus.SCANNED_CONFIRM, neScan.status)
+        assertEquals("Elma", neScan.nickname)
+        val neOk = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(
+            """{"code":803,"message":"授权登陆成功"}""",
+            listOf("MUSIC_U=TOKEN123; Path=/; HttpOnly", "__csrf=CSRF99; Path=/"),
+        )
+        assertEquals(QrLoginStatus.CONFIRMED, neOk.status)
+        assertTrue(neOk.cookie.contains("MUSIC_U=TOKEN123"))
+
+        // 2. QQ ptqrtoken, g_tk, and ptuiCB parser
+        assertTrue(MultiPlatformOnlineMusicService.qqPtqrToken("sample_qrsig_value") > 0)
+        assertTrue(MultiPlatformOnlineMusicService.qqGtk("sample_pskey_value") > 0)
+        assertEquals(QrLoginStatus.WAITING_SCAN, MultiPlatformOnlineMusicService.parseQqPtuiCb("ptuiCB('66','0','','0','二维码未失效。','')").status)
+        assertEquals(QrLoginStatus.SCANNED_CONFIRM, MultiPlatformOnlineMusicService.parseQqPtuiCb("ptuiCB('67','0','','0','认证中。','Amy')").status)
+        val qqOk = MultiPlatformOnlineMusicService.parseQqPtuiCb("ptuiCB('0','0','https://ptlogin2.graph.qq.com/check_sig?x=1','0','登录成功！','Amy')")
+        assertEquals(QrLoginStatus.CONFIRMED, qqOk.status)
+        assertEquals("Amy", qqOk.nickname)
+        assertTrue(qqOk.cookie.startsWith("https://"))
+
+        // 3. Kugou web signature, create & poll parser
+        val sig = MultiPlatformOnlineMusicService.kugouWebSign(mapOf("appid" to "1001", "plat" to "4"))
+        assertEquals(32, sig.length)
+        val kgCreate = MultiPlatformOnlineMusicService.parseKugouQrCreateJson(
+            """{"status":1,"data":{"qrcode":"kg_key_1","qrcode_img":"data:image/png;base64,iVBORw0KGgo="}}""",
+            "m1",
+            "u1",
+        )
+        assertNotNull(kgCreate)
+        assertEquals("kg_key_1", kgCreate!!.sessionKey)
+        val kgOk = MultiPlatformOnlineMusicService.parseKugouQrPollJson(
+            """{"status":1,"data":{"status":4,"token":"kg_tok","userid":"4242","nickname":"Suis"}}""",
+        )
+        assertEquals(QrLoginStatus.CONFIRMED, kgOk.status)
+        assertEquals("token=kg_tok; userid=4242", kgOk.cookie)
+        assertEquals("Suis", kgOk.nickname)
+
+        // 4. ZXing QR code bitmap generation for Netease URL
+        val qrBmp = QrCodeRenderer.generateQrBitmap("https://music.163.com/login?codekey=test-unikey-123", 128)
+        assertNotNull(qrBmp)
+        assertEquals(128, qrBmp!!.width)
+
+        // 5. Controller + Compose QR dialog end-to-end (start -> scanned -> confirmed -> saves credential)
+        var pollCount = 0
+        val fakeQrService = object : OnlineMusicService {
+            override fun searchTracks(platform: OnlinePlatform, query: String): List<OnlineTrack> = emptyList()
+            override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary? = null
+            override fun resolveStreamUrl(track: OnlineTrack): String? = null
+            override fun createQrLogin(platform: OnlinePlatform): QrLoginSession =
+                QrLoginSession(platform = platform, sessionKey = "k_${platform.name}", qrUrl = "https://music.163.com/login?codekey=k", status = QrLoginStatus.WAITING_SCAN)
+
+            override fun pollQrLogin(session: QrLoginSession): QrPollResult {
+                pollCount++
+                return if (pollCount == 1) {
+                    QrPollResult(QrLoginStatus.SCANNED_CONFIRM, nickname = "King_set")
+                } else {
+                    QrPollResult(QrLoginStatus.CONFIRMED, cookie = "MUSIC_U=QR_OK_TOKEN", nickname = "King_set")
+                }
+            }
+        }
+        val credStore = InMemoryCredentialStore()
+        val controller = PlayerController(
+            repository = InMemoryPlayerRepository(),
+            credentialStore = credStore,
+            onlineMusicService = fakeQrService,
+        )
+
+        composeRule.setContent {
+            YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
+        }
+        composeRule.onNodeWithTag("home_open_online").performClick()
+        composeRule.onNodeWithTag("online_qr_login_button").performClick()
+        composeRule.onNodeWithTag("online_qr_dialog").assertIsDisplayed()
+
+        controller.pollQrLoginOnce()
+        assertEquals(QrLoginStatus.SCANNED_CONFIRM, controller.state.value.qrLoginSession?.status)
+
+        controller.pollQrLoginOnce()
+        assertEquals(null, controller.state.value.qrLoginSession)
+        assertTrue(credStore.loadCookie(OnlinePlatform.NETEASE).contains("MUSIC_U=QR_OK_TOKEN"))
+        assertTrue(controller.state.value.onlineAccounts[OnlinePlatform.NETEASE]!!.connected)
     }
 
     @Test
