@@ -29,6 +29,15 @@
         <key>NSAllowsArbitraryLoads</key>
         <true/>
     </dict>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>保存登录二维码到相册，以便在官方音乐 App 中扫码登录。</string>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>orpheus</string>
+        <string>mqqapi</string>
+        <string>mqq</string>
+        <string>kugouURL</string>
+    </array>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>

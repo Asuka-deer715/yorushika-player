@@ -2,18 +2,26 @@ package com.yorushika.player.ui.components
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.yorushika.player.core.OnlinePlatform
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Base64
+
+data class QrSaveLaunchResult(
+    val saved: Boolean,
+    val launchedApp: Boolean,
+)
 
 object QrCodeRenderer {
     fun decodeOrGenerateBitmap(
@@ -72,4 +80,48 @@ object QrCodeRenderer {
             true
         }
     }.getOrDefault(false)
+
+    /**
+     * Saves the QR code image into the device Gallery and immediately launches the corresponding
+     * official app (NetEase Cloud Music / Mobile QQ / Kugou Music) so single-device users can
+     * scan from album and switch right back.
+     */
+    fun saveQrAndOpenOfficialApp(
+        context: Context,
+        bitmap: Bitmap,
+        platform: OnlinePlatform,
+    ): QrSaveLaunchResult {
+        val saved = saveQrBitmapToGallery(context, bitmap, platform.name.lowercase())
+        val launched = launchOfficialApp(context, platform)
+        return QrSaveLaunchResult(saved = saved, launchedApp = launched)
+    }
+
+    fun launchOfficialApp(context: Context, platform: OnlinePlatform): Boolean {
+        val pm = context.packageManager
+        val candidateIntents: List<Intent> = when (platform) {
+            OnlinePlatform.NETEASE -> listOfNotNull(
+                pm.getLaunchIntentForPackage("com.netease.cloudmusic"),
+                Intent(Intent.ACTION_VIEW, Uri.parse("orpheus://")),
+            )
+            OnlinePlatform.QQ -> listOfNotNull(
+                Intent(Intent.ACTION_VIEW, Uri.parse("mqqapi://qrcode/scan_qrcode?version=1&src_type=app")),
+                pm.getLaunchIntentForPackage("com.tencent.mobileqq"),
+                pm.getLaunchIntentForPackage("com.tencent.tim"),
+            )
+            OnlinePlatform.KUGOU -> listOfNotNull(
+                pm.getLaunchIntentForPackage("com.kugou.android"),
+                pm.getLaunchIntentForPackage("com.kugou.android.lite"),
+                Intent(Intent.ACTION_VIEW, Uri.parse("kugouURL://")),
+            )
+        }
+        for (intent in candidateIntents) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolved = runCatching { pm.resolveActivity(intent, 0) != null }.getOrDefault(false)
+            if (resolved) {
+                val started = runCatching { context.startActivity(intent) }.isSuccess
+                if (started) return true
+            }
+        }
+        return false
+    }
 }

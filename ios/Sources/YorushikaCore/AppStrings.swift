@@ -155,6 +155,9 @@ public struct AppStrings: Sendable {
     public let qrExpiredHint: String
     public let qrErrorHint: String
     public let qrRefresh: String
+    public let qrSaveAndOpenApp: String
+    public let qrSavedToGallery: String
+    public let qrSavedAppNotFound: String
     public let qrUseCookieFallback: String
     public let qrSinglePhoneTip: String
 
@@ -336,7 +339,10 @@ public struct AppStrings: Sendable {
                 qrLoginAction: "扫码登录", qrLoginTitleSuffix: " 扫码登录", qrLoading: "正在获取二维码…",
                 qrWaitScanNetease: "请使用网易云音乐 App 扫码登录", qrWaitScanQq: "请使用手机 QQ 扫码登录", qrWaitScanKugou: "请使用酷狗音乐 App 扫码登录",
                 qrScannedConfirm: "已扫码，请在手机 App 上点击确认", qrExpiredHint: "二维码已过期，请点击刷新", qrErrorHint: "获取或校验二维码失败，请刷新重试",
-                qrRefresh: "刷新二维码", qrUseCookieFallback: "改用 Cookie", qrSinglePhoneTip: "单台手机可截图或分享保存后，在官方 App 扫一扫中从相册识别。",
+                qrRefresh: "刷新二维码", qrSaveAndOpenApp: "存码并打开",
+                qrSavedToGallery: "二维码已保存到相册，请在官方 App 扫一扫中选择相册识别",
+                qrSavedAppNotFound: "二维码已保存到相册，未检测到对应官方 App，请手动打开扫码",
+                qrUseCookieFallback: "改用 Cookie", qrSinglePhoneTip: "单台手机可点「存码并打开」，进入官方 App 后选「扫一扫 → 相册」确认即可。",
                 modeSequential: "顺序播放", modeRepeatAll: "列表循环", modeRepeatOne: "单曲循环", modeShuffle: "随机播放",
                 portraitAuto: "自动", portraitCover: "封面", portraitLyrics: "歌词",
                 fontCompact: "紧凑", fontStandard: "标准", fontLarge: "较大",
@@ -403,7 +409,10 @@ public struct AppStrings: Sendable {
                 qrLoginAction: "掃碼登入", qrLoginTitleSuffix: " 掃碼登入", qrLoading: "正在取得二維碼…",
                 qrWaitScanNetease: "請使用網易雲音樂 App 掃碼登入", qrWaitScanQq: "請使用手機 QQ 掃碼登入", qrWaitScanKugou: "請使用酷狗音樂 App 掃碼登入",
                 qrScannedConfirm: "已掃碼，請在手機 App 上點擊確認", qrExpiredHint: "二維碼已過期，請點擊重新整理", qrErrorHint: "取得或驗證二維碼失敗，請重試",
-                qrRefresh: "重新整理", qrUseCookieFallback: "改用 Cookie", qrSinglePhoneTip: "單台手機可截圖或分享儲存後，在官方 App 掃一掃中從相簿辨識。",
+                qrRefresh: "重新整理", qrSaveAndOpenApp: "存碼並開啟",
+                qrSavedToGallery: "二維碼已儲存到相簿，請在官方 App 掃一掃中選擇相簿辨識",
+                qrSavedAppNotFound: "二維碼已儲存到相簿，未偵測到對應官方 App，請手動開啟掃碼",
+                qrUseCookieFallback: "改用 Cookie", qrSinglePhoneTip: "單台手機可點「存碼並開啟」，進入官方 App 後選「掃一掃 → 相簿」確認即可。",
                 modeSequential: "循序播放", modeRepeatAll: "列表循環", modeRepeatOne: "單曲循環", modeShuffle: "隨機播放",
                 portraitAuto: "自動", portraitCover: "封面", portraitLyrics: "歌詞",
                 fontCompact: "精簡", fontStandard: "標準", fontLarge: "較大",
@@ -470,7 +479,10 @@ public struct AppStrings: Sendable {
                 qrLoginAction: "QR ログイン", qrLoginTitleSuffix: " QR ログイン", qrLoading: "QR コードを取得中…",
                 qrWaitScanNetease: "Netease Music アプリで QR をスキャンしてください", qrWaitScanQq: "QQ アプリで QR をスキャンしてください", qrWaitScanKugou: "Kugou Music アプリで QR をスキャンしてください",
                 qrScannedConfirm: "スキャン済み・アプリ側で承認してください", qrExpiredHint: "QR コードの有効期限切れです。更新してください", qrErrorHint: "QR コードの取得または確認に失敗しました",
-                qrRefresh: "更新", qrUseCookieFallback: "Cookie 入力", qrSinglePhoneTip: "1台の端末の場合は QR を保存または共有し、公式アプリの画像スキャンから読み取ってください。",
+                qrRefresh: "更新", qrSaveAndOpenApp: "保存して開く",
+                qrSavedToGallery: "QR 画像をアルバムに保存しました。公式アプリの画像スキャンから読み取ってください",
+                qrSavedAppNotFound: "QR を保存しました。公式アプリが見つからないため手動で開いてください",
+                qrUseCookieFallback: "Cookie 入力", qrSinglePhoneTip: "1台の端末の場合は「保存して開く」を押し、公式アプリの画像スキャンから読み取ってください。",
                 modeSequential: "順番再生", modeRepeatAll: "全曲リピート", modeRepeatOne: "1曲リピート", modeShuffle: "シャッフル",
                 portraitAuto: "自動", portraitCover: "ジャケット", portraitLyrics: "歌詞",
                 fontCompact: "小さめ", fontStandard: "標準", fontLarge: "大きめ",
@@ -537,7 +549,10 @@ public struct AppStrings: Sendable {
                 qrLoginAction: "QR Login", qrLoginTitleSuffix: " QR Login", qrLoading: "Loading QR code…",
                 qrWaitScanNetease: "Scan with NetEase Cloud Music app", qrWaitScanQq: "Scan with Mobile QQ app", qrWaitScanKugou: "Scan with Kugou Music app",
                 qrScannedConfirm: "Scanned! Confirm login in the app", qrExpiredHint: "QR code expired. Tap Refresh.", qrErrorHint: "Failed to load or check QR code. Please retry.",
-                qrRefresh: "Refresh", qrUseCookieFallback: "Use Cookie", qrSinglePhoneTip: "On one device, save or share the QR image and scan from Photos inside the official app.",
+                qrRefresh: "Refresh", qrSaveAndOpenApp: "Save & Open",
+                qrSavedToGallery: "QR saved to Photos. Scan from album in the official app.",
+                qrSavedAppNotFound: "QR saved to Photos. Official app not found; please open it manually.",
+                qrUseCookieFallback: "Use Cookie", qrSinglePhoneTip: "On one device, tap Save & Open, then scan the saved QR from Photos inside the app.",
                 modeSequential: "Sequential", modeRepeatAll: "Repeat All", modeRepeatOne: "Repeat One", modeShuffle: "Shuffle",
                 portraitAuto: "Auto", portraitCover: "Cover", portraitLyrics: "Lyrics",
                 fontCompact: "Compact", fontStandard: "Standard", fontLarge: "Large",

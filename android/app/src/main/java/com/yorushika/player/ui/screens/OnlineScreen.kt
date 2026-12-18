@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -686,6 +687,26 @@ fun OnlineScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
+
+                            if (qrBitmap != null) {
+                                Button(
+                                    onClick = {
+                                        val res = QrCodeRenderer.saveQrAndOpenOfficialApp(context, qrBitmap, qrSession.platform)
+                                        if (!res.launchedApp) {
+                                            onNotifyStatus(if (res.saved) strings.qrSavedAppNotFound else strings.qrErrorHint)
+                                        } else if (res.saved) {
+                                            onNotifyStatus(strings.qrSavedToGallery)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("online_qr_save_and_open"),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("${strings.qrSaveAndOpenApp} ${strings.platformShortLabel(qrSession.platform)}")
+                                }
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

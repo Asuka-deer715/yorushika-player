@@ -347,6 +347,21 @@ struct OnlineView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
 
+                        if let qrUiImage {
+                            Button {
+                                saveQrAndOpenOfficialApp(image: qrUiImage, platform: session.platform)
+                            } label: {
+                                Label("\(strings.qrSaveAndOpenApp) \(strings.shortLabel(for: session.platform))", systemImage: "arrow.up.forward.app")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(palette.primary)
+                                    .foregroundStyle(palette.onPrimary)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
                         HStack(spacing: 12) {
                             Button {
                                 store.startQrLogin(platform: session.platform)
@@ -355,9 +370,8 @@ struct OnlineView: View {
                                     .font(.subheadline.weight(.medium))
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 9)
-                                    .background(palette.primary)
-                                    .foregroundStyle(palette.onPrimary)
-                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                                    .foregroundStyle(palette.text)
                             }
                             .buttonStyle(.plain)
 
@@ -395,6 +409,27 @@ struct OnlineView: View {
                 }
             }
         }
+    }
+
+    private func saveQrAndOpenOfficialApp(image: UIImage, platform: OnlinePlatform) {
+        UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+        let candidateSchemes: [String]
+        switch platform {
+        case .netease:
+            candidateSchemes = ["orpheus://"]
+        case .qq:
+            candidateSchemes = ["mqqapi://qrcode/scan_qrcode?version=1&src_type=app", "mqq://"]
+        case .kugou:
+            candidateSchemes = ["kugouURL://"]
+        }
+        for raw in candidateSchemes {
+            if let url = URL(string: raw), UIApplication.shared.canOpenURL(url) {
+                store.statusMessage = strings.qrSavedToGallery
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                return
+            }
+        }
+        store.statusMessage = strings.qrSavedAppNotFound
     }
 
     private func qrStatusText(for session: QrLoginSession) -> String {
