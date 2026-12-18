@@ -78,6 +78,7 @@ function stageApplication(temp, app, reviewBuild) {
       },
     });
   }
+  require('./verify-tousaku-assets.cjs').verifyTousakuAssets(app);
   for (const file of atlasArt) {
     if (!fs.existsSync(path.join(app, file))) throw new Error('应用包缺少图录插画 ' + file);
   }
