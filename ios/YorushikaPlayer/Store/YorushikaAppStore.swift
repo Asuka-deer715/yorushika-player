@@ -807,6 +807,9 @@ public final class YorushikaAppStore {
     }
     public func resolveVideo(_ video:OnlineVideo) async->String?{await onlineMusicService.resolveVideo(video)}
     public private(set) var room = RoomState()
+    public private(set) var roomTracks: [String: OnlineTrack] = [:]
+    private var roomQueueEditing = false
+    private var roomQueueRevision = 0
     private var roomUserId = ""
     private var roomSequence = 0
     private var roomVersion: Int64 = 0
@@ -834,6 +837,7 @@ public final class YorushikaAppStore {
         roomTask?.cancel()
         roomTask=nil
         room=RoomState();room.error=error
+        roomTracks = [:]; roomQueueRevision += 1; roomQueueEditing = false
         operationGate.reset();pendingRoomCommand=nil;roomSongIds=[:]
         projectedSong="";projectedPlaying=nil;roomBarrier = .distantPast;lastRoomRefresh = .distantPast
         roomSequence=0;roomVersion=0
@@ -914,21 +918,82 @@ public final class YorushikaAppStore {
         if let result{roomSongIds[track.id]=result}
         return result
     }
-    public func syncRoomQueue() async{
-        let id=room.id
-        guard !id.isEmpty else{return}
-        var ids:[String]=[]
-        let source=queueIds.isEmpty ? [currentTrackId].compactMap{$0}:queueIds
-        for item in source.prefix(80) {
-            guard room.id==id else{return}
-            if let track=tracks.first(where:{$0.id==item}),let song=await neteaseIdentity(track),!ids.contains(song){ids.append(song)}
+    public func refreshRoomTrackDetails(_ ids: [String]) async {
+        let id = room.id
+        guard !id.isEmpty else { return }
+        var seen = Set<String>()
+        let missing = ids.filter { roomTracks[$0] == nil && seen.insert($0).inserted }
+        for start in stride(from: 0, to: missing.count, by: 80) {
+            guard room.id == id else { return }
+            let details = await onlineMusicService.fetchNeteaseTracks(ids: Array(missing[start..<min(start + 80, missing.count)]))
+            guard room.id == id else { return }
+            for track in details { roomTracks[track.remoteId] = track }
         }
-        guard !ids.isEmpty,room.id==id else{return}
-        roomVersion+=1
-        let params:[String:Any]=["commandType":"REPLACE","version":[["userId":roomUserId,"version":roomVersion]],"anchorSongId":"","anchorPosition":-1,"randomList":ids,"displayList":ids]
-        guard let bytes=try? JSONSerialization.data(withJSONObject:params),let string=String(data:bytes,encoding:.utf8) else{return}
-        guard let response=await roomCall("replace",["roomId":id,"playlistParam":string]),TogetherWire.ok(response),room.id==id else{if room.id==id{room.error=true};return}
-        room.songs=ids;room=TogetherWire.apply(room,response,userId:roomUserId)
+    }
+
+    public func searchRoomTracks(_ query: String) async -> [OnlineTrack] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return Array(await onlineMusicService.searchTracks(platform: .netease, query: query).prefix(20))
+    }
+
+    private func replaceRoomQueue(_ songIds: [String], in id: String) async {
+        guard room.id == id, !id.isEmpty else { return }
+        var seen = Set<String>()
+        let ids = Array(songIds.filter { $0.range(of: #"^[1-9][0-9]*$"#, options: .regularExpression) != nil && seen.insert($0).inserted }.prefix(80))
+        roomVersion += 1
+        let params: [String: Any] = ["commandType": "REPLACE", "version": [["userId": roomUserId, "version": roomVersion]],
+            "anchorSongId": "", "anchorPosition": -1, "randomList": ids, "displayList": ids]
+        guard let bytes = try? JSONSerialization.data(withJSONObject: params),
+            let string = String(data: bytes, encoding: .utf8),
+            let response = await roomCall("replace", ["roomId": id, "playlistParam": string]), TogetherWire.ok(response), room.id == id else {
+            if room.id == id { room.error = true }
+            return
+        }
+        room.songs = ids
+        room = TogetherWire.apply(room, response, userId: roomUserId)
+        roomVersion = max(roomVersion, room.playlistVersion)
+    }
+
+    public func syncRoomQueue() async {
+        let id = room.id
+        guard !id.isEmpty, !roomQueueEditing else { return }
+        roomQueueEditing = true; roomQueueRevision += 1
+        defer { if room.id == id { roomQueueEditing = false } }
+        let source = queueIds.isEmpty ? [currentTrackId].compactMap { $0 } : queueIds
+        var ids: [String] = []
+        for item in source.prefix(80) {
+            guard room.id == id else { return }
+            if let track = tracks.first(where: { $0.id == item }), let song = await neteaseIdentity(track), !ids.contains(song) { ids.append(song) }
+        }
+        if ids.isEmpty { room.error = true; return }
+        await replaceRoomQueue(ids, in: id)
+    }
+
+    public func addRoomTrack(_ track: OnlineTrack) async {
+        let id = room.id
+        guard !id.isEmpty, !roomQueueEditing, track.platform == .netease,
+              !room.songs.contains(track.remoteId), room.songs.count < 80 else { return }
+        roomQueueEditing = true; roomQueueRevision += 1
+        defer { if room.id == id { roomQueueEditing = false } }
+        roomTracks[track.remoteId] = track
+        await replaceRoomQueue(room.songs + [track.remoteId], in: id)
+    }
+
+    public func addLocalTrackToRoom(_ trackId: String) async {
+        let id = room.id
+        guard !id.isEmpty, !roomQueueEditing, room.songs.count < 80, let track = tracks.first(where: { $0.id == trackId }) else { return }
+        roomQueueEditing = true; roomQueueRevision += 1
+        defer { if room.id == id { roomQueueEditing = false } }
+        guard let song = await neteaseIdentity(track), room.id == id else { if room.id == id { room.error = true }; return }
+        if !room.songs.contains(song) { await replaceRoomQueue(room.songs + [song], in: id) }
+    }
+
+    public func removeRoomTrack(_ songId: String) async {
+        let id = room.id
+        guard !id.isEmpty, !roomQueueEditing, room.songs.contains(songId) else { return }
+        roomQueueEditing = true; roomQueueRevision += 1
+        defer { if room.id == id { roomQueueEditing = false } }
+        await replaceRoomQueue(room.songs.filter { $0 != songId }, in: id)
     }
     public func playRoomTrack(_ songId:String) async {
         guard room.songs.contains(songId)else{return}
@@ -937,7 +1002,10 @@ public final class YorushikaAppStore {
     private func playRoomSong(_ songId:String,position:Double,playing:Bool,remote:Bool) async->Bool{
         let roomID=room.id
         let before=loadGeneration
-        guard let exact=await onlineMusicService.fetchSingleTrack(platform:.netease,remoteId:songId),room.id==roomID else{return false}
+        let exactCandidate = roomTracks[songId]
+        let resolved = exactCandidate == nil ? await onlineMusicService.fetchSingleTrack(platform: .netease, remoteId: songId) : exactCandidate
+        guard let exact = resolved, room.id == roomID else { return false }
+        roomTracks[songId] = exact
         if remote && (pendingRoomCommand != nil || before != loadGeneration){return false}
         let local=tracks.first{track in !track.filePath.hasPrefix("online://") && !missingTrackIds.contains(track.id) &&
             OnlineTrackMatcher.editionTitleMatches(actual:track.title,album:track.album,wanted:exact.title) &&
@@ -964,13 +1032,14 @@ public final class YorushikaAppStore {
         let id=currentTrackId.flatMap{roomSongIds[$0]} ?? room.playback?.songId
         let index=room.songs.firstIndex(where:{$0==id}) ?? -1
         let count=room.songs.count
-        let target=room.songs[((index+delta)%count+count)%count]
+        let target = index < 0 ? room.songs[delta < 0 ? count - 1 : 0] : room.songs[((index+delta)%count+count)%count]
         Task{await playRoomTrack(target)}
         return true
     }
     private func pollRoom() async{
         let id=room.id
-        guard !id.isEmpty else{return}
+        guard !id.isEmpty, !roomQueueEditing else{return}
+        let queueRevision = roomQueueRevision
         if roomCredentialHash != credentialStore.loadCookie(platform:.netease).hashValue {resetRoom(error:true);return}
         if let local=pendingRoomCommand,local.roomId==id{
             let current=tracks.first{$0.id==local.trackId}
@@ -997,10 +1066,11 @@ public final class YorushikaAppStore {
             if [488,301,401].contains(heartbeat["code"] as? Int ?? 0){resetRoom()}else{room.reconnecting=true}
             return
         }
+        guard queueRevision == roomQueueRevision, !roomQueueEditing else { return }
         room=TogetherWire.apply(room,heartbeat,userId:roomUserId)
         var incoming:RoomPlayback?
         if let playback=room.playback,operationGate.accept(playback,ownUserId:roomUserId){incoming=playback}
-        if let status=await roomCall("status"),room.id==id {
+        if let status=await roomCall("status"),room.id==id, queueRevision == roomQueueRevision, !roomQueueEditing {
             if [488,301,401].contains(status["code"] as? Int ?? 0) || TogetherWire.data(status)["inRoom"] as? Bool == false{resetRoom();return}
             if TogetherWire.ok(status){
                 room=TogetherWire.apply(room,status,userId:roomUserId)
@@ -1008,10 +1078,10 @@ public final class YorushikaAppStore {
             }
         }
         if Date().timeIntervalSince(lastRoomRefresh)>=12,
-           let list=await roomCall("playlist",["roomId":id]),TogetherWire.ok(list),room.id==id{
+           let list=await roomCall("playlist",["roomId":id]),TogetherWire.ok(list),room.id==id,queueRevision == roomQueueRevision,!roomQueueEditing{
             room=TogetherWire.apply(room,list,userId:roomUserId);roomVersion=max(roomVersion,room.playlistVersion);lastRoomRefresh=Date()
         }
-        guard room.id==id,pendingRoomCommand==nil else{return}
+        guard room.id==id,pendingRoomCommand==nil,queueRevision == roomQueueRevision,!roomQueueEditing else{return}
         let boundary=room.playback.flatMap{Date()>=roomBarrier && ($0.songId != projectedSong || $0.playing != projectedPlaying) ? $0:nil}
         if let remote=incoming ?? boundary,await playRoomSong(remote.songId,position:Double(remote.position)/1000,playing:remote.playing,remote:true){
             projectedSong=remote.songId;projectedPlaying=remote.playing
@@ -2178,7 +2248,7 @@ public final class YorushikaAppStore {
         qrPollTask = Task { [weak self] in
             guard let self else { return }
             guard let created = await self.onlineMusicService.createQrLogin(platform: platform, mode: mode) else {
-                if self.qrLoginSession?.platform == platform && self.qrLoginSession?.mode == mode {
+                if !Task.isCancelled && self.qrLoginSession?.platform == platform && self.qrLoginSession?.mode == mode {
                     self.qrLoginSession = QrLoginSession(platform: platform, status: .error, mode: mode)
                 }
                 return
@@ -2188,6 +2258,7 @@ public final class YorushikaAppStore {
             sessionWithMode.mode = mode
             self.qrLoginSession = sessionWithMode
 
+            var consecutiveFailures = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled, let active = self.qrLoginSession, active.sessionKey == created.sessionKey else {
@@ -2198,6 +2269,10 @@ public final class YorushikaAppStore {
                 guard !Task.isCancelled, let latest = self.qrLoginSession, latest.sessionKey == created.sessionKey else {
                     break
                 }
+                if poll.status == .error {
+                    consecutiveFailures += 1
+                    if consecutiveFailures < 3 { continue }
+                } else { consecutiveFailures = 0 }
                 if poll.status == .confirmed && !poll.cookie.isEmpty {
                     let baseUrl = self.onlineAccounts[platform]?.customApiBaseUrl ?? ""
                     self.qrLoginSession = nil

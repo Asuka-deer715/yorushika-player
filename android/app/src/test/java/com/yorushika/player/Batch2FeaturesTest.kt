@@ -117,8 +117,10 @@ class Batch2FeaturesTest {
         // 3. NowPlaying: cycle playback scene & jump directly to linked MV
         composeRule.onNodeWithTag("mini_player_bar").performClick()
         composeRule.onNodeWithTag("screen_now_playing").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_tools").performClick()
         composeRule.onNodeWithTag("now_playing_cycle_scene").performClick()
         assertEquals(PlaybackScene.MOONLIGHT, controller.state.value.playbackScene)
+        composeRule.onNodeWithTag("now_playing_tools").performClick()
         composeRule.onNodeWithTag("now_playing_open_mv").performClick()
         composeRule.onNodeWithTag("screen_mv").assertIsDisplayed()
         assertEquals(SecondaryDestination.MV, controller.state.value.secondaryDestination)

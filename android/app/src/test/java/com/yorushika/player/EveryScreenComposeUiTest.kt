@@ -223,10 +223,17 @@ class EveryScreenComposeUiTest {
         // Tap lyrics card to expand full-screen lyrics view, then collapse back to cover view
         composeRule.onNodeWithTag("now_playing_lyrics_card").performClick()
         composeRule.onNodeWithTag("screen_fullscreen_lyrics").assertIsDisplayed()
+        composeRule.runOnIdle { controller.syncPlaybackProgress(6200L, 290000L, true) }
+        composeRule.waitForIdle()
+        val viewport = composeRule.onNodeWithTag("lyrics_centered_viewport", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val activeLine = composeRule.onNodeWithTag("now_playing_lyric_line_1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("Active lyric should be centered in the scroll viewport",
+            kotlin.math.abs(activeLine.center.y - viewport.center.y) < viewport.height * 0.12f)
         composeRule.onNodeWithTag("now_playing_collapse").performClick()
         composeRule.onNodeWithTag("now_playing_lyrics_card").assertIsDisplayed()
 
         // Adjust lyrics offset
+        composeRule.onNodeWithTag("now_playing_lyric_tools").performClick()
         composeRule.onNodeWithTag("lyrics_offset_plus").performClick()
         assertEquals(500L, controller.state.value.currentLyrics?.offsetMs)
 
@@ -239,6 +246,7 @@ class EveryScreenComposeUiTest {
         assertEquals("t2", controller.state.value.currentTrackId)
 
         // Import lyrics button opens 3-track selector dialog (G01)
+        composeRule.onNodeWithTag("now_playing_tools").performClick()
         composeRule.onNodeWithTag("now_playing_import_lyrics").performClick()
         composeRule.onNodeWithTag("lyrics_import_track_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("import_lyric_track_ORIGINAL").performClick()

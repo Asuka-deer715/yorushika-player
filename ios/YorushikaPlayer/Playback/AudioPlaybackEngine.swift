@@ -9,6 +9,9 @@ public final class AudioPlaybackEngine {
     private let player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var interruptionObserver: NSObjectProtocol?
+    private var wantsPlayback = false
+    private var interruptedItem: AVPlayerItem?
     private var activeSecurityScopedURL: URL?
 
     public var onProgress: ((Double, Double, Bool) -> Void)?
@@ -20,6 +23,7 @@ public final class AudioPlaybackEngine {
 
     public init() {
         configureAudioSession()
+        observeInterruptions()
         configureRemoteCommands()
         installTimeObserver()
     }
@@ -31,6 +35,7 @@ public final class AudioPlaybackEngine {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
         activeSecurityScopedURL?.stopAccessingSecurityScopedResource()
     }
 
@@ -38,6 +43,32 @@ public final class AudioPlaybackEngine {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
+    }
+
+    private func observeInterruptions() {
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main
+        ) { [weak self] notification in
+            let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let options = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            MainActor.assumeIsolated {
+                guard let self, let type, let interruption = AVAudioSession.InterruptionType(rawValue: type) else { return }
+                switch interruption {
+                case .began:
+                    self.interruptedItem = self.wantsPlayback ? self.player.currentItem : nil
+                    self.player.pause()
+                    self.updateNowPlayingRate(isPlaying: false)
+                case .ended:
+                    let resume = AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
+                    if resume, self.wantsPlayback, let item = self.interruptedItem, self.player.currentItem === item {
+                        try? AVAudioSession.sharedInstance().setActive(true)
+                        self.player.play()
+                    }
+                    self.interruptedItem = nil
+                @unknown default: break
+                }
+            }
+        }
     }
 
     private func configureRemoteCommands() {
@@ -118,13 +149,18 @@ public final class AudioPlaybackEngine {
         } else {
             item = AVPlayerItem(url: resolvedURL)
         }
+        interruptedItem = nil
+        wantsPlayback = autoPlay
         player.replaceCurrentItem(with: item)
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.onTrackEnded?() }
+        ) { [weak self, weak item] _ in
+            Task { @MainActor in
+                guard let self, let item, self.player.currentItem === item, self.interruptedItem == nil else { return }
+                self.onTrackEnded?()
+            }
         }
 
         if startAt > 0 {
@@ -137,7 +173,9 @@ public final class AudioPlaybackEngine {
     }
 
     public func setPlaying(_ playing: Bool) {
+        wantsPlayback = playing
         if playing {
+            if (try? AVAudioSession.sharedInstance().setActive(true)) != nil { interruptedItem = nil }
             player.play()
         } else {
             player.pause()

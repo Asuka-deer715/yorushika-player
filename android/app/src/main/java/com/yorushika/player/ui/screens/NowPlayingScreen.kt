@@ -7,15 +7,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,6 +45,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +59,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +79,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -85,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricTrackType
+import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.OnlineLyricCandidate
 import com.yorushika.player.core.PlaybackMode
@@ -93,6 +104,8 @@ import com.yorushika.player.ui.components.PlaybackSceneBackdrop
 import com.yorushika.player.ui.components.SquareCoverArtwork
 import com.yorushika.player.ui.components.YorushikaSeekSlider
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun NowPlayingScreen(
@@ -150,7 +163,7 @@ fun NowPlayingScreen(
 
     // G04: detect manual drag on fullscreen lyrics, pause auto-follow and resume after 1.5s
     LaunchedEffect(fullLyricsListState) {
-        fullLyricsListState.interactionSource.interactions.collect { interaction ->
+        fullLyricsListState.interactionSource.interactions.collectLatest { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> fullUserScrolling = true
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
@@ -161,7 +174,7 @@ fun NowPlayingScreen(
         }
     }
     LaunchedEffect(previewLyricsListState) {
-        previewLyricsListState.interactionSource.interactions.collect { interaction ->
+        previewLyricsListState.interactionSource.interactions.collectLatest { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> previewUserScrolling = true
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
@@ -171,14 +184,14 @@ fun NowPlayingScreen(
             }
         }
     }
-    LaunchedEffect(activeLineIndex, fullScreenLyrics, fullUserScrolling) {
+    LaunchedEffect(track?.id, activeLineIndex, fullScreenLyrics, fullUserScrolling, state.showTranslation, state.showRomaji, state.creative.vertical, state.creative.lyricSizes, showVolumeBar, showOnlineLyricPanel) {
         if (fullScreenLyrics && activeLineIndex >= 0 && !fullUserScrolling) {
-            runCatching { fullLyricsListState.animateScrollToItem((activeLineIndex - 2).coerceAtLeast(0)) }
+            fullLyricsListState.centerLyric(activeLineIndex)
         }
     }
-    LaunchedEffect(activeLineIndex, fullScreenLyrics, previewUserScrolling) {
-        if (!fullScreenLyrics && activeLineIndex >= 0 && !previewUserScrolling) {
-            runCatching { previewLyricsListState.animateScrollToItem((activeLineIndex - 1).coerceAtLeast(0)) }
+    LaunchedEffect(track?.id, activeLineIndex, fullScreenLyrics, previewUserScrolling, state.showLyrics, state.showTranslation, state.showRomaji, state.creative.lyricSizes, showVolumeBar, showOnlineLyricPanel) {
+        if (!fullScreenLyrics && state.showLyrics && activeLineIndex >= 0 && !previewUserScrolling) {
+            previewLyricsListState.centerLyric(activeLineIndex)
         }
     }
 
@@ -201,13 +214,89 @@ fun NowPlayingScreen(
         else -> 18.sp
     }
 
+    fun shareActiveLyrics() {
+        val song = track ?: return
+        val data = lyrics ?: return
+        val start = activeLineIndex.coerceAtLeast(0)
+        card = CardInput(song.id, song.title, song.artist,
+            data.lines.drop(start).take(5).joinToString("\n") { it.text },
+            data.lines.joinToString("\n") { it.text }, song.coverUrl, release?.coverKey,
+            if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else null,
+            translatedExcerpt = data.lines.drop(start).take(5).mapIndexed { offset, line ->
+                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, start + offset)).joinToString("  /  ")
+            }.joinToString("\n"),
+            translatedFull = data.lines.mapIndexed { index, line ->
+                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, index)).joinToString("  /  ")
+            }.joinToString("\n"))
+    }
+
+    @Composable fun PlayerTools() {
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                IconButton({ expanded = true }, Modifier.testTag("now_playing_tools")) {
+                    Icon(Icons.Rounded.MoreVert, strings.studio.playerTools)
+                }
+            }
+            DropdownMenu(expanded, { expanded = false }) {
+                if (state.activeOnlinePlatform != null) DropdownMenuItem(
+                    text = { Text(strings.switchSourceAction) },
+                    onClick = { expanded = false; onSwitchOnlineSource() },
+                    modifier = Modifier.testTag("now_playing_switch_source"))
+                if (linkedMv != null) DropdownMenuItem(text = { Text(strings.playLinkedMv) },
+                    onClick = { expanded = false; onOpenLinkedMv(linkedMv.id) }, modifier = Modifier.testTag("now_playing_open_mv"))
+                DropdownMenuItem(text = { Text(strings.switchSceneAction) }, onClick = { expanded = false; onCyclePlaybackScene() },
+                    modifier = Modifier.testTag("now_playing_cycle_scene"))
+                DropdownMenuItem(text = { Text(strings.studio.scene) }, onClick = { expanded = false; onOpenImmersive() })
+                DropdownMenuItem(text = { Text(strings.searchOnlineLyrics) }, enabled = track != null && !state.onlineLyricLoading,
+                    onClick = {
+                        expanded = false
+                        showOnlineLyricPanel = !showOnlineLyricPanel
+                        if (showOnlineLyricPanel && state.onlineLyricResults.isEmpty()) onSearchOnlineLyrics(onlineLyricKeyword.ifBlank { null })
+                    }, modifier = Modifier.testTag("now_playing_search_online_lyrics"))
+                DropdownMenuItem(text = { Text(strings.importLrcLyrics) }, enabled = track != null,
+                    onClick = { expanded = false; showImportTrackDialog = true }, modifier = Modifier.testTag("now_playing_import_lyrics"))
+            }
+        }
+    }
+
+    @Composable fun LyricTools() {
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                IconButton({ expanded = true }, Modifier.testTag("now_playing_lyric_tools")) { Icon(Icons.Rounded.Tune, strings.studio.lyricTools) }
+            }
+            DropdownMenu(expanded, { expanded = false }) {
+                DropdownMenuItem(text = { Text(strings.lyricTranslationShort + if (state.showTranslation) " ✓" else "") },
+                    onClick = onToggleShowTranslation, modifier = Modifier.testTag("lyrics_toggle_translation"))
+                DropdownMenuItem(text = { Text(strings.lyricRomajiShort + if (state.showRomaji) " ✓" else "") },
+                    onClick = onToggleShowRomaji, modifier = Modifier.testTag("lyrics_toggle_romaji"))
+                val currentLine = lyrics?.lines?.getOrNull(activeLineIndex.coerceAtLeast(0))
+                DropdownMenuItem(text = { Text(strings.bookmarkThisLine) }, enabled = currentLine != null,
+                    onClick = { currentLine?.let { onBookmarkActiveLine(it.text, it.timeMs ?: state.positionMs) }; expanded = false },
+                    modifier = Modifier.testTag("now_playing_bookmark_line"))
+                DropdownMenuItem(text = { Text(strings.shareLyricCard) }, enabled = currentLine != null,
+                    onClick = { expanded = false; shareActiveLyrics() }, modifier = Modifier.testTag("now_playing_share_card"))
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text(strings.formatLyricsOffset((lyrics?.offsetMs ?: 0L) / 1000.0) + " · " + strings.tapResetZero) },
+                    onClick = onResetLyricsOffset, modifier = Modifier.testTag("lyrics_offset_reset"))
+                listOf(-500L to "lyrics_offset_minus", -100L to "lyrics_offset_minus_fine",
+                    100L to "lyrics_offset_plus_fine", 500L to "lyrics_offset_plus").forEach { (offset, tag) ->
+                    DropdownMenuItem(text = { Text((if (offset > 0) "+" else "") + (offset / 1000.0) + "s") },
+                        onClick = { onAdjustLyricsOffset(offset); expanded = false }, modifier = Modifier.testTag(tag))
+                }
+            }
+        }
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
             .testTag("screen_now_playing"),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val coverSize = minOf(maxWidth - 48.dp, (maxHeight * if (state.showLyrics) 0.26f else 0.44f).coerceIn(112.dp, if (state.showLyrics) 200.dp else 320.dp))
             if (state.themeEffectsEnabled && !state.creative.reduceMotion) {
                 PlaybackSceneBackdrop(
                     scene = state.playbackScene,
@@ -249,77 +338,17 @@ fun NowPlayingScreen(
                             )
                         }
                     }
-                    Row {
-                        if (state.activeOnlinePlatform != null) {
-                            IconButton(
-                                onClick = onSwitchOnlineSource,
-                                modifier = Modifier.testTag("now_playing_switch_source"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = "${strings.switchSourceAction} (${strings.platformShortLabel(state.activeOnlinePlatform)})",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        if (linkedMv != null) {
-                            IconButton(
-                                onClick = { onOpenLinkedMv(linkedMv.id) },
-                                modifier = Modifier.testTag("now_playing_open_mv"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Movie,
-                                    contentDescription = strings.playLinkedMv,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onCyclePlaybackScene,
-                            modifier = Modifier.testTag("now_playing_cycle_scene"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "${strings.switchSceneAction} (${strings.playbackSceneLabel(state.playbackScene)})",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        androidx.compose.material3.IconButton(onClick=onOpenImmersive){
-                            Icon(Icons.Rounded.AutoAwesome,contentDescription=strings.studio.scene)
-                        }
-                        IconButton(
-                            onClick = { fullScreenLyrics = !fullScreenLyrics },
-                            modifier = Modifier.testTag("now_playing_toggle_lyrics_view"),
-                        ) {
-                            Icon(
-                                imageVector = if (fullScreenLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                                contentDescription = if (fullScreenLyrics) strings.returnToCover else strings.expandLyrics,
-                                tint = if (fullScreenLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                showOnlineLyricPanel = !showOnlineLyricPanel
-                                if (showOnlineLyricPanel && state.onlineLyricResults.isEmpty()) {
-                                    onSearchOnlineLyrics(onlineLyricKeyword.ifBlank { null })
-                                }
-                            },
-                            enabled = track != null && !state.onlineLyricLoading,
-                            modifier = Modifier.testTag("now_playing_search_online_lyrics"),
-                        ) {
-                            Icon(Icons.Rounded.CloudDownload, contentDescription = strings.searchOnlineLyrics)
-                        }
-                        IconButton(
-                            onClick = { showImportTrackDialog = true },
-                            enabled = track != null,
-                            modifier = Modifier.testTag("now_playing_import_lyrics"),
-                        ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = strings.importLrcLyrics)
-                        }
+                    IconButton(
+                        onClick = { fullScreenLyrics = !fullScreenLyrics },
+                        modifier = Modifier.testTag("now_playing_toggle_lyrics_view"),
+                    ) {
+                        Icon(if (fullScreenLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics,
+                            contentDescription = if (fullScreenLyrics) strings.returnToCover else strings.expandLyrics)
                     }
+                    if (!fullScreenLyrics && !state.showLyrics) PlayerTools()
                 }
 
-            if (showOnlineLyricPanel || state.onlineLyricResults.isNotEmpty()) {
+            if (showOnlineLyricPanel) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -393,368 +422,63 @@ fun NowPlayingScreen(
                 }
             }
 
-            if (fullScreenLyrics) {
-                // 全屏沉浸歌词栏：大字号逐行同步，点击任意行跳转，顶部保留偏移调节
-                if (lyrics == null || lyrics.lines.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .testTag("screen_fullscreen_lyrics"),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(strings.noLyricsYet, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(10.dp))
-                        if (track != null) {
-                            OutlinedButton(onClick = { showImportTrackDialog = true }) { Text(strings.importLocalLrcButton) }
-                        }
+            if (!fullScreenLyrics) {
+                Spacer(Modifier.height(6.dp))
+                SquareCoverArtwork(track?.coverUrl?.ifBlank { release?.coverUrl }, release?.coverKey,
+                    track?.title ?: "Yorushika", Modifier.size(coverSize), maxSizePx = 640)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track?.let { CatalogData.localizedSongTitle(it.title, state.creative.titleLanguage, state.appLanguage) }
+                            ?: strings.noTrackSelected, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track?.artist ?: strings.importInLibraryToPlay, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .testTag("screen_fullscreen_lyrics"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                FilterChip(
-                                    selected = state.showTranslation,
-                                    onClick = onToggleShowTranslation,
-                                    label = { Text(strings.lyricTranslationShort, style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.testTag("lyrics_toggle_translation"),
-                                )
-                                FilterChip(
-                                    selected = state.showRomaji,
-                                    onClick = onToggleShowRomaji,
-                                    label = { Text(strings.lyricRomajiShort, style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.testTag("lyrics_toggle_romaji"),
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val currentLine = lyrics.lines.getOrNull(activeLineIndex.coerceAtLeast(0))
-                                if (currentLine != null) {
-                                    IconButton(
-                                        onClick = { onBookmarkActiveLine(currentLine.text, currentLine.timeMs ?: state.positionMs) },
-                                        modifier = Modifier.testTag("now_playing_bookmark_line"),
-                                    ) {
-                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = strings.bookmarkThisLine)
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            val start = activeLineIndex.coerceAtLeast(0)
-                                            val snippet = lyrics.lines.drop(start).take(3).map { it.text }
-                                            track?.let { song ->
-                                                card = CardInput(song.id,song.title,song.artist,snippet.joinToString("\n"),
-                                                    lyrics.lines.joinToString("\n"){it.text}, song.coverUrl,release?.coverKey,
-                                                    if(state.durationMs>0)state.positionMs.toFloat()/state.durationMs else null,
-                                                    translatedExcerpt=lyrics.lines.drop(start).take(5).mapIndexed{offset,line->
-                                                        listOfNotNull(line.text,LyricsParser.findMatchedText(lyrics.translationLines,line.timeMs,start+offset)).joinToString("  /  ")
-                                                    }.joinToString("\n"),
-                                                    translatedFull=lyrics.lines.mapIndexed{index,line->
-                                                        listOfNotNull(line.text,LyricsParser.findMatchedText(lyrics.translationLines,line.timeMs,index)).joinToString("  /  ")
-                                                    }.joinToString("\n"))
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("now_playing_share_card"),
-                                    ) {
-                                        Icon(Icons.Rounded.Share, contentDescription = strings.shareLyricCard)
-                                    }
-                                }
-                            }
+                    TextButton(onToggleShowLyrics, contentPadding = PaddingValues(horizontal = 6.dp),
+                        modifier = Modifier.testTag("lyrics_toggle_visibility")) {
+                        Text(if (state.showLyrics) strings.lyricToggleHide else strings.lyricToggleShow, style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton({ showVolumeBar = !showVolumeBar }, Modifier.testTag("now_playing_volume_toggle")) {
+                        Icon(if (state.muted || state.volume <= 0.001f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            strings.volumeLabel)
+                    }
+                    if (track != null) IconButton({ onToggleLike(track.id) }, Modifier.testTag("now_playing_like")) {
+                        Icon(if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (track.liked) strings.unlike else strings.like)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            if (fullScreenLyrics || state.showLyrics) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .then(if (!fullScreenLyrics) Modifier.clickable { fullScreenLyrics = true } else Modifier)
+                        .testTag(if (fullScreenLyrics) "screen_fullscreen_lyrics" else "now_playing_lyrics_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (lyrics == null || lyrics.lines.isEmpty()) {
+                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(strings.noLyricsYet, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (track != null) TextButton({ showImportTrackDialog = true }) { Text(strings.importLocalLrcButton) }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            TextButton(
-                                onClick = onResetLyricsOffset,
-                                modifier = Modifier.testTag("lyrics_offset_reset"),
-                            ) {
-                                Text(
-                                    text = "${strings.formatLyricsOffset(lyrics.offsetMs / 1000.0)} · ${strings.tapResetZero}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    onClick = { onAdjustLyricsOffset(-500L) },
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier.testTag("lyrics_offset_minus"),
-                                ) { Text("-0.5s") }
-                                TextButton(
-                                    onClick = { onAdjustLyricsOffset(-100L) },
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier.testTag("lyrics_offset_minus_fine"),
-                                ) { Text("-0.1s") }
-                                TextButton(
-                                    onClick = { onAdjustLyricsOffset(100L) },
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier.testTag("lyrics_offset_plus_fine"),
-                                ) { Text("+0.1s") }
-                                TextButton(
-                                    onClick = { onAdjustLyricsOffset(500L) },
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier.testTag("lyrics_offset_plus"),
-                                ) { Text("+0.5s") }
-                            }
-                        }
-                        LazyColumn(
-                            state = fullLyricsListState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentPadding = PaddingValues(vertical = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            itemsIndexed(lyrics.lines) { index, line ->
-                                val active = index == activeLineIndex
-                                val translation = if (state.showTranslation) {
-                                    LyricsParser.findMatchedText(lyrics.translationLines, line.timeMs, index)
-                                } else null
-                                val romaji = if (state.showRomaji) {
-                                    LyricsParser.findMatchedText(lyrics.romajiLines, line.timeMs, index)
-                                } else null
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = line.timeMs != null) {
-                                            line.timeMs?.let(onSeek)
-                                        }
-                                        .padding(vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        text = if(state.creative.vertical)line.text.toCharArray().joinToString("\n") else line.text,
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = FontFamily.Serif,
-                                            fontSize = if (active) fullActiveLyricSize else fullIdleLyricSize,
-                                            lineHeight = if (active) (fullActiveLyricSize.value + 11f).sp else (fullIdleLyricSize.value + 10f).sp,
-                                        ),
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (active) (com.yorushika.player.ui.theme.parseHexColorOrNull(state.creative.highlight) ?: MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                        textAlign = TextAlign.Start,
-                                    )
-                                    if (!translation.isNullOrBlank()) {
-                                        Text(
-                                            text = translation,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = (state.creative.lyricSizes.getOrNull(1) ?: 14).sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (!romaji.isNullOrBlank()) {
-                                        Text(
-                                            text = romaji,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = (state.creative.lyricSizes.getOrNull(2) ?: 12).sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    } else {
+                        CenteredLyrics(
+                            lyrics = lyrics,
+                            listState = if (fullScreenLyrics) fullLyricsListState else previewLyricsListState,
+                            activeIndex = activeLineIndex, state = state, full = fullScreenLyrics,
+                            activeSize = if (fullScreenLyrics) fullActiveLyricSize else previewLyricSize,
+                            idleSize = if (fullScreenLyrics) fullIdleLyricSize else previewLyricSize,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onLine = { line -> if (fullScreenLyrics) line?.let(onSeek) else fullScreenLyrics = true },
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (lyrics != null && lyrics.lines.isNotEmpty()) LyricTools()
+                        PlayerTools()
                     }
                 }
             } else {
-                Spacer(Modifier.height(12.dp))
-
-                // 直角正方形实体唱片封面
-                SquareCoverArtwork(
-                    coverUrl = track?.coverUrl?.ifBlank { release?.coverUrl },
-                    fallbackCoverKey = release?.coverKey,
-                    contentDescription = track?.title ?: "Yorushika",
-                    modifier = Modifier.size(224.dp),
-                    maxSizePx = 640,
-                )
-
-                Spacer(Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track?.let{CatalogData.localizedSongTitle(it.title,state.creative.titleLanguage,state.appLanguage)} ?: strings.noTrackSelected,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = track?.artist ?: strings.importInLibraryToPlay,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = onToggleShowLyrics,
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier.testTag("lyrics_toggle_visibility"),
-                        ) {
-                            Text(
-                                text = if (state.showLyrics) strings.lyricToggleHide else strings.lyricToggleShow,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                        IconButton(
-                            onClick = { showVolumeBar = !showVolumeBar },
-                            modifier = Modifier.testTag("now_playing_volume_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (state.muted || state.volume <= 0.001f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = strings.volumeLabel,
-                                tint = if (showVolumeBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (track != null) {
-                            IconButton(
-                                onClick = { onToggleLike(track.id) },
-                                modifier = Modifier.testTag("now_playing_like"),
-                            ) {
-                                Icon(
-                                    imageVector = if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = if (track.liked) strings.unlike else strings.like,
-                                    tint = if (track.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                if (!state.showLyrics) {
-                    Spacer(Modifier.weight(1f))
-                } else {
-                // 点击歌词预览卡片即可展开全屏歌词栏
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clickable { fullScreenLyrics = true }
-                        .testTag("now_playing_lyrics_card"),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    if (lyrics == null || lyrics.lines.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = strings.noLyricsYet,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            if (track != null) {
-                                OutlinedButton(onClick = { showImportTrackDialog = true }) {
-                                    Text(strings.importLocalLrcButton)
-                                }
-                            }
-                        }
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = strings.lyricsTapToExpand,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        onClick = { onAdjustLyricsOffset(-500L) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier.testTag("lyrics_offset_minus"),
-                                    ) { Text("-0.5s") }
-                                    TextButton(
-                                        onClick = onResetLyricsOffset,
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
-                                    ) { Text("%.1fs".format(lyrics.offsetMs / 1000.0)) }
-                                    TextButton(
-                                        onClick = { onAdjustLyricsOffset(500L) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier.testTag("lyrics_offset_plus"),
-                                    ) { Text("+0.5s") }
-                                }
-                            }
-                            LazyColumn(
-                                state = previewLyricsListState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                itemsIndexed(lyrics.lines) { index, line ->
-                                    val active = index == activeLineIndex
-                                    val translation = if (state.showTranslation) {
-                                        LyricsParser.findMatchedText(lyrics.translationLines, line.timeMs, index)
-                                    } else null
-                                    val romaji = if (state.showRomaji) {
-                                        LyricsParser.findMatchedText(lyrics.romajiLines, line.timeMs, index)
-                                    } else null
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { fullScreenLyrics = true }
-                                            .padding(vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Text(
-                                            text = if(state.creative.vertical)line.text.toCharArray().joinToString("\n") else line.text,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = previewLyricSize),
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (active) (com.yorushika.player.ui.theme.parseHexColorOrNull(state.creative.highlight) ?: MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                        if (!translation.isNullOrBlank()) {
-                                            Text(
-                                                text = translation,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = (state.creative.lyricSizes.getOrNull(1) ?: 14).sp),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                                textAlign = TextAlign.Center,
-                                            )
-                                        }
-                                        if (!romaji.isNullOrBlank()) {
-                                            Text(
-                                                text = romaji,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (state.creative.lyricSizes.getOrNull(2) ?: 12).sp),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                                textAlign = TextAlign.Center,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
+                Spacer(Modifier.weight(1f))
             }
 
             if (showVolumeBar) {
@@ -796,7 +520,7 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
 
             val maxDuration = state.durationMs.coerceAtLeast(1L)
             val displayedPos = if (isSeeking) dragPositionMs else state.positionMs
@@ -1027,6 +751,60 @@ fun NowPlayingScreen(
                     },
                     modifier = Modifier.testTag("lyrics_import_track_dialog"),
                 )
+            }
+        }
+    }
+}
+
+/** Center the actual active item's measured height rather than assuming fixed-height lyric rows. */
+private suspend fun LazyListState.centerLyric(index: Int) {
+    if (index < 0) return
+    snapshotFlow { layoutInfo.totalItemsCount }.first { it > index }
+    withFrameNanos { }
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) {
+        scrollToItem(index)
+        withFrameNanos { }
+    }
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    val delta = item.offset + item.size / 2f - center
+    if (kotlin.math.abs(delta) > 1f) animateScrollBy(delta)
+}
+
+@Composable
+private fun CenteredLyrics(
+    lyrics: LyricsData, listState: LazyListState, activeIndex: Int, state: PlayerUiState,
+    full: Boolean, activeSize: androidx.compose.ui.unit.TextUnit, idleSize: androidx.compose.ui.unit.TextUnit,
+    modifier: Modifier = Modifier, onLine: (Long?) -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp).testTag("lyrics_centered_viewport"),
+            contentPadding = PaddingValues(vertical = maxHeight / 2),
+            verticalArrangement = Arrangement.spacedBy(if (full) 16.dp else 9.dp),
+        ) {
+            itemsIndexed(lyrics.lines) { index, line ->
+                val active = index == activeIndex
+                val translation = if (state.showTranslation) LyricsParser.findMatchedText(lyrics.translationLines, line.timeMs, index) else null
+                val romaji = if (state.showRomaji) LyricsParser.findMatchedText(lyrics.romajiLines, line.timeMs, index) else null
+                Column(Modifier.fillMaxWidth().clickable(enabled = !full || line.timeMs != null) { onLine(line.timeMs) }.padding(vertical = 4.dp)
+                    .testTag("now_playing_lyric_line_$index"),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(if (state.creative.vertical) line.text.toCharArray().joinToString("\n") else line.text,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (full) FontFamily.Serif else FontFamily.Default,
+                            fontSize = if (active) activeSize else idleSize,
+                            lineHeight = ((if (active) activeSize.value else idleSize.value) + 6).sp),
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) com.yorushika.player.ui.theme.parseHexColorOrNull(state.creative.highlight) ?: MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), textAlign = TextAlign.Center)
+                    if (!translation.isNullOrBlank()) Text(translation, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = (state.creative.lyricSizes.getOrNull(1) ?: 14).sp, textAlign = TextAlign.Center)
+                    if (!romaji.isNullOrBlank()) Text(romaji, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                        fontSize = (state.creative.lyricSizes.getOrNull(2) ?: 12).sp, textAlign = TextAlign.Center)
+                }
             }
         }
     }

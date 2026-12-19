@@ -53,6 +53,7 @@ public protocol OnlineMusicServicing: Sendable {
     func resolveStreamUrl(track: OnlineTrack) async -> String?
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics?
     func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack?
+    func fetchNeteaseTracks(ids: [String]) async -> [OnlineTrack]
     func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo]
     func resolveVideo(_ video:OnlineVideo) async -> String?
     func togetherRequest(action:String, payload:String) async -> String?
@@ -71,6 +72,11 @@ public extension OnlineMusicServicing {
     func togetherRequest(action:String,payload:String) async -> String? {nil}
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? { nil }
     func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack? { nil }
+    func fetchNeteaseTracks(ids: [String]) async -> [OnlineTrack] {
+        var result: [OnlineTrack] = []
+        for id in ids { if let track = await fetchSingleTrack(platform: .netease, remoteId: id) { result.append(track) } }
+        return result
+    }
     func verifyNeteaseAccount() async -> NeteaseAccountProfile? { nil }
     func verifyAccountStatus(platform: OnlinePlatform) async -> AccountVerificationResult? { nil }
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] { [] }
@@ -558,6 +564,18 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 tracks: allTracks
             )
         }
+    }
+
+    public func fetchNeteaseTracks(ids: [String]) async -> [OnlineTrack] {
+        let cookie = credentialStore.loadCookie(platform: .netease)
+        let base = credentialStore.loadAccountStates()[.netease]?.customApiBaseUrl ?? ""
+        var seen = Set<String>()
+        let valid = Array(ids.filter { $0.range(of: #"^[1-9][0-9]*$"#, options: .regularExpression) != nil && seen.insert($0).inserted }.prefix(80))
+        var result: [OnlineTrack] = []
+        for start in stride(from: 0, to: valid.count, by: 50) {
+            result += await fetchNeteaseSongsByIds(Array(valid[start..<min(start + 50, valid.count)]), cookie: cookie, customBase: base)
+        }
+        return result
     }
 
     private func fetchNeteaseSongsByIds(_ ids: [String], cookie: String, customBase: String) async -> [OnlineTrack] {
@@ -1188,18 +1206,17 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         }
         switch platform {
         case .netease:
-            guard let (body, _) = await eapiPostWithHeaders(apiPath: "/api/login/qrcode/unikey", payloadJson: "{\"type\":1}", cookie: ""),
-                  let data = body.data(using: .utf8),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let unikey = root["unikey"] as? String, !unikey.isEmpty
-            else { return nil }
-            return QrLoginSession(
-                platform: .netease,
-                sessionKey: unikey,
-                qrUrl: "https://music.163.com/login?codekey=\(unikey)",
-                status: .waitingScan,
-                mode: .default
-            )
+            let path = "/api/login/qrcode/unikey"
+            let primary = await eapiPostWithHeaders(apiPath: path, payloadJson: "{\"type\":3}", cookie: "")
+            let eapiKey = Self.parseNeteaseQrKey(primary?.0 ?? "")
+            var key = eapiKey
+            if key == nil, let fallback = await neteaseQrWebRequest(path: path, params: ["type": "3"]) {
+                key = Self.parseNeteaseQrKey(fallback.0)
+            }
+            guard let key, let encoded = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+            return QrLoginSession(platform: .netease, sessionKey: key,
+                qrUrl: "https://music.163.com/login?codekey=\(encoded)",
+                extraToken: eapiKey == nil ? "web" : "eapi", status: .waitingScan, mode: .default)
 
         case .qq:
             let rand = Double.random(in: 0..<1)
@@ -1393,11 +1410,20 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         }
         switch session.platform {
         case .netease:
-            let payload = "{\"key\":\"\(session.sessionKey)\",\"type\":1}"
-            guard let (body, cookies) = await eapiPostWithHeaders(apiPath: "/api/login/qrcode/client/login", payloadJson: payload, cookie: "") else {
-                return QrPollResult(status: .error)
+            let path = "/api/login/qrcode/client/login"
+            let params = ["key": session.sessionKey, "type": "3"]
+            let encoded = (try? JSONSerialization.data(withJSONObject: ["key": session.sessionKey, "type": 3]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            func request(web: Bool) async -> QrPollResult {
+                let response = web
+                    ? await neteaseQrWebRequest(path: path, params: params)
+                    : await eapiPostWithHeaders(apiPath: path, payloadJson: encoded, cookie: "")
+                guard let response else { return QrPollResult(status: .error) }
+                return Self.parseNeteaseQrPollResponse(response.0, cookies: response.1)
             }
-            return Self.parseNeteaseQrPollResponse(body, cookies: cookies)
+            let webFirst = session.extraToken == "web"
+            let result = await request(web: webFirst)
+            return result.status == .error ? await request(web: !webFirst) : result
 
         case .qq:
             let token = Self.qqPtqrToken(session.sessionKey)
@@ -1546,23 +1572,35 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         return ""
     }
 
+    public static func parseNeteaseQrKey(_ bodyText: String) -> String? {
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(bodyText.utf8))) as? [String: Any],
+              let key = ((root["data"] as? [String: Any]) ?? root)["unikey"] as? String,
+              !key.isEmpty, key.count <= 512 else { return nil }
+        return key
+    }
+
     public static func parseNeteaseQrPollResponse(_ bodyText: String, cookies: [String: String]) -> QrPollResult {
-        guard let data = bodyText.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(bodyText.utf8))) as? [String: Any]
         else { return QrPollResult(status: .error) }
-        let code = (root["code"] as? Int) ?? 800
-        let nick = (root["nickname"] as? String) ?? ""
-        let msg = (root["message"] as? String) ?? ""
+        let data = (root["data"] as? [String: Any]) ?? root
+        let code = (data["code"] as? Int) ?? (root["code"] as? Int) ?? -1
+        let nick = (data["nickname"] as? String) ?? (root["nickname"] as? String) ?? ""
+        let msg = (data["message"] as? String) ?? (root["message"] as? String) ?? ""
         switch code {
         case 800: return QrPollResult(status: .expired, message: msg)
         case 801: return QrPollResult(status: .waitingScan, message: msg)
         case 802: return QrPollResult(status: .scannedConfirm, nickname: nick, message: msg)
         case 803:
-            let joined = cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
-            let finalCookie = joined.isEmpty ? ((root["cookie"] as? String) ?? "") : joined
-            return QrPollResult(status: .confirmed, cookie: finalCookie, nickname: nick, message: msg)
-        default:
-            return QrPollResult(status: .error, message: msg)
+            let bodyCookie = (data["cookie"] as? String) ?? (root["cookie"] as? String) ?? ""
+            var pairs = [String: String]()
+            for item in bodyCookie.split(separator: ";") {
+                let parts = item.split(separator: "=", maxSplits: 1)
+                if parts.count == 2 { pairs[String(parts[0]).trimmingCharacters(in: .whitespaces)] = String(parts[1]).trimmingCharacters(in: .whitespaces) }
+            }
+            pairs.merge(cookies) { _, value in value }
+            guard let token = pairs["MUSIC_U"], !token.isEmpty else { return QrPollResult(status: .error, message: msg) }
+            return QrPollResult(status: .confirmed, cookie: pairs.map { "\($0.key)=\($0.value)" }.joined(separator: "; "), nickname: nick, message: msg)
+        default: return QrPollResult(status: .error, message: msg)
         }
     }
 
@@ -1699,6 +1737,16 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
               let http = response as? HTTPURLResponse
         else { return nil }
         return (data, http)
+    }
+
+    private func neteaseQrWebRequest(path: String, params: [String: String]) async -> (String, [String: String])? {
+        let allowed = CharacterSet.alphanumerics
+        let form = params.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }.joined(separator: "&")
+        guard let (data, response) = await rawRequest(method: "POST", urlString: "https://music.163.com" + path,
+            body: Data(form.utf8), headers: ["Content-Type": "application/x-www-form-urlencoded",
+                "Referer": "https://music.163.com/", "User-Agent": Self.desktopUA], followRedirects: false),
+            (200...299).contains(response.statusCode), let body = String(data: data, encoding: .utf8) else { return nil }
+        return (body, Self.extractSetCookies(from: response))
     }
 
     private func eapiPostWithHeaders(apiPath: String, payloadJson: String, cookie: String) async -> (String, [String: String])? {

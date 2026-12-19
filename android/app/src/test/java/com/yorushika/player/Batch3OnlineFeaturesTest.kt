@@ -359,6 +359,7 @@ class Batch3OnlineFeaturesTest {
 
         // Open NowPlaying and tap manual source switch -> switches from QQ to Kugou
         composeRule.onNodeWithTag("mini_player_bar").performClick()
+        composeRule.onNodeWithTag("now_playing_tools").performClick()
         composeRule.onNodeWithTag("now_playing_switch_source").performClick()
         assertEquals(OnlinePlatform.KUGOU, controller.state.value.activeOnlinePlatform)
     }

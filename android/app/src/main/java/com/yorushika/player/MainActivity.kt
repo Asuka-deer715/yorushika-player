@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
                 metaBuilder.setArtworkUri(Uri.parse(track.coverUrl))
             }
             val item = MediaItem.Builder()
+                .setMediaId(track.id)
                 .setUri(effectiveUri)
                 .setMediaMetadata(metaBuilder.build())
                 .build()
@@ -189,7 +190,8 @@ class MainActivity : ComponentActivity() {
                     if (!playing) seekStallRecoveryJob?.cancel()
                     val mc = mediaController ?: return@runOnUiThread
                     if (playing) {
-                        if (mc.mediaItemCount == 0) {
+                        if (mc.mediaItemCount == 0 ||
+                            mc.currentMediaItem?.mediaId != playerController.state.value.currentTrackId) {
                             val restored = playerController.state.value.currentTrack
                             val resumePos = playerController.state.value.positionMs
                             if (restored != null) {
@@ -208,6 +210,11 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         mc.volume = playerController.state.value.effectiveVolume
+                        if (mc.playbackState == Player.STATE_ENDED && mc.duration > 0 &&
+                            playerController.state.value.positionMs + 1500 < mc.duration) {
+                            mc.seekTo(playerController.state.value.positionMs)
+                            mc.prepare()
+                        }
                         mc.play()
                     } else {
                         mc.pause()
@@ -230,7 +237,8 @@ class MainActivity : ComponentActivity() {
                                 val startPos = mc.currentPosition
                                 delay(20_000L)
                                 val stillSame = playerController.currentLoadGeneration() == gen &&
-                                    playerController.state.value.isPlaying
+                                    playerController.state.value.isPlaying && mc.playWhenReady &&
+                                    mc.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
                                 val stalled = mc.playbackState == Player.STATE_BUFFERING ||
                                     (mc.currentPosition == startPos && !mc.isPlaying)
                                 if (stillSame && stalled) {
@@ -277,17 +285,30 @@ class MainActivity : ComponentActivity() {
                             seekStallRecoveryJob?.cancel()
                             seekStallRetriedForTargetMs = -1L
                         }
-                        if (playbackState == Player.STATE_ENDED) {
+                        if (playbackState == Player.STATE_ENDED &&
+                            mc.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                            val endedId = mc.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+                            val generation = playerController.currentLoadGeneration()
+                            // Interruption or a prematurely ended network stream is not a genuine track end.
+                            if (mc.duration > 0 && mc.currentPosition + 1500 < mc.duration) {
+                                playerController.syncPlaybackProgress(mc.currentPosition, mc.duration, false)
+                                return
+                            }
                             lifecycleScope.launch(Dispatchers.IO) {
-                                playerController.onTrackEnded()
+                                playerController.onTrackEnded(endedId, generation)
                             }
                         }
                     }
                 })
                 mc.volume = playerController.state.value.effectiveVolume
-                pendingTrackToPlay?.let { (track, pos) ->
+                val pending = pendingTrackToPlay
+                if (pending != null) {
                     pendingTrackToPlay = null
-                    startOnController(mc, track, pos)
+                    startOnController(mc, pending.first, pending.second)
+                } else {
+                    mc.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }?.let { id ->
+                        playerController.attachActivePlayback(id, mc.currentPosition, mc.duration, mc.isPlaying)
+                    }
                 }
             }
         }, ContextCompat.getMainExecutor(this))
@@ -295,7 +316,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (isActive) {
                 mediaController?.let { mc ->
-                    if (mc.mediaItemCount > 0) {
+                    if (mc.mediaItemCount > 0 &&
+                        mc.currentMediaItem?.mediaId == playerController.state.value.currentTrackId) {
                         playerController.syncPlaybackProgress(
                             positionMs = mc.currentPosition,
                             durationMs = mc.duration.coerceAtLeast(0L),

@@ -1547,6 +1547,16 @@ public struct StudioStrings: Sendable {
     public let coverOnly: String
     public let together: String
     public let room: String
+    public let roomQueue: String
+    public let roomQueueFull: String
+    public let roomTrackUnavailable: String
+    public let lyricTools: String
+    public let playerTools: String
+    public let switchSource: String
+    public let switchScene: String
+    public let linkedMv: String
+    public let searchLyrics: String
+    public let bookmarkLine: String
     public let createRoom: String
     public let joinRoom: String
     public let attachRoom: String
@@ -1669,6 +1679,16 @@ public struct StudioStrings: Sendable {
         coverOnly = ["仅显示封面", "僅顯示封面", "カバー表示", "Cover only"][index]
         together = ["网易云一起听", "網易雲一起聽", "NetEase 一緒に聴く", "NetEase Listen Together"][index]
         room = ["房间", "房間", "ルーム", "Room"][index]
+        roomQueue = ["房间歌单", "房間歌單", "ルームの曲リスト", "Room playlist"][index]
+        roomQueueFull = ["歌单已满（最多 80 首）", "歌單已滿（最多 80 首）", "上限80曲に達しました", "Playlist is full (80 tracks)"][index]
+        roomTrackUnavailable = ["曲目信息暂不可用", "曲目資訊暫不可用", "曲情報を取得できません", "Track details unavailable"][index]
+        lyricTools = ["歌词工具", "歌詞工具", "歌詞ツール", "Lyric tools"][index]
+        playerTools = ["播放工具", "播放工具", "再生ツール", "Playback tools"][index]
+        switchSource = ["切换音源", "切換音源", "音源を切り替える", "Switch source"][index]
+        switchScene = ["切换播放场景", "切換播放場景", "再生シーンを切り替える", "Switch playback scene"][index]
+        linkedMv = ["播放关联 MV", "播放關聯 MV", "関連 MV を再生", "Play linked MV"][index]
+        searchLyrics = ["搜索在线歌词", "搜尋線上歌詞", "オンライン歌詞検索", "Search lyrics online"][index]
+        bookmarkLine = ["收藏此句", "收藏此句", "この行を保存", "Bookmark this line"][index]
         createRoom = ["创建房间", "建立房間", "ルームを作成", "Create room"][index]
         joinRoom = ["加入房间", "加入房間", "ルームに参加", "Join room"][index]
         attachRoom = ["同步已有房间", "同步既有房間", "既存ルームに接続", "Attach existing room"][index]

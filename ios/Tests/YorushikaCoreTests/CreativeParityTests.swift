@@ -2,6 +2,15 @@ import XCTest
 @testable import YorushikaCore
 
 final class CreativeParityTests:XCTestCase {
+    func testNetEaseQRCodeNestedKeyAndCookie() {
+        XCTAssertEqual(MultiPlatformOnlineMusicService.parseNeteaseQrKey(#"{"code":200,"data":{"unikey":"sample-key"}}"#), "sample-key")
+        let result = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(
+            #"{"code":200,"data":{"code":803,"cookie":"MUSIC_U=sample-token;","nickname":"Listener"}}"#,
+            cookies: ["__csrf": "sample"])
+        XCTAssertEqual(result.status, .confirmed)
+        XCTAssertTrue(result.cookie.contains("MUSIC_U=sample-token"))
+        XCTAssertEqual(MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(#"{"code":803}"#, cookies: ["__csrf": "sample"]).status, .error)
+    }
     func testStateRoundTrip()throws{
         var value=CreativeState()
         value.stories=[StoryNote(id:"id",title:"Story",body:"Body",clipTrackId:"song",clipStartMs:4000)]

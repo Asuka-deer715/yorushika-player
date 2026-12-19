@@ -64,6 +64,7 @@ interface OnlineMusicService {
     fun resolveStreamUrl(track: OnlineTrack): String?
     fun fetchTrackLyrics(track: OnlineTrack): OnlineTrackLyrics? = null
     fun fetchSingleTrack(platform: OnlinePlatform, remoteId: String): OnlineTrack? = null
+    fun fetchNeteaseTracks(ids: List<String>): List<OnlineTrack> = ids.mapNotNull { fetchSingleTrack(OnlinePlatform.NETEASE, it) }
     fun searchVideos(platform:OnlinePlatform,query:String):List<OnlineVideo> = emptyList()
     fun resolveVideo(video:OnlineVideo):String? = null
     fun togetherRequest(action:String, data:JSONObject): JSONObject? = null
@@ -540,6 +541,13 @@ class MultiPlatformOnlineMusicService(
         }
     }
 
+    override fun fetchNeteaseTracks(ids: List<String>): List<OnlineTrack> {
+        val cookie = credentialStore.loadCookie(OnlinePlatform.NETEASE)
+        val base = credentialStore.loadAccountStates()[OnlinePlatform.NETEASE]?.customApiBaseUrl.orEmpty()
+        return ids.filter { it.matches(Regex("[1-9][0-9]*")) }.distinct().take(80)
+            .chunked(50).flatMap { fetchNeteaseSongsByIds(it, cookie, base) }
+    }
+
     private fun fetchNeteaseSongsByIds(
         ids: List<String>,
         cookie: String,
@@ -734,12 +742,16 @@ class MultiPlatformOnlineMusicService(
         }
         return when (platform) {
             OnlinePlatform.NETEASE -> {
-                val raw = eapiPostRaw("/api/login/qrcode/unikey", JSONObject().put("type", 1), "") ?: return null
-                val unikey = runCatching { JSONObject(raw.bodyText).optString("unikey") }.getOrDefault("")
-                if (unikey.isBlank()) null else QrLoginSession(
+                val path = "/api/login/qrcode/unikey"
+                val payload = JSONObject().put("type", NETEASE_QR_TYPE)
+                val primary = eapiPostRaw(path, payload, "")
+                val eapiKey = parseNeteaseQrKey(primary?.bodyText.orEmpty())
+                val key = eapiKey ?: parseNeteaseQrKey(neteaseQrWebRequest(path, payload)?.bodyText.orEmpty())
+                if (key == null) null else QrLoginSession(
                     platform = OnlinePlatform.NETEASE,
-                    sessionKey = unikey,
-                    qrUrl = "https://music.163.com/login?codekey=$unikey",
+                    sessionKey = key,
+                    qrUrl = "https://music.163.com/login?codekey=" + URLEncoder.encode(key, "UTF-8"),
+                    extraToken = if (eapiKey != null) "eapi" else "web",
                     status = QrLoginStatus.WAITING_SCAN,
                     mode = QrLoginMode.DEFAULT,
                 )
@@ -950,12 +962,16 @@ class MultiPlatformOnlineMusicService(
         }
         return when (session.platform) {
         OnlinePlatform.NETEASE -> {
-            val raw = eapiPostRaw(
-                "/api/login/qrcode/client/login",
-                JSONObject().put("key", session.sessionKey).put("type", 1),
-                "",
-            ) ?: return QrPollResult(QrLoginStatus.ERROR)
-            parseNeteaseQrPollResponse(raw.bodyText, raw.setCookies())
+            val path = "/api/login/qrcode/client/login"
+            val payload = JSONObject().put("key", session.sessionKey).put("type", NETEASE_QR_TYPE)
+            val webFirst = session.extraToken == "web"
+            fun request(web: Boolean): QrPollResult {
+                val raw = if (web) neteaseQrWebRequest(path, payload) else eapiPostRaw(path, payload, "")
+                return raw?.let { parseNeteaseQrPollResponse(it.bodyText, it.setCookies()) }
+                    ?: QrPollResult(QrLoginStatus.ERROR)
+            }
+            val result = request(webFirst)
+            if (result.status == QrLoginStatus.ERROR) request(!webFirst) else result
         }
         OnlinePlatform.QQ -> {
             val token = qqPtqrToken(session.sessionKey)
@@ -1082,6 +1098,17 @@ class MultiPlatformOnlineMusicService(
         }
     }
 
+    private fun neteaseQrWebRequest(path: String, payload: JSONObject): HttpRawResponse? {
+        val form = payload.keys().asSequence().joinToString("&") { key ->
+            "$key=" + URLEncoder.encode(payload.optString(key), "UTF-8")
+        }
+        return defaultHttpRaw("POST", "https://music.163.com$path", form, mapOf(
+            "Content-Type" to "application/x-www-form-urlencoded",
+            "Referer" to "https://music.163.com/",
+            "User-Agent" to DESKTOP_UA,
+        ), followRedirects = false)
+    }
+
     private fun eapiPostRaw(apiPath: String, payload: JSONObject, cookie: String): HttpRawResponse? {
         val encryptedParams = eapiEncrypt(apiPath, payload.toString())
         val endpoint = "https://interface3.music.163.com" + apiPath.replaceFirst("/api/", "/eapi/")
@@ -1109,6 +1136,7 @@ class MultiPlatformOnlineMusicService(
     companion object {
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        private const val NETEASE_QR_TYPE = 3
         private const val EAPI_KEY = "e82ckenh8dichen8"
         private const val KUGOU_WEB_SALT = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"
 
@@ -1162,20 +1190,31 @@ class MultiPlatformOnlineMusicService(
         fun extractSetCookieValue(setCookies: List<String>, name: String): String =
             parseCookieMap(setCookies)[name].orEmpty()
 
+        fun parseNeteaseQrKey(bodyText: String): String? = runCatching {
+            val root = JSONObject(bodyText)
+            val data = root.optJSONObject("data") ?: root
+            data.optString("unikey").takeIf { it.isNotBlank() && it.length <= 512 }
+        }.getOrNull()
+
         fun parseNeteaseQrPollResponse(bodyText: String, setCookies: List<String>): QrPollResult = runCatching {
             val root = JSONObject(bodyText)
-            val code = root.optInt("code", 800)
-            val nick = root.optString("nickname").orEmpty()
-            val msg = root.optString("message").orEmpty()
+            val data = root.optJSONObject("data") ?: root
+            val code = data.optInt("code", root.optInt("code", -1))
+            val nick = data.optString("nickname", root.optString("nickname"))
+            val msg = data.optString("message", root.optString("message"))
             when (code) {
                 800 -> QrPollResult(QrLoginStatus.EXPIRED, message = msg)
                 801 -> QrPollResult(QrLoginStatus.WAITING_SCAN, message = msg)
                 802 -> QrPollResult(QrLoginStatus.SCANNED_CONFIRM, nickname = nick, message = msg)
                 803 -> {
-                    val cookieMap = parseCookieMap(setCookies)
-                    val headerCookie = cookieMap.entries.joinToString("; ") { (k, v) -> "$k=$v" }
-                    val finalCookie = headerCookie.ifBlank { root.optString("cookie").orEmpty() }
-                    QrPollResult(QrLoginStatus.CONFIRMED, cookie = finalCookie, nickname = nick, message = msg)
+                    val bodyCookie = data.optString("cookie", root.optString("cookie"))
+                    val pairs = bodyCookie.split(';').mapNotNull { item ->
+                        val key = item.substringBefore('=').trim()
+                        val value = item.substringAfter('=', "").trim()
+                        if (key.isNotBlank() && value.isNotBlank()) key to value else null
+                    }.toMap() + parseCookieMap(setCookies)
+                    if (pairs["MUSIC_U"].isNullOrBlank()) QrPollResult(QrLoginStatus.ERROR, message = msg)
+                    else QrPollResult(QrLoginStatus.CONFIRMED, cookie = pairs.entries.joinToString("; ") { (k, v) -> "$k=$v" }, nickname = nick, message = msg)
                 }
                 else -> QrPollResult(QrLoginStatus.ERROR, message = msg)
             }

@@ -2,6 +2,8 @@ package com.yorushika.player
 
 import com.yorushika.player.core.*
 import com.yorushika.player.online.*
+import com.yorushika.player.data.InMemoryPlayerRepository
+import com.yorushika.player.playback.PlayerController
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.Assert.*
@@ -12,6 +14,66 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34])
 class CreativeParityTest {
+    @Test fun neteaseQrResponseUsesNestedKeyAndPristineSessionCookie() {
+        val key = MultiPlatformOnlineMusicService.parseNeteaseQrKey("""{"code":200,"data":{"unikey":"room-key"}}""")
+        assertEquals("room-key", key)
+        val result = MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(
+            """{"code":200,"data":{"code":803,"cookie":"MUSIC_U=test-token;","nickname":"Listener"}}""",
+            listOf("__csrf=csrf-test; Path=/"))
+        assertEquals(QrLoginStatus.CONFIRMED, result.status)
+        assertTrue(result.cookie.contains("MUSIC_U=test-token"))
+        assertEquals(QrLoginStatus.ERROR, MultiPlatformOnlineMusicService.parseNeteaseQrPollResponse(
+            """{"code":803}""", listOf("__csrf=csrf-test; Path=/")).status)
+    }
+
+    @Test fun reattachmentAndStaleEndPreserveTheCurrentTrackAndQueue() {
+        val tracks = (1..3).map { MediaTrack(id = "t$it", title = "Track $it", artist = "Artist", uri = "file:///t$it", durationMs = 120_000) }
+        val repo = InMemoryPlayerRepository(initialTracks = tracks)
+        repo.saveRememberProgress(false)
+        val initial = PlayerController(repo)
+        initial.playTrack("t2", listOf("t1", "t2", "t3"), 30_000)
+        val restored = PlayerController(repo)
+        restored.attachActivePlayback("t2", 41_000, 120_000, false)
+        assertEquals("t2", restored.state.value.currentTrackId)
+        assertEquals(listOf("t1", "t2", "t3"), restored.state.value.queueIds)
+        assertEquals(41_000L, restored.state.value.positionMs)
+        restored.onTrackEnded("t1", restored.currentLoadGeneration())
+        assertEquals("t2", restored.state.value.currentTrackId)
+        restored.onTrackEnded("t2", restored.currentLoadGeneration())
+        assertEquals("t3", restored.state.value.currentTrackId)
+    }
+
+    @Test fun roomQueueMetadataAddAndRemoveUseServerReplacement() {
+        val first = OnlineTrack("netease:1", OnlinePlatform.NETEASE, "1", "First", "Artist")
+        val second = OnlineTrack("netease:2", OnlinePlatform.NETEASE, "2", "Second", "Artist")
+        val replacements = mutableListOf<List<String>>()
+        val service = object : OnlineMusicService {
+            override fun searchTracks(platform: OnlinePlatform, query: String) = emptyList<OnlineTrack>()
+            override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary? = null
+            override fun resolveStreamUrl(track: OnlineTrack): String? = null
+            override fun verifyNeteaseAccount() = NeteaseAccountProfile(1, "Listener", 0)
+            override fun fetchNeteaseTracks(ids: List<String>) = listOf(first, second).filter { it.remoteId in ids }
+            override fun togetherRequest(action: String, data: JSONObject): JSONObject {
+                if (action == "replace") {
+                    val list = JSONObject(data.getString("playlistParam")).getJSONArray("displayList")
+                    replacements += (0 until list.length()).map(list::getString)
+                    return JSONObject("""{"code":200}""")
+                }
+                return JSONObject("""{"code":200,"data":{"roomInfo":{"roomId":"room_1"},"playlist":{"displayList":{"result":[1]}}}}""")
+            }
+        }
+        val controller = PlayerController(InMemoryPlayerRepository(), onlineMusicService = service)
+        controller.enterRoom("attach")
+        controller.refreshRoomTrackDetails(listOf("1"))
+        assertEquals("First", controller.roomTracks.value["1"]?.title)
+        controller.addRoomTrack(second)
+        assertEquals(listOf("1", "2"), controller.room.value.songs)
+        assertEquals("Second", controller.roomTracks.value["2"]?.title)
+        controller.removeRoomTrack("1")
+        assertEquals(listOf("2"), controller.room.value.songs)
+        assertEquals(listOf(listOf("1", "2"), listOf("2")), replacements)
+    }
+
     @Test fun stateRoundTripAndOldState(){
         val value=CreativeState(stories=listOf(StoryNote("id","Story","Body",clipTrackId="song",clipStartMs=4000)),
             colors=listOf("#000000","#111111","#FFFFFF","#BBBBBB","#AABBCC","#333333"),

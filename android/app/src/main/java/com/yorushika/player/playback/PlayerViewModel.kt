@@ -451,6 +451,8 @@ class PlayerController(
     fun resolveVideo(video:com.yorushika.player.online.OnlineVideo)=onlineMusicService.resolveVideo(video)
     private val _room = MutableStateFlow(RoomState())
     val room = _room.asStateFlow()
+    private val _roomTracks = MutableStateFlow<Map<String, OnlineTrack>>(emptyMap())
+    val roomTracks = _roomTracks.asStateFlow()
     private var roomUserId = ""
     private var roomSequence = 0L
     private var roomVersion = 0L
@@ -472,6 +474,7 @@ class PlayerController(
     private fun roomPayload() = JSONObject().put("roomId",_room.value.id)
     private fun resetRoom(error:Boolean=false){
         _room.value=RoomState(error=error)
+        _roomTracks.value = emptyMap()
         pendingRoomCommand.set(null)
         roomGate.reset();roomSongIds.clear();projectedRoomSong="";projectedRoomPlaying=null
         localBarrier=0;lastRoomRefresh=0;roomSequence=0;roomVersion=0;roomUserId=""
@@ -537,23 +540,69 @@ class PlayerController(
         result?.let{roomSongIds[track.id]=it}
         return result
     }
-    @Synchronized fun syncRoomQueue(){
-        if(_room.value.id.isBlank())return
-        val state=_state.value
-        val source=state.queueIds.ifEmpty{listOfNotNull(state.currentTrackId)}
-        val ids=source.take(80).mapNotNull{id->state.tracks.find{it.id==id}?.let(::neteaseIdentity)}.distinct()
-        if(ids.isEmpty())return
-        val list=JSONArray(ids)
-        val version=JSONArray().put(JSONObject().put("userId",roomUserId).put("version",++roomVersion))
-        val params=JSONObject().put("commandType","REPLACE").put("version",version).put("anchorSongId","").put("anchorPosition",-1).put("randomList",list).put("displayList",list)
-        val response=roomCall("replace",roomPayload().put("playlistParam",params.toString()))
-        if(TogetherWire.ok(response))_room.value=TogetherWire.apply(_room.value.copy(songs=ids),response!!,roomUserId) else _room.value=_room.value.copy(error=true)
+    fun refreshRoomTrackDetails(ids: List<String>) {
+        val roomId = _room.value.id
+        if (roomId.isBlank()) return
+        val missing = ids.distinct().filterNot { it in _roomTracks.value }
+        for (batch in missing.chunked(80)) {
+            if (_room.value.id != roomId) return
+            val details = runCatching { onlineMusicService.fetchNeteaseTracks(batch) }.getOrDefault(emptyList())
+            if (_room.value.id == roomId) _roomTracks.update { it + details.associateBy(OnlineTrack::remoteId) }
+        }
+    }
+
+    fun searchRoomTracks(query: String): List<OnlineTrack> =
+        if (query.isBlank()) emptyList() else onlineMusicService.searchTracks(OnlinePlatform.NETEASE, query.trim()).take(20)
+
+    private fun replaceRoomQueue(songIds: List<String>) {
+        if (_room.value.id.isBlank()) return
+        val ids = songIds.filter { it.matches(Regex("[1-9][0-9]*")) }.distinct().take(80)
+        val list = JSONArray(ids)
+        val version = JSONArray().put(JSONObject().put("userId", roomUserId).put("version", ++roomVersion))
+        val params = JSONObject().put("commandType", "REPLACE").put("version", version)
+            .put("anchorSongId", "").put("anchorPosition", -1).put("randomList", list).put("displayList", list)
+        val response = roomCall("replace", roomPayload().put("playlistParam", params.toString()))
+        if (TogetherWire.ok(response)) {
+            _room.value = TogetherWire.apply(_room.value.copy(songs = ids), response!!, roomUserId)
+            roomVersion = maxOf(roomVersion, _room.value.playlistVersion)
+        } else _room.value = _room.value.copy(error = true)
+    }
+
+    @Synchronized fun syncRoomQueue() {
+        if (_room.value.id.isBlank()) return
+        val state = _state.value
+        val source = state.queueIds.ifEmpty { listOfNotNull(state.currentTrackId) }
+        val ids = source.take(80).mapNotNull { id -> state.tracks.find { it.id == id }?.let(::neteaseIdentity) }.distinct()
+        if (ids.isNotEmpty()) replaceRoomQueue(ids)
+        else _room.value = _room.value.copy(error = true)
+    }
+
+    @Synchronized fun addRoomTrack(track: OnlineTrack) {
+        val songs = _room.value.songs
+        if (_room.value.id.isBlank() || track.platform != OnlinePlatform.NETEASE || track.remoteId in songs || songs.size >= 80) return
+        _roomTracks.update { it + (track.remoteId to track) }
+        replaceRoomQueue(songs + track.remoteId)
+    }
+
+    @Synchronized fun addLocalTrackToRoom(trackId: String) {
+        val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
+        val songs = _room.value.songs
+        if (_room.value.id.isBlank() || songs.size >= 80) return
+        val id = neteaseIdentity(track)
+        if (id == null) { _room.value = _room.value.copy(error = true); return }
+        if (id !in songs) replaceRoomQueue(songs + id)
+    }
+
+    @Synchronized fun removeRoomTrack(songId: String) {
+        val songs = _room.value.songs
+        if (songId in songs) replaceRoomQueue(songs.filterNot { it == songId })
     }
 
     /** Resolve a room song to a compatible local file, then use the standard source fallback. */
     private fun playRoomSong(songId:String,position:Long,playing:Boolean,remote:Boolean):Boolean{
         val before=loadGeneration.get()
-        val exact=onlineMusicService.fetchSingleTrack(OnlinePlatform.NETEASE,songId)?:return false
+        val exact = _roomTracks.value[songId] ?: onlineMusicService.fetchSingleTrack(OnlinePlatform.NETEASE, songId) ?: return false
+        _roomTracks.update { it + (songId to exact) }
         if(remote && (pendingRoomCommand.get()!=null || loadGeneration.get()!=before))return false
         val state=_state.value
         val target=state.tracks.firstOrNull{t->!t.uri.startsWith("online://")&&t.id !in state.missingTrackIds&&
@@ -585,7 +634,8 @@ class PlayerController(
         if(_room.value.id.isBlank()||list.isEmpty()||applyingRoom.get()==true)return false
         val id=_state.value.currentTrackId?.let{roomSongIds[it]}?:_room.value.playback?.songId
         val index=list.indexOf(id)
-        playRoomTrack(list[(index+delta).mod(list.size)])
+        val next = if (index < 0) { if (delta < 0) list.last() else list.first() } else list[(index + delta).mod(list.size)]
+        playRoomTrack(next)
         return true
     }
     @Synchronized fun pollRoom(){
@@ -985,10 +1035,8 @@ class PlayerController(
         resetPlayCountSession(track.id, startPositionMs)
         engine.setVolume(_state.value.effectiveVolume)
         engine.loadAndPlay(updatedTrack, streamUrlOverride = null, startPositionMs = startPositionMs)
-        if (_state.value.rememberProgress) {
-            repository.saveLastPlayback(track.id, startPositionMs)
-            repository.saveLastQueueIds(nextQueue)
-        }
+        repository.saveLastQueueIds(nextQueue)
+        if (_state.value.rememberProgress) repository.saveLastPlayback(track.id, startPositionMs)
         // K02: Story chapters now unlock via real listening duration (35%, 8–30s) in recordPlaybackTick(),
         // never instantaneously on track click.
         val refreshedTracks = repository.loadTracks()
@@ -1041,8 +1089,9 @@ class PlayerController(
         reportRoomOperation(if(nextPlaying)"PLAY" else "PAUSE")
     }
 
-    fun onTrackEnded() {
-        if (storyExcerptEnd!=null) { stopStoryExcerpt(); return }
+    fun onTrackEnded(trackId: String? = _state.value.currentTrackId, generation: Long = loadGeneration.get()) {
+        if (trackId == null || trackId != _state.value.currentTrackId || generation != loadGeneration.get()) return
+        if (storyExcerptEnd?.first == trackId) { stopStoryExcerpt(); return }
         skipNext(fromTrackEnd = true)
     }
 
@@ -1052,6 +1101,8 @@ class PlayerController(
         val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }.filterNot { it in current.missingTrackIds }
         if (queue.isEmpty()) return
         val currentIndex = queue.indexOf(current.currentTrackId)
+        // A stale end callback or a missing queue entry must not jump to the first song.
+        if (fromTrackEnd && currentIndex < 0) return
         val nextId = when (current.playbackMode) {
             PlaybackMode.REPEAT_ONE -> {
                 if (fromTrackEnd) current.currentTrackId ?: queue.first()
@@ -1187,6 +1238,25 @@ class PlayerController(
         }
     }
 
+    private var lastProgressSaveMs = 0L
+
+    /** Reattach to the existing MediaSession without replacing its active item or queue. */
+    fun attachActivePlayback(trackId: String, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+        val state = _state.value
+        val track = state.tracks.firstOrNull { it.id == trackId } ?: return
+        val savedQueue = repository.loadLastQueueIds().filter { id -> state.tracks.any { it.id == id } }
+        val queue = when {
+            trackId in state.queueIds -> state.queueIds
+            trackId in savedQueue -> savedQueue
+            else -> listOf(trackId)
+        }
+        resetPlayCountSession(trackId, positionMs.coerceAtLeast(0))
+        _state.update { it.copy(currentTrackId = trackId, queueIds = queue,
+            positionMs = positionMs.coerceAtLeast(0), durationMs = durationMs.takeIf { it > 0 } ?: track.durationMs,
+            currentLyrics = loadLyricsWithFallback(track), isPlaying = isPlaying,
+            activeOnlinePlatform = parseOnlineTrackStub(track)?.platform) }
+    }
+
     fun syncPlaybackProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         val excerpt = storyExcerptEnd
         if (excerpt != null && _state.value.currentTrackId == excerpt.first && positionMs >= excerpt.second && isPlaying) {
@@ -1207,6 +1277,12 @@ class PlayerController(
             }
         }
         lastSyncPositionMs = safePos
+        val timestamp = System.currentTimeMillis()
+        if (_state.value.rememberProgress && currentTrackId != null &&
+            (timestamp - lastProgressSaveMs >= 5_000 || (_state.value.isPlaying && !isPlaying))) {
+            repository.saveLastPlayback(currentTrackId, safePos)
+            lastProgressSaveMs = timestamp
+        }
         _state.update {
             it.copy(
                 positionMs = safePos,
@@ -2189,52 +2265,53 @@ class PlayerController(
         }
     }
 
+    private val qrGeneration = AtomicLong()
+    private val qrPolling = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var qrFailures = 0
+
     fun startQrLogin(platform: OnlinePlatform, mode: QrLoginMode = QrLoginMode.DEFAULT) {
-        _state.update {
-            it.copy(qrLoginSession = QrLoginSession(platform = platform, status = QrLoginStatus.LOADING, mode = mode))
-        }
+        val generation = qrGeneration.incrementAndGet()
+        qrFailures = 0
+        _state.update { it.copy(qrLoginSession = QrLoginSession(platform = platform, status = QrLoginStatus.LOADING, mode = mode)) }
         val created = runCatching { onlineMusicService.createQrLogin(platform, mode) }.getOrNull()
         _state.update { current ->
-            if (current.qrLoginSession?.platform != platform || current.qrLoginSession?.mode != mode) return@update current
-            current.copy(
-                qrLoginSession = created?.copy(mode = mode) ?: QrLoginSession(platform = platform, status = QrLoginStatus.ERROR, mode = mode),
-            )
+            if (qrGeneration.get() != generation) return@update current
+            current.copy(qrLoginSession = created?.copy(mode = mode)
+                ?: QrLoginSession(platform = platform, status = QrLoginStatus.ERROR, mode = mode))
         }
     }
 
     fun pollQrLoginOnce() {
         val session = _state.value.qrLoginSession ?: return
-        if (session.sessionKey.isBlank()) return
-        if (session.status != QrLoginStatus.WAITING_SCAN && session.status != QrLoginStatus.SCANNED_CONFIRM) return
-        val result = runCatching { onlineMusicService.pollQrLogin(session) }.getOrNull() ?: return
-        val latest = _state.value.qrLoginSession ?: return
-        if (latest.sessionKey != session.sessionKey) return
-
-        if (result.status == QrLoginStatus.CONFIRMED && result.cookie.isNotBlank()) {
-            val existingBaseUrl = _state.value.onlineAccounts[session.platform]?.customApiBaseUrl.orEmpty()
-            _state.update { it.copy(qrLoginSession = null) }
-            saveOnlineCredential(
-                platform = session.platform,
-                cookie = result.cookie,
-                nickname = result.nickname.ifBlank { latest.nickname },
-                customApiBaseUrl = existingBaseUrl,
-            )
-            return
-        }
-
-        _state.update { current ->
-            if (current.qrLoginSession?.sessionKey != session.sessionKey) return@update current
-            current.copy(
-                qrLoginSession = current.qrLoginSession.copy(
+        if (session.sessionKey.isBlank() || session.status !in listOf(QrLoginStatus.WAITING_SCAN, QrLoginStatus.SCANNED_CONFIRM)) return
+        if (!qrPolling.compareAndSet(false, true)) return
+        val generation = qrGeneration.get()
+        try {
+            val result = runCatching { onlineMusicService.pollQrLogin(session) }.getOrElse { com.yorushika.player.core.QrPollResult(QrLoginStatus.ERROR) }
+            val latest = _state.value.qrLoginSession ?: return
+            if (qrGeneration.get() != generation || latest.sessionKey != session.sessionKey) return
+            // A single failed network poll must not invalidate the QR session.
+            if (result.status == QrLoginStatus.ERROR) {
+                if (++qrFailures < 3) return
+            } else qrFailures = 0
+            if (result.status == QrLoginStatus.CONFIRMED && result.cookie.isNotBlank()) {
+                val existingBaseUrl = _state.value.onlineAccounts[session.platform]?.customApiBaseUrl.orEmpty()
+                _state.update { it.copy(qrLoginSession = null) }
+                saveOnlineCredential(platform = session.platform, cookie = result.cookie, nickname = result.nickname.ifBlank { latest.nickname }, customApiBaseUrl = existingBaseUrl)
+                return
+            }
+            _state.update { current ->
+                if (qrGeneration.get() != generation || current.qrLoginSession?.sessionKey != session.sessionKey) return@update current
+                current.copy(qrLoginSession = current.qrLoginSession.copy(
                     status = result.status,
                     nickname = result.nickname.ifBlank { current.qrLoginSession.nickname },
-                    message = result.message,
-                ),
-            )
-        }
+                    message = result.message))
+            }
+        } finally { qrPolling.set(false) }
     }
 
     fun cancelQrLogin() {
+        qrGeneration.incrementAndGet()
         _state.update { it.copy(qrLoginSession = null) }
     }
 
@@ -2402,10 +2479,8 @@ class PlayerController(
         resetPlayCountSession(mediaTrack.id, startPositionMs)
         engine.setVolume(_state.value.effectiveVolume)
         engine.loadAndPlay(mediaTrack, streamUrlOverride = effectivePlayUrl, startPositionMs = startPositionMs)
-        if (_state.value.rememberProgress) {
-            repository.saveLastPlayback(mediaTrack.id, startPositionMs)
-            repository.saveLastQueueIds(nextQueue)
-        }
+        repository.saveLastQueueIds(nextQueue)
+        if (_state.value.rememberProgress) repository.saveLastPlayback(mediaTrack.id, startPositionMs)
         val platform = strings.platformShortLabel(resolution.resolvedPlatform)
         val notice = if (resolution.fallbackFrom != null) {
             strings.sourceSwitched + " · " + platform

@@ -96,90 +96,16 @@ struct NowPlayingView: View {
 
                     Spacer()
 
-                    HStack(spacing: 4) {
-                        Button {
-                            store.nowPlayingPresented=false
-                            store.secondaryDestination = .immersive
-                        } label:{Image(systemName:"sparkles").foregroundStyle(palette.primary)}
-                        .accessibilityLabel(strings.studio.scene)
-                        if store.activeOnlinePlatform != nil {
-                            Button {
-                                Task { await store.switchCurrentTrackSource() }
-                            } label: {
-                                Image(systemName: "arrow.left.arrow.right")
-                                    .font(.body)
-                                    .foregroundStyle(palette.primary)
-                                    .frame(width: 32, height: 32)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if let linkedMv {
-                            Button {
-                                store.nowPlayingPresented = false
-                                store.activeMvId = linkedMv.id
-                                store.secondaryDestination = .mv
-                            } label: {
-                                Image(systemName: "film")
-                                    .font(.body)
-                                    .foregroundStyle(palette.primary)
-                                    .frame(width: 32, height: 32)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Button {
-                            store.cyclePlaybackScene()
-                        } label: {
-                            Image(systemName: "sparkles")
-                                .font(.body)
-                                .foregroundStyle(palette.primary)
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(.plain)
-
-                        if sizeClass != .regular {
-                            Button {
-                                fullScreenLyrics.toggle()
-                            } label: {
-                                Image(systemName: fullScreenLyrics ? "opticaldisc" : "quote.bubble")
-                                    .font(.body)
-                                    .foregroundStyle(fullScreenLyrics ? palette.primary : palette.text)
-                                    .frame(width: 32, height: 32)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        Button {
-                            showOnlineLyricPanel.toggle()
-                            if showOnlineLyricPanel {
-                                if onlineLyricKeyword.isEmpty { onlineLyricKeyword = track?.title ?? "" }
-                                if store.onlineLyricResults.isEmpty {
-                                    let q = onlineLyricKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    Task { await store.searchOnlineLyricsForCurrent(customQuery: q.isEmpty ? nil : q) }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "icloud.and.arrow.down")
-                                .font(.body)
-                                .foregroundStyle(palette.text)
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(track == nil || store.onlineLyricLoading)
-
-                        Button {
-                            showImportTrackDialog = true
-                        } label: {
-                            Image(systemName: "doc.badge.plus")
-                                .font(.body)
-                                .foregroundStyle(palette.text)
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(track == nil)
+                    if sizeClass != .regular {
+                        Button { fullScreenLyrics.toggle() } label: {
+                            Image(systemName: fullScreenLyrics ? "opticaldisc" : "quote.bubble")
+                                .foregroundStyle(palette.primary).frame(width: 40, height: 40)
+                        }.buttonStyle(.plain)
                     }
+                    if sizeClass != .regular && !fullScreenLyrics && !store.showLyrics { playerToolsMenu() }
                 }
 
-                if showOnlineLyricPanel || !store.onlineLyricResults.isEmpty {
+                if showOnlineLyricPanel {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             TextField(strings.lyricsSearchKeywordHint, text: $onlineLyricKeyword)
@@ -270,123 +196,20 @@ struct NowPlayingView: View {
                     volumeBarIfVisible()
                     transportBlock()
                 } else {
-                    Spacer(minLength: 4)
                     SquareCoverImage(
                         assetName: release?.coverAssetName,
-                        size: 232,
+                        size: store.showLyrics ? 176 : 280,
                         coverUrl: (track?.coverUrl.isEmpty == false) ? track?.coverUrl : release?.coverUrl
                     )
                         .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
 
                     trackHeader(track: track)
 
-                    if !store.showLyrics {
-                        Spacer()
+                    if store.showLyrics {
+                        centeredLyricsPanel(lyrics: lyrics, activeIndex: activeIndex, track: track, full: false)
                     } else {
-                        VStack(spacing: 0) {
-                            if let lyrics, !lyrics.lines.isEmpty {
-                                HStack(spacing: 8) {
-                                    Text(strings.lyricsTapExpand)
-                                        .font(.caption)
-                                        .foregroundStyle(palette.muted)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    if let activeIdx = activeIndex, activeIdx < lyrics.lines.count {
-                                        Button {
-                                            let activeLine = lyrics.lines[activeIdx]
-                                            store.addLyricBookmark(lineText: activeLine.text, timeSeconds: activeLine.timeSeconds ?? store.positionSeconds)
-                                        } label: {
-                                            Image(systemName: "bookmark")
-                                                .font(.caption)
-                                                .foregroundStyle(palette.primary)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                    Button {
-                                        openCard(lyrics, index: activeIndex ?? 0)
-                                    } label: {
-                                        Image(systemName: "square.and.arrow.up")
-                                    } .accessibilityLabel(strings.studio.studio)
-                                    compactOffsetButtons(offset: lyrics.offsetSeconds)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.top, 10)
-
-                                ScrollViewReader { proxy in
-                                    ScrollView {
-                                        VStack(spacing: 10) {
-                                            ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
-                                                let active = index == activeIndex
-                                                let translation = store.showTranslation
-                                                    ? LyricsParser.findMatchedText(in: lyrics.translationLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
-                                                    : nil
-                                                let romaji = store.showRomaji
-                                                    ? LyricsParser.findMatchedText(in: lyrics.romajiLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
-                                                    : nil
-                                                VStack(spacing: 3) {
-                                                    Text(store.creative.vertical ? line.text.map(String.init).joined(separator:"\n") : line.text)
-                                                        .font(.system(size: previewFontSize, weight: active ? .semibold : .regular))
-                                                        .foregroundStyle(active ? (UInt32(store.creative.highlight.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16).map{Color(hex:$0)} ?? palette.primary) : palette.muted)
-                                                        .multilineTextAlignment(.center)
-                                                    if let translation, !translation.isEmpty {
-                                                        Text(translation)
-                                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[1]:14)))
-                                                            .foregroundStyle(palette.muted.opacity(0.75))
-                                                            .multilineTextAlignment(.center)
-                                                    }
-                                                    if let romaji, !romaji.isEmpty {
-                                                        Text(romaji)
-                                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[2]:12)))
-                                                            .foregroundStyle(palette.muted.opacity(0.65))
-                                                            .multilineTextAlignment(.center)
-                                                    }
-                                                }
-                                                .frame(maxWidth: .infinity)
-                                                .id(index)
-                                            }
-                                        }
-                                        .padding(14)
-                                    }
-                                    .simultaneousGesture(manualLyricDragGesture)
-                                    .onChange(of: activeIndex) { _, newIdx in
-                                        if let idx = newIdx, !manualLyricScroll {
-                                            withAnimation(.easeInOut(duration: 0.28)) {
-                                                proxy.scrollTo(idx, anchor: .center)
-                                            }
-                                        }
-                                    }
-                                    .onChange(of: manualLyricScroll) { _, isManual in
-                                        if !isManual, let idx = activeIndex {
-                                            withAnimation(.easeInOut(duration: 0.28)) {
-                                                proxy.scrollTo(idx, anchor: .center)
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                VStack(spacing: 8) {
-                                    Text(strings.noLyrics)
-                                        .font(.subheadline)
-                                        .foregroundStyle(palette.muted)
-                                    if track != nil {
-                                        Button(strings.importLocalLrc) { showImportTrackDialog = true }
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(palette.primary)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(maxHeight: .infinity)
-                        .background(palette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            fullScreenLyrics = true
-                        }
+                        Spacer(minLength: 0)
                     }
-
 
                     volumeBarIfVisible()
                     transportBlock()
@@ -603,146 +426,143 @@ struct NowPlayingView: View {
     }
 
     @ViewBuilder
-    private func fullScreenLyricsPanel(lyrics: LyricsData?, activeIndex: Int?, track: MediaTrack?) -> some View {
-        if let lyrics, !lyrics.lines.isEmpty {
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    Button {
-                        store.toggleShowTranslation()
-                    } label: {
-                        Text(strings.lyricTranslationShort)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(store.showTranslation ? palette.primary : palette.surface)
-                            .foregroundStyle(store.showTranslation ? palette.onPrimary : palette.muted)
-                            .clipShape(Capsule())
-                    }
-                    Button {
-                        store.toggleShowRomaji()
-                    } label: {
-                        Text(strings.lyricRomajiShort)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(store.showRomaji ? palette.primary : palette.surface)
-                            .foregroundStyle(store.showRomaji ? palette.onPrimary : palette.muted)
-                            .clipShape(Capsule())
-                    }
-                    Spacer()
-                    Button {openCard(lyrics,index:activeIndex ?? 0)} label:{Image(systemName:"square.and.arrow.up")}
-                        .accessibilityLabel(strings.studio.studio)
-                    if let activeIdx = activeIndex, activeIdx < lyrics.lines.count {
-                        Button {
-                            let activeLine = lyrics.lines[activeIdx]
-                            store.addLyricBookmark(lineText: activeLine.text, timeSeconds: activeLine.timeSeconds ?? store.positionSeconds)
-                        } label: {
-                            Image(systemName: "bookmark")
-                                .font(.subheadline)
-                                .foregroundStyle(palette.primary)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-
-                HStack(spacing: 8) {
-                    Button {
-                        store.resetLyricsOffset()
-                    } label: {
-                        Text("\(strings.lyricsOffsetLabel) \(String(format: "%.1fs", lyrics.offsetSeconds)) · \(strings.tapResetZero)")
-                            .font(.caption)
-                            .foregroundStyle(palette.muted)
-                    }
-                    Spacer()
-                    Button("-0.5s") { store.adjustLyricsOffset(by: -0.5) }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.primary)
-                    Button("-0.1s") { store.adjustLyricsOffset(by: -0.1) }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.primary)
-                    Button("+0.1s") { store.adjustLyricsOffset(by: 0.1) }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.primary)
-                    Button("+0.5s") { store.adjustLyricsOffset(by: 0.5) }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.primary)
-                }
-                .buttonStyle(.plain)
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 20) {
-                            ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
-                                let active = index == activeIndex
-                                let translation = store.showTranslation
-                                    ? LyricsParser.findMatchedText(in: lyrics.translationLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
-                                    : nil
-                                let romaji = store.showRomaji
-                                    ? LyricsParser.findMatchedText(in: lyrics.romajiLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
-                                    : nil
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(store.creative.vertical ? line.text.map(String.init).joined(separator:"\n") : line.text)
-                                        .font(.system(size: active ? fullActiveFontSize : fullIdleFontSize, weight: active ? .semibold : .regular, design: .serif))
-                                        .foregroundStyle(active ? (UInt32(store.creative.highlight.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16).map{Color(hex:$0)} ?? palette.primary) : palette.muted.opacity(0.75))
-                                    if let translation, !translation.isEmpty {
-                                        Text(translation)
-                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[1]:14)))
-                                            .foregroundStyle(palette.muted)
-                                    }
-                                    if let romaji, !romaji.isEmpty {
-                                        Text(romaji)
-                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[2]:12)))
-                                            .foregroundStyle(palette.muted.opacity(0.75))
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .id(index)
-                                .onTapGesture {
-                                    if let t = line.timeSeconds {
-                                        store.seek(to: t)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 24)
-                    }
-                    .simultaneousGesture(manualLyricDragGesture)
-                    .onChange(of: activeIndex) { _, newIdx in
-                        if let idx = newIdx, !manualLyricScroll {
-                            withAnimation(.easeInOut(duration: 0.3)) {
-                                proxy.scrollTo(idx, anchor: .center)
-                            }
-                        }
-                    }
-                    .onChange(of: manualLyricScroll) { _, isManual in
-                        if !isManual, let idx = activeIndex {
-                            withAnimation(.easeInOut(duration: 0.3)) {
-                                proxy.scrollTo(idx, anchor: .center)
-                            }
-                        }
-                    }
+    private func playerToolsMenu() -> some View {
+        let track = store.currentTrack
+        let linked = track.flatMap { t in store.mvItems.first { $0.linkedTrackId == t.id } }
+        return Menu {
+            if store.activeOnlinePlatform != nil {
+                Button(strings.studio.switchSource) { Task { await store.switchCurrentTrackSource() } }
+            }
+            if let linked {
+                Button(strings.studio.linkedMv) {
+                    store.nowPlayingPresented = false
+                    store.activeMvId = linked.id
+                    store.secondaryDestination = .mv
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: 10) {
-                Text(strings.noLyrics)
-                    .font(.headline)
-                    .foregroundStyle(palette.muted)
-                if track != nil {
-                    Button(strings.importLocalLrc) { showImportTrackDialog = true }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-                        .foregroundStyle(palette.primary)
-                }
+            Button(strings.studio.switchScene) { store.cyclePlaybackScene() }
+            Button(strings.studio.scene) {
+                store.nowPlayingPresented = false
+                store.secondaryDestination = .immersive
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+            Button(strings.studio.searchLyrics) {
+                showOnlineLyricPanel.toggle()
+                if showOnlineLyricPanel {
+                    if onlineLyricKeyword.isEmpty { onlineLyricKeyword = track?.title ?? "" }
+                    if store.onlineLyricResults.isEmpty {
+                        let input = onlineLyricKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Task { await store.searchOnlineLyricsForCurrent(customQuery: input.isEmpty ? nil : input) }
+                    }
+                }
+            }.disabled(track == nil || store.onlineLyricLoading)
+            Button(strings.importLocalLrc) { showImportTrackDialog = true }.disabled(track == nil)
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 40, height: 40)
+                .background(palette.surface, in: Circle()).foregroundStyle(palette.primary)
+        }.accessibilityLabel(strings.studio.playerTools)
     }
 
-    @ViewBuilder
+    private func lyricToolsMenu(_ lyrics: LyricsData, activeIndex: Int?) -> some View {
+        Menu {
+            Button(strings.lyricTranslationShort + (store.showTranslation ? " ✓" : "")) { store.toggleShowTranslation() }
+            Button(strings.lyricRomajiShort + (store.showRomaji ? " ✓" : "")) { store.toggleShowRomaji() }
+            if let index = activeIndex, lyrics.lines.indices.contains(index) {
+                Button(strings.studio.bookmarkLine) {
+                    let line = lyrics.lines[index]
+                    store.addLyricBookmark(lineText: line.text, timeSeconds: line.timeSeconds ?? store.positionSeconds)
+                }
+                Button(strings.studio.studio) { openCard(lyrics, index: index) }
+            }
+            Divider()
+            Button("\(strings.lyricsOffsetLabel) \(String(format: "%.1fs", lyrics.offsetSeconds)) · \(strings.tapResetZero)") {
+                store.resetLyricsOffset()
+            }
+            Button("-0.5s") { store.adjustLyricsOffset(by: -0.5) }
+            Button("-0.1s") { store.adjustLyricsOffset(by: -0.1) }
+            Button("+0.1s") { store.adjustLyricsOffset(by: 0.1) }
+            Button("+0.5s") { store.adjustLyricsOffset(by: 0.5) }
+        } label: {
+            Image(systemName: "slider.horizontal.3").frame(width: 40, height: 40)
+                .background(palette.surface, in: Circle()).foregroundStyle(palette.primary)
+        }.accessibilityLabel(strings.studio.lyricTools)
+    }
+
+    private func fullScreenLyricsPanel(lyrics: LyricsData?, activeIndex: Int?, track: MediaTrack?) -> some View {
+        centeredLyricsPanel(lyrics: lyrics, activeIndex: activeIndex, track: track, full: true)
+    }
+
+    private func centeredLyricsPanel(lyrics: LyricsData?, activeIndex: Int?, track: MediaTrack?, full: Bool) -> some View {
+        HStack(spacing: 4) {
+            if let lyrics, !lyrics.lines.isEmpty {
+                GeometryReader { geometry in
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: full ? 16 : 9) {
+                                ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
+                                    let active = index == activeIndex
+                                    let translation = store.showTranslation
+                                        ? LyricsParser.findMatchedText(in: lyrics.translationLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
+                                        : nil
+                                    let romaji = store.showRomaji
+                                        ? LyricsParser.findMatchedText(in: lyrics.romajiLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
+                                        : nil
+                                    VStack(spacing: 4) {
+                                        Text(store.creative.vertical ? line.text.map(String.init).joined(separator: "\n") : line.text)
+                                            .font(.system(size: full ? (active ? fullActiveFontSize : fullIdleFontSize) : previewFontSize,
+                                                          weight: active ? .semibold : .regular, design: full ? .serif : .default))
+                                            .foregroundStyle(active ? (UInt32(store.creative.highlight.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16).map{Color(hex:$0)} ?? palette.primary) : palette.muted.opacity(0.75))
+                                        if let translation, !translation.isEmpty {
+                                            Text(translation).font(.system(size: CGFloat(store.creative.lyricSizes.count == 3 ? store.creative.lyricSizes[1] : 14)))
+                                                .foregroundStyle(palette.muted)
+                                        }
+                                        if let romaji, !romaji.isEmpty {
+                                            Text(romaji).font(.system(size: CGFloat(store.creative.lyricSizes.count == 3 ? store.creative.lyricSizes[2] : 12)))
+                                                .foregroundStyle(palette.muted.opacity(0.75))
+                                        }
+                                    }
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity).padding(.vertical, 4)
+                                    .contentShape(Rectangle()).id(index)
+                                    .onTapGesture {
+                                        if full { if let time = line.timeSeconds { store.seek(to: time) } }
+                                        else { fullScreenLyrics = true }
+                                    }
+                                }
+                            }.padding(.vertical, geometry.size.height / 2)
+                        }.scrollIndicators(.hidden)
+                        .simultaneousGesture(manualLyricDragGesture)
+                        .onChange(of: activeIndex, initial: true) { _, index in
+                            if let index, !manualLyricScroll {
+                                Task { @MainActor in
+                                    await Task.yield()
+                                    withAnimation(.easeInOut(duration: 0.28)) { proxy.scrollTo(index, anchor: .center) }
+                                }
+                            }
+                        }
+                        .onChange(of: manualLyricScroll) { _, manual in
+                            if !manual, let activeIndex {
+                                withAnimation(.easeInOut(duration: 0.28)) { proxy.scrollTo(activeIndex, anchor: .center) }
+                            }
+                        }
+                        .onChange(of: geometry.size.height) {
+                            if let activeIndex, !manualLyricScroll { proxy.scrollTo(activeIndex, anchor: .center) }
+                        }
+                    }
+                }
+                VStack(spacing: 8) {
+                    lyricToolsMenu(lyrics, activeIndex: activeIndex)
+                    playerToolsMenu()
+                }.frame(width: 44)
+            } else {
+                VStack(spacing: 10) {
+                    Text(strings.noLyrics).font(.subheadline).foregroundStyle(palette.muted)
+                    if track != nil { Button(strings.importLocalLrc) { showImportTrackDialog = true }.foregroundStyle(palette.primary) }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                playerToolsMenu()
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private func transportBlock() -> some View {
         VStack(spacing: 8) {
             let maxDur = max(1, store.durationSeconds)
