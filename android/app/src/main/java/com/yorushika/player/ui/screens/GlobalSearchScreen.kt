@@ -1,0 +1,117 @@
+package com.yorushika.player.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.yorushika.player.core.*
+import com.yorushika.player.playback.PlayerController
+import com.yorushika.player.ui.components.SquareCoverArtwork
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+@Composable
+fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNetwork: (() -> Unit) -> Unit) {
+    val s = LocalAppStrings.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val local by produceState<List<LocalSearchHit>>(emptyList(), query, state.tracks, state.missingTrackIds) {
+        value = emptyList()
+        value = withContext(Dispatchers.Default) { GlobalSearch.local(state.tracks, query, state.missingTrackIds) }
+    }
+    val releases by produceState<List<YorushikaRelease>>(emptyList(), query) {
+        value = emptyList()
+        value = withContext(Dispatchers.Default) { GlobalSearch.catalog(query) }
+    }
+    var waiting by remember(query) { mutableStateOf(query.isNotBlank()) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    DisposableEffect(controller) { onDispose { controller.clearGlobalSearch() } }
+    LaunchedEffect(query) {
+        controller.clearGlobalSearch()
+        if (query.isNotBlank()) {
+            delay(GlobalSearch.DEBOUNCE_MS)
+            controller.searchGlobalOnline(query)
+            waiting = false
+        }
+    }
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ controller.openSecondary(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, s.back) }
+            Text(s.searchTitle, style = MaterialTheme.typography.titleLarge)
+        }
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus).testTag("global_query"),
+            singleLine = true, placeholder = { Text(s.searchPlaceholder, maxLines = 1) })
+        LazyColumn(Modifier.fillMaxWidth().testTag("global_results"), contentPadding = PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (query.isBlank()) {
+                item { Text(s.searchEmptyHint) }
+                return@LazyColumn
+            }
+            if (local.isNotEmpty()) item { SearchHeading(s.searchLocalSection) }
+            items(local) { hit ->
+                val t = hit.track
+                val rel = CatalogData.releases.find { it.id == t.releaseId }
+                SearchRow(t.title, if (hit.missing) s.searchMissingFile else t.artist, t.coverUrl.ifBlank { rel?.coverUrl.orEmpty() },
+                    rel?.coverKey, !hit.missing) {
+                    val queue = local.filterNot { it.missing }.map { it.track.id }
+                    runNetwork { controller.playTrack(t.id, queue) }
+                }
+            }
+            if (releases.isNotEmpty()) item { SearchHeading(s.searchCatalogSection) }
+            items(releases) { release ->
+                SearchRow(release.title, release.year, release.coverUrl, release.coverKey) {
+                    controller.selectTab(AppTab.CATALOG)
+                    controller.selectRelease(release.id)
+                }
+            }
+            item { SearchHeading(s.searchOnlineSection) }
+            if (waiting || state.globalOnlineLoading) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp))
+                        Text(s.searchSearching)
+                    }
+                }
+            } else if (state.globalOnlineResults.isEmpty()) {
+                if (local.isEmpty() && releases.isEmpty()) item { Text(s.searchNoResult) }
+                item { Text(s.searchOffline, style = MaterialTheme.typography.bodySmall) }
+            } else {
+                items(state.globalOnlineResults) { t ->
+                    SearchRow(t.title, s.platformShortLabel(t.platform) + " · " + t.artist, t.coverUrl, null) {
+                        runNetwork { controller.playGlobalOnlineTrack(t) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchHeading(label: String) {
+    Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun SearchRow(title: String, subtitle: String, url: String, key: String?, enabled: Boolean = true, play: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = play).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        SquareCoverArtwork(url, key, null, Modifier.size(44.dp), maxSizePx = 192)
+        Column {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}

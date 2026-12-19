@@ -288,6 +288,72 @@ public struct AppStrings: Sendable {
     public let thumbCrescentMoon: String
     public let thumbVinyl: String
 
+    // Wave 3A
+    public let relinkAction: String
+    public let relinkFailed: String
+    public let libraryOrganize: String
+    public let untitledTrack: String
+    public let libraryRemoved: @Sendable (Int) -> String
+    public let libraryAdded: @Sendable (Int) -> String
+    public let libraryImported: @Sendable (Int) -> String
+    public let alreadyAdded: String
+    public let libraryChecked: String
+    public let searchOffline: String
+    public let streamUnavailable: String
+    public let sourceSwitched: String
+    public let searchBack: String
+    public let greetingLateNight: String
+    public let greetingMorning: String
+    public let greetingNoon: String
+    public let greetingAfternoon: String
+    public let greetingEvening: String
+    public let homeSearchLabel: String
+    public let quoteNext: String
+    public let quotePlayFromHere: String
+    public let quoteBrowseWorks: String
+    public let nowPlayingBadge: String
+    public let sortDefault: String
+    public let sortName: String
+    public let sortPlays: String
+    public let fileFilterAll: String
+    public let fileFilterOk: String
+    public let fileFilterMissing: String
+    public let recheckFiles: String
+    public let missingFilesBanner: @Sendable (Int) -> String
+    public let batchSelectedCount: @Sendable (Int) -> String
+    public let batchRemoveAction: String
+    public let batchAddToPlaylistAction: String
+    public let renameTrackTitle: String
+    public let renameTrackHint: String
+    public let removeConfirmTitle: String
+    public let removeConfirmBody: @Sendable (Int) -> String
+    public let fileInfoAction: String
+    public let fileInfoTitle: String
+    public let infoCodec: String
+    public let infoSampleRate: String
+    public let infoBitDepth: String
+    public let infoChannels: String
+    public let infoBitrate: String
+    public let infoDuration: String
+    public let infoSize: String
+    public let infoPath: String
+    public let infoUnavailable: String
+    public let collectionTitle: String
+    public let collectionScopeBand: String
+    public let collectionScopeAll: String
+    public let collectionProgressLine: @Sendable (Int, Int, Int) -> String
+    public let collectionComplete: @Sendable (Int) -> String
+    public let collectionShowMissing: String
+    public let collectionHideMissing: String
+    public let searchTitle: String
+    public let searchPlaceholder: String
+    public let searchLocalSection: String
+    public let searchCatalogSection: String
+    public let searchOnlineSection: String
+    public let searchEmptyHint: String
+    public let searchNoResult: String
+    public let searchSearching: String
+    public let searchMissingFile: String
     public let neteaseLabel: String
     public let neteaseShort: String
     public let qqLabel: String
@@ -533,6 +599,71 @@ public struct AppStrings: Sendable {
                 roomCollaborations: "官方联动", roomExhibitions: "画集与展览",
                 bookshelfCatAll: "全部藏书", bookshelfCatForeign: "外国文学", bookshelfCatJapan: "日本文学", bookshelfCatPoetry: "诗歌与古典",
                 thumbDefaultDot: "默认圆点", thumbYorushikaMark: "夜鹿徽标", thumbSakuraPetal: "春樱花瓣", thumbCrescentMoon: "新月", thumbVinyl: "黑胶",
+                relinkAction: "重新关联",
+                relinkFailed: "无法读取所选文件",
+                libraryOrganize: "整理",
+                untitledTrack: "未命名曲目",
+                libraryRemoved: { "已移出 \($0) 首" },
+                libraryAdded: { "已加入歌单 \($0) 首" },
+                libraryImported: { "已导入 \($0) 首本地音频" },
+                alreadyAdded: "所选曲目已在歌单中",
+                libraryChecked: "文件检查完成",
+                searchOffline: "未找到在线结果，请检查网络或更换关键词",
+                streamUnavailable: "暂时无法播放，请检查账号和网络",
+                sourceSwitched: "已自动切源",
+                searchBack: "返回",
+                greetingLateNight: "夜深了",
+                greetingMorning: "早上好",
+                greetingNoon: "中午好",
+                greetingAfternoon: "下午好",
+                greetingEvening: "晚上好",
+                homeSearchLabel: "全局搜索",
+                quoteNext: "换一句",
+                quotePlayFromHere: "从此句起播 →",
+                quoteBrowseWorks: "翻阅作品 →",
+                nowPlayingBadge: "播放中",
+                sortDefault: "默认",
+                sortName: "名称",
+                sortPlays: "常听",
+                fileFilterAll: "全部",
+                fileFilterOk: "可用",
+                fileFilterMissing: "缺失",
+                recheckFiles: "重新检查文件",
+                missingFilesBanner: { "发现 \($0) 个原文件已失联，可重新选择文件关联。" },
+                batchSelectedCount: { "已选 \($0) 首" },
+                batchRemoveAction: "移出曲库",
+                batchAddToPlaylistAction: "加入歌单",
+                renameTrackTitle: "重命名",
+                renameTrackHint: "显示名称（不改动原文件）",
+                removeConfirmTitle: "确认移出曲库？",
+                removeConfirmBody: { "将从曲库移出 \($0) 首，不会删除原音频文件。" },
+                fileInfoAction: "文件信息",
+                fileInfoTitle: "文件与输出信息",
+                infoCodec: "编码",
+                infoSampleRate: "采样率",
+                infoBitDepth: "位深",
+                infoChannels: "声道",
+                infoBitrate: "码率",
+                infoDuration: "时长",
+                infoSize: "大小",
+                infoPath: "来源",
+                infoUnavailable: "无法读取",
+                collectionTitle: "曲目收集进度",
+                collectionScopeBand: "夜鹿本篇",
+                collectionScopeAll: "全企划",
+                collectionProgressLine: { "已收集 \($0) / \($1) 首 · 还剩 \($2) 首未收集" },
+                collectionComplete: { "已全部收集 \($0) 首" },
+                collectionShowMissing: "展开未收集清单",
+                collectionHideMissing: "收起未收集清单",
+                searchTitle: "全局搜索",
+                searchPlaceholder: "搜曲名、歌手、专辑或作品",
+                searchLocalSection: "本地曲库",
+                searchCatalogSection: "夜鹿作品",
+                searchOnlineSection: "在线音乐",
+                searchEmptyHint: "输入关键词，同时搜索本地曲库、夜鹿作品与在线三平台。",
+                searchNoResult: "没有找到相关结果",
+                searchSearching: "正在搜索在线平台…",
+                searchMissingFile: "原文件缺失",
                 neteaseLabel: "网易云音乐", neteaseShort: "网易云", qqLabel: "QQ 音乐", qqShort: "QQ", kugouLabel: "酷狗音乐", kugouShort: "酷狗"
             )
         case .zhTW:
@@ -639,6 +770,71 @@ public struct AppStrings: Sendable {
                 roomCollaborations: "官方聯動", roomExhibitions: "畫集與展覽",
                 bookshelfCatAll: "全部藏書", bookshelfCatForeign: "外國文學", bookshelfCatJapan: "日本文學", bookshelfCatPoetry: "詩歌與古典",
                 thumbDefaultDot: "預設圓點", thumbYorushikaMark: "夜鹿徽標", thumbSakuraPetal: "春櫻花瓣", thumbCrescentMoon: "新月", thumbVinyl: "黑膠",
+                relinkAction: "重新關聯",
+                relinkFailed: "無法讀取所選檔案",
+                libraryOrganize: "整理",
+                untitledTrack: "未命名曲目",
+                libraryRemoved: { "已移出 \($0) 首" },
+                libraryAdded: { "已加入歌單 \($0) 首" },
+                libraryImported: { "已匯入 \($0) 首本機音訊" },
+                alreadyAdded: "所選曲目已在歌單中",
+                libraryChecked: "檔案檢查完成",
+                searchOffline: "未找到線上結果，請檢查網路或更換關鍵字",
+                streamUnavailable: "暫時無法播放，請檢查帳號和網路",
+                sourceSwitched: "已自動切換音源",
+                searchBack: "返回",
+                greetingLateNight: "夜深了",
+                greetingMorning: "早安",
+                greetingNoon: "午安",
+                greetingAfternoon: "午安",
+                greetingEvening: "晚安",
+                homeSearchLabel: "全域搜尋",
+                quoteNext: "換一句",
+                quotePlayFromHere: "從此句起播 →",
+                quoteBrowseWorks: "翻閱作品 →",
+                nowPlayingBadge: "播放中",
+                sortDefault: "預設",
+                sortName: "名稱",
+                sortPlays: "常聽",
+                fileFilterAll: "全部",
+                fileFilterOk: "可用",
+                fileFilterMissing: "缺失",
+                recheckFiles: "重新檢查檔案",
+                missingFilesBanner: { "發現 \($0) 個原檔案已失聯，可重新選擇檔案關聯。" },
+                batchSelectedCount: { "已選 \($0) 首" },
+                batchRemoveAction: "移出曲庫",
+                batchAddToPlaylistAction: "加入歌單",
+                renameTrackTitle: "重新命名",
+                renameTrackHint: "顯示名稱（不更動原檔案）",
+                removeConfirmTitle: "確認移出曲庫？",
+                removeConfirmBody: { "將從曲庫移出 \($0) 首，不會刪除原音訊檔案。" },
+                fileInfoAction: "檔案資訊",
+                fileInfoTitle: "檔案與輸出資訊",
+                infoCodec: "編碼",
+                infoSampleRate: "取樣率",
+                infoBitDepth: "位元深度",
+                infoChannels: "聲道",
+                infoBitrate: "位元率",
+                infoDuration: "時長",
+                infoSize: "大小",
+                infoPath: "來源",
+                infoUnavailable: "無法讀取",
+                collectionTitle: "曲目收集進度",
+                collectionScopeBand: "夜鹿本篇",
+                collectionScopeAll: "全企劃",
+                collectionProgressLine: { "已收集 \($0) / \($1) 首 · 還剩 \($2) 首未收集" },
+                collectionComplete: { "已全部收集 \($0) 首" },
+                collectionShowMissing: "展開未收集清單",
+                collectionHideMissing: "收起未收集清單",
+                searchTitle: "全域搜尋",
+                searchPlaceholder: "搜曲名、歌手、專輯或作品",
+                searchLocalSection: "本地曲庫",
+                searchCatalogSection: "夜鹿作品",
+                searchOnlineSection: "線上音樂",
+                searchEmptyHint: "輸入關鍵字，同時搜尋本地曲庫、夜鹿作品與線上三平台。",
+                searchNoResult: "沒有找到相關結果",
+                searchSearching: "正在搜尋線上平台…",
+                searchMissingFile: "原檔案缺失",
                 neteaseLabel: "網易雲音樂", neteaseShort: "網易雲", qqLabel: "QQ 音樂", qqShort: "QQ", kugouLabel: "酷狗音樂", kugouShort: "酷狗"
             )
         case .ja:
@@ -745,6 +941,71 @@ public struct AppStrings: Sendable {
                 roomCollaborations: "公式コラボ", roomExhibitions: "画集・展示",
                 bookshelfCatAll: "すべて", bookshelfCatForeign: "海外文学", bookshelfCatJapan: "日本文学", bookshelfCatPoetry: "詩歌・古典",
                 thumbDefaultDot: "標準ドット", thumbYorushikaMark: "ヨルシカ紋章", thumbSakuraPetal: "桜の花びら", thumbCrescentMoon: "三日月", thumbVinyl: "レコード",
+                relinkAction: "ファイルを再指定",
+                relinkFailed: "選択したファイルを読み込めません",
+                libraryOrganize: "整理",
+                untitledTrack: "無題の曲",
+                libraryRemoved: { "\($0) 曲を削除しました" },
+                libraryAdded: { "\($0) 曲を追加しました" },
+                libraryImported: { "\($0) 曲を読み込みました" },
+                alreadyAdded: "選択した曲は追加済みです",
+                libraryChecked: "ファイルの確認が完了しました",
+                searchOffline: "オンラインの結果がありません。接続や検索語を確認してください",
+                streamUnavailable: "再生できません。アカウントと接続を確認してください",
+                sourceSwitched: "音源を切り替えました",
+                searchBack: "戻る",
+                greetingLateNight: "夜更けですね",
+                greetingMorning: "おはようございます",
+                greetingNoon: "こんにちは",
+                greetingAfternoon: "こんにちは",
+                greetingEvening: "こんばんは",
+                homeSearchLabel: "全体検索",
+                quoteNext: "次の一行",
+                quotePlayFromHere: "この行から再生 →",
+                quoteBrowseWorks: "作品を見る →",
+                nowPlayingBadge: "再生中",
+                sortDefault: "標準",
+                sortName: "名前",
+                sortPlays: "よく聴く",
+                fileFilterAll: "すべて",
+                fileFilterOk: "利用可",
+                fileFilterMissing: "欠損",
+                recheckFiles: "ファイルを再確認",
+                missingFilesBanner: { "\($0) 件の元ファイルが見つかりません。" },
+                batchSelectedCount: { "\($0) 曲を選択" },
+                batchRemoveAction: "ライブラリから削除",
+                batchAddToPlaylistAction: "プレイリストに追加",
+                renameTrackTitle: "名前を変更",
+                renameTrackHint: "表示名（元ファイルは変更しません）",
+                removeConfirmTitle: "ライブラリから削除しますか？",
+                removeConfirmBody: { "\($0) 曲をライブラリから削除します。元の音源ファイルは削除されません。" },
+                fileInfoAction: "ファイル情報",
+                fileInfoTitle: "ファイルと出力情報",
+                infoCodec: "形式",
+                infoSampleRate: "サンプルレート",
+                infoBitDepth: "ビット深度",
+                infoChannels: "チャンネル",
+                infoBitrate: "ビットレート",
+                infoDuration: "長さ",
+                infoSize: "サイズ",
+                infoPath: "ソース",
+                infoUnavailable: "取得できません",
+                collectionTitle: "楽曲コレクション進捗",
+                collectionScopeBand: "ヨルシカ本編",
+                collectionScopeAll: "全プロジェクト",
+                collectionProgressLine: { "収集済み \($0) / \($1) 曲 · 未収集 \($2) 曲" },
+                collectionComplete: { "コンプリート済み（\($0) 曲）" },
+                collectionShowMissing: "未収集リストを開く",
+                collectionHideMissing: "未収集リストを閉じる",
+                searchTitle: "全体検索",
+                searchPlaceholder: "曲名・アーティスト・アルバム・作品",
+                searchLocalSection: "ローカル",
+                searchCatalogSection: "ヨルシカ作品",
+                searchOnlineSection: "オンライン",
+                searchEmptyHint: "キーワードでローカル・作品・オンライン3音源を横断検索します。",
+                searchNoResult: "該当する結果がありません",
+                searchSearching: "オンライン検索中…",
+                searchMissingFile: "元ファイルなし",
                 neteaseLabel: "網易雲音楽", neteaseShort: "網易雲", qqLabel: "QQ音楽", qqShort: "QQ", kugouLabel: "酷狗音楽", kugouShort: "酷狗"
             )
         case .en:
@@ -851,6 +1112,71 @@ public struct AppStrings: Sendable {
                 roomCollaborations: "Collaborations", roomExhibitions: "Artbooks & Exhibits",
                 bookshelfCatAll: "All Books", bookshelfCatForeign: "World Lit", bookshelfCatJapan: "Japanese Lit", bookshelfCatPoetry: "Poetry & Classics",
                 thumbDefaultDot: "Default Dot", thumbYorushikaMark: "Yorushika Mark", thumbSakuraPetal: "Sakura Petal", thumbCrescentMoon: "Crescent Moon", thumbVinyl: "Vinyl",
+                relinkAction: "Relink file",
+                relinkFailed: "Cannot read the selected file",
+                libraryOrganize: "Organize",
+                untitledTrack: "Untitled track",
+                libraryRemoved: { "Removed \($0) tracks" },
+                libraryAdded: { "Added \($0) tracks to playlist" },
+                libraryImported: { "Imported \($0) local tracks" },
+                alreadyAdded: "Selected tracks already in playlist",
+                libraryChecked: "File check complete",
+                searchOffline: "No online results. Check your connection or try another search.",
+                streamUnavailable: "Cannot play this track. Check your account and connection.",
+                sourceSwitched: "Switched source",
+                searchBack: "Back",
+                greetingLateNight: "Late night",
+                greetingMorning: "Good morning",
+                greetingNoon: "Good afternoon",
+                greetingAfternoon: "Good afternoon",
+                greetingEvening: "Good evening",
+                homeSearchLabel: "Search",
+                quoteNext: "Next line",
+                quotePlayFromHere: "Play from here →",
+                quoteBrowseWorks: "Browse releases →",
+                nowPlayingBadge: "Playing",
+                sortDefault: "Default",
+                sortName: "Name",
+                sortPlays: "Most played",
+                fileFilterAll: "All",
+                fileFilterOk: "Available",
+                fileFilterMissing: "Missing",
+                recheckFiles: "Re-check files",
+                missingFilesBanner: { "\($0) source files are missing." },
+                batchSelectedCount: { "\($0) selected" },
+                batchRemoveAction: "Remove from library",
+                batchAddToPlaylistAction: "Add to playlist",
+                renameTrackTitle: "Rename",
+                renameTrackHint: "Display name (source file unchanged)",
+                removeConfirmTitle: "Remove from library?",
+                removeConfirmBody: { "Removes \($0) track(s) from the library. Source audio files are kept." },
+                fileInfoAction: "File info",
+                fileInfoTitle: "File & output info",
+                infoCodec: "Format",
+                infoSampleRate: "Sample rate",
+                infoBitDepth: "Bit depth",
+                infoChannels: "Channels",
+                infoBitrate: "Bitrate",
+                infoDuration: "Duration",
+                infoSize: "Size",
+                infoPath: "Source",
+                infoUnavailable: "Unavailable",
+                collectionTitle: "Track collection",
+                collectionScopeBand: "Yorushika",
+                collectionScopeAll: "All projects",
+                collectionProgressLine: { "Collected \($0) / \($1) · \($2) missing" },
+                collectionComplete: { "Collection complete (\($0) tracks)" },
+                collectionShowMissing: "Show missing tracks",
+                collectionHideMissing: "Hide missing tracks",
+                searchTitle: "Search",
+                searchPlaceholder: "Songs, artists, albums or releases",
+                searchLocalSection: "Local library",
+                searchCatalogSection: "Releases",
+                searchOnlineSection: "Online",
+                searchEmptyHint: "Search your library, releases and the three online sources at once.",
+                searchNoResult: "No results",
+                searchSearching: "Searching online…",
+                searchMissingFile: "File missing",
                 neteaseLabel: "NetEase Cloud", neteaseShort: "NetEase", qqLabel: "QQ Music", qqShort: "QQ", kugouLabel: "Kugou Music", kugouShort: "Kugou"
             )
         }

@@ -1,9 +1,14 @@
 package com.yorushika.player.playback
 
 import com.yorushika.player.core.AppLanguage
+import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.AppTab
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.CatalogViewMode
+import com.yorushika.player.core.FileStateFilter
+import com.yorushika.player.core.GlobalSearch
+import com.yorushika.player.core.LibrarySortMode
+import com.yorushika.player.core.LibraryTools
 import com.yorushika.player.core.GalleryItem
 import com.yorushika.player.core.GalleryRoom
 import com.yorushika.player.core.LyricBookmark
@@ -38,6 +43,10 @@ import com.yorushika.player.online.MultiPlatformOnlineMusicService
 import com.yorushika.player.online.OnlineLyricsService
 import com.yorushika.player.online.OnlineMusicService
 import com.yorushika.player.online.SourceRouting
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -272,6 +281,140 @@ class PlayerController(
         _state.update { it.copy(libraryFavoritesOnly = !it.libraryFavoritesOnly) }
     }
 
+    // ---- Wave 3A: library organisation (B05/B07/B08/B09/B11/B12) ----
+
+    private val strings get() = AppStringsCatalog.forLanguage(_state.value.appLanguage)
+
+    fun setLibrarySort(mode: LibrarySortMode) {
+        _state.update { it.copy(librarySort = mode) }
+    }
+
+    fun setLibraryFileState(filter: FileStateFilter) {
+        _state.update { it.copy(libraryFileState = filter) }
+    }
+
+    private val fileCheckGeneration = AtomicLong(0L)
+    private val relinkedPendingLoad = ConcurrentHashMap.newKeySet<String>()
+
+    /** B09: re-check every local source; [isAccessible] is supplied by the platform layer (SAF / file probe). */
+    fun recheckMissingFiles(isAccessible: (MediaTrack) -> Boolean) {
+        val generation = fileCheckGeneration.incrementAndGet()
+        val missing = _state.value.tracks
+            .filter { !it.uri.startsWith("online://") && !runCatching { isAccessible(it) }.getOrDefault(false) }
+            .associate { it.id to it.uri }
+        _state.update {
+            if (generation != fileCheckGeneration.get()) return@update it
+            val ids = it.tracks.filter { t -> missing[t.id] == t.uri }.map { t -> t.id }.toSet()
+            it.withMissing(ids)
+        }
+    }
+
+    private fun PlayerUiState.withMissing(ids: Set<String>) = copy(
+        missingTrackIds = ids,
+        libraryFileState = if (ids.isEmpty() && libraryFileState == FileStateFilter.MISSING) FileStateFilter.ALL else libraryFileState,
+    )
+
+    fun relinkTrack(trackId: String, uri: String) {
+        val target = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
+        if (trackId !in _state.value.missingTrackIds || uri.isBlank()) return
+        val updated = target.copy(uri = uri)
+        repository.upsertTrack(updated)
+        val tracks = repository.loadTracks()
+        if (_state.value.currentTrackId == trackId) {
+            if (_state.value.isPlaying) {
+                engine.loadAndPlay(updated, streamUrlOverride = null, startPositionMs = _state.value.positionMs)
+            } else {
+                relinkedPendingLoad.add(trackId)
+            }
+        }
+        _state.update { it.withMissing(it.missingTrackIds - trackId).copy(tracks = tracks) }
+    }
+
+    /** B11: rename display title only; id, playlists, bookmarks, manual catalog assignment and lyrics offsets are preserved. */
+    fun renameTrack(trackId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        val target = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
+        if (clean.isEmpty() || clean == target.title) return
+        val preservedReleaseId = if (trackId in _state.value.manualCatalogAssignments) {
+            target.releaseId
+        } else {
+            CatalogData.matchReleaseId(clean, target.album, target.artist) ?: target.releaseId
+        }
+        repository.upsertTrack(target.copy(title = clean, releaseId = preservedReleaseId))
+        _state.update { it.copy(tracks = repository.loadTracks()) }
+    }
+
+    /** B12: batch remove from library (source files are never deleted). */
+    fun removeTracks(trackIds: Set<String>) {
+        if (trackIds.isEmpty()) return
+        if (_state.value.currentTrackId in trackIds) {
+            loadGeneration.incrementAndGet()
+            engine.setPlaying(false)
+        }
+        repository.deleteTracks(trackIds)
+        val prior = _state.value
+        if (prior.rememberProgress) {
+            repository.saveLastQueueIds(prior.queueIds.filterNot { it in trackIds })
+            if (prior.currentTrackId in trackIds) repository.saveLastPlayback(null, 0)
+        }
+        val refreshedTracks = repository.loadTracks()
+        val refreshedPlaylists = repository.loadPlaylists()
+        _state.update { current ->
+            val removedActive = current.currentTrackId in trackIds
+            current.withMissing(current.missingTrackIds - trackIds).copy(
+                tracks = refreshedTracks,
+                playlists = refreshedPlaylists,
+                nowPlayingOpen = !removedActive && current.nowPlayingOpen,
+                queueIds = current.queueIds.filterNot { it in trackIds },
+                currentTrackId = if (removedActive) null else current.currentTrackId,
+                isPlaying = if (removedActive) false else current.isPlaying,
+                currentLyrics = if (removedActive) null else current.currentLyrics,
+                statusMessage = strings.libraryRemoved(trackIds.size),
+            )
+        }
+    }
+
+    /** B12: batch add to a playlist, skipping exact-id duplicates. */
+    fun addTracksToPlaylist(playlistId: String, trackIds: Collection<String>) {
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val known = target.trackIds.toMutableSet()
+        val fresh = trackIds.filter { known.add(it) }
+        if (fresh.isEmpty()) {
+            _state.update { it.copy(statusMessage = strings.alreadyAdded) }
+            return
+        }
+        repository.upsertPlaylist(target.copy(trackIds = target.trackIds + fresh))
+        _state.update { it.copy(playlists = repository.loadPlaylists(), statusMessage = strings.libraryAdded(fresh.size)) }
+    }
+
+    // ---- Wave 3A: global search (A12/A13/A14) ----
+
+    private val globalSearchGeneration = AtomicLong(0L)
+
+    suspend fun searchGlobalOnline(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return clearGlobalSearch()
+        val gen = globalSearchGeneration.incrementAndGet()
+        _state.update { it.copy(globalOnlineLoading = true, globalOnlineResults = emptyList()) }
+        val lists = coroutineScope {
+            _state.value.sourcePriority.map { platform ->
+                async(Dispatchers.IO) {
+                    runCatching { onlineMusicService.searchTracks(platform, q) }.getOrDefault(emptyList())
+                }
+            }.awaitAll()
+        }
+        val results = GlobalSearch.balancedOnline(lists)
+        _state.update {
+            if (globalSearchGeneration.get() != gen) it
+            else it.copy(globalOnlineResults = results, globalOnlineLoading = false)
+        }
+    }
+
+    fun clearGlobalSearch() {
+        globalSearchGeneration.incrementAndGet()
+        _state.update { it.copy(globalOnlineResults = emptyList(), globalOnlineLoading = false) }
+    }
+
     fun clearStatusMessage() {
         _state.update { it.copy(statusMessage = null) }
     }
@@ -283,7 +426,7 @@ class PlayerController(
     fun importTracks(entries: List<Pair<String, String>>) {
         if (entries.isEmpty()) return
         for ((rawName, uri) in entries) {
-            val cleanTitle = rawName.substringBeforeLast('.').trim().ifEmpty { "未命名曲目" }
+            val cleanTitle = LibraryTools.cleanImportedTitle(rawName).ifEmpty { strings.untitledTrack }
             val track = MediaTrack(
                 id = UUID.randomUUID().toString(),
                 title = cleanTitle,
@@ -298,28 +441,12 @@ class PlayerController(
         _state.update {
             it.copy(
                 tracks = refreshed,
-                statusMessage = "已导入 ${entries.size} 首本地音频",
+                statusMessage = strings.libraryImported(entries.size),
             )
         }
     }
 
-    fun deleteTrack(trackId: String) {
-        repository.deleteTrack(trackId)
-        val refreshedTracks = repository.loadTracks()
-        val refreshedPlaylists = repository.loadPlaylists()
-        _state.update { current ->
-            val removedActive = current.currentTrackId == trackId
-            current.copy(
-                tracks = refreshedTracks,
-                playlists = refreshedPlaylists,
-                queueIds = current.queueIds.filterNot { it == trackId },
-                currentTrackId = if (removedActive) null else current.currentTrackId,
-                isPlaying = if (removedActive) false else current.isPlaying,
-                currentLyrics = if (removedActive) null else current.currentLyrics,
-                statusMessage = "已从曲库移除",
-            )
-        }
-    }
+    fun deleteTrack(trackId: String) = removeTracks(setOf(trackId))
 
     fun toggleLike(trackId: String) {
         val target = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
@@ -329,6 +456,7 @@ class PlayerController(
     }
 
     fun playTrack(trackId: String, queue: List<String>? = null, startPositionMs: Long = 0L) {
+        if (trackId in _state.value.missingTrackIds) return notifyStatus(strings.searchMissingFile)
         val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
         val gen = loadGeneration.incrementAndGet()
         // Lazy online catalog placeholder queued by Play Album (C08/C09)
@@ -413,8 +541,13 @@ class PlayerController(
     fun togglePlayPause() {
         val current = _state.value
         if (current.currentTrackId == null) {
-            val first = current.tracks.firstOrNull() ?: return
+            val first = current.tracks.firstOrNull { it.id !in current.missingTrackIds } ?: return
             playTrack(first.id)
+            return
+        }
+        if (!current.isPlaying && current.currentTrackId in current.missingTrackIds) return notifyStatus(strings.searchMissingFile)
+        if (!current.isPlaying && relinkedPendingLoad.remove(current.currentTrackId)) {
+            playTrack(current.currentTrackId, queue = current.queueIds.ifEmpty { null }, startPositionMs = current.positionMs)
             return
         }
         val nextPlaying = !current.isPlaying
@@ -436,7 +569,7 @@ class PlayerController(
 
     fun skipNext(fromTrackEnd: Boolean = false) {
         val current = _state.value
-        val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }
+        val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }.filterNot { it in current.missingTrackIds }
         if (queue.isEmpty()) return
         val currentIndex = queue.indexOf(current.currentTrackId)
         val nextId = when (current.playbackMode) {
@@ -459,7 +592,7 @@ class PlayerController(
 
     fun skipPrevious() {
         val current = _state.value
-        val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }
+        val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }.filterNot { it in current.missingTrackIds }
         if (queue.isEmpty()) return
         val currentIndex = queue.indexOf(current.currentTrackId).coerceAtLeast(0)
         val prevId = when (current.playbackMode) {
@@ -1520,12 +1653,17 @@ class PlayerController(
         }
     }
 
+    fun playGlobalOnlineTrack(track: OnlineTrack) {
+        playOnlineTrackWithFailover(track, singleTrack = true)
+    }
+
     fun playOnlineTrackWithFailover(
         track: OnlineTrack,
         excludePlatforms: Set<OnlinePlatform> = emptySet(),
         queueOverride: List<String>? = null,
         startPositionMs: Long = 0L,
         generationOverride: Long? = null,
+        singleTrack: Boolean = false,
     ) {
         val gen = generationOverride ?: loadGeneration.incrementAndGet()
         val current = _state.value
@@ -1540,7 +1678,7 @@ class PlayerController(
         // Discard stale async resolution if user tapped another song meanwhile (D12)
         if (loadGeneration.get() != gen) return
         if (resolution == null) {
-            _state.update { it.copy(statusMessage = "三平台均暂不可播，请检查账号凭据或自定义 API") }
+            _state.update { it.copy(statusMessage = strings.streamUnavailable) }
             return
         }
         val resolved = resolution.track
@@ -1573,7 +1711,8 @@ class PlayerController(
         }
         if (loadGeneration.get() != gen) return
 
-        val nextQueue = (queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }).take(1000)
+        val nextQueue = if (singleTrack) listOf(mediaTrack.id)
+            else (queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }).take(1000)
         resetPlayCountSession(mediaTrack.id, startPositionMs)
         engine.setVolume(_state.value.effectiveVolume)
         engine.loadAndPlay(mediaTrack, streamUrlOverride = resolution.streamUrl, startPositionMs = startPositionMs)
@@ -1581,10 +1720,11 @@ class PlayerController(
             repository.saveLastPlayback(mediaTrack.id, startPositionMs)
             repository.saveLastQueueIds(nextQueue)
         }
+        val platform = strings.platformShortLabel(resolution.resolvedPlatform)
         val notice = if (resolution.fallbackFrom != null) {
-            "${resolution.fallbackFrom.shortLabel}受限，已自动切源至 ${resolution.resolvedPlatform.shortLabel}"
+            strings.sourceSwitched + " · " + platform
         } else {
-            "正在通过 ${resolution.resolvedPlatform.shortLabel} 播放《${resolved.title}》"
+            strings.nowPlayingBadge + " · " + platform + " · " + resolved.title
         }
         _state.update {
             it.copy(

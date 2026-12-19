@@ -213,6 +213,7 @@ public enum SecondaryDestination: String, Identifiable, Hashable, Sendable {
     case bookmarks
     case mv
     case online
+    case search
 
     public var id: String { rawValue }
 }

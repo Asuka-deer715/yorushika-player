@@ -305,6 +305,71 @@ interface AppStrings {
     val seekPlayedColorLabel: String
     val seekRemainingColorLabel: String
     val followThemeColor: String
+    // Wave 3A
+    val relinkAction: String
+    val relinkFailed: String
+    val libraryOrganize: String
+    val untitledTrack: String
+    val libraryRemoved: (Int) -> String
+    val libraryAdded: (Int) -> String
+    val libraryImported: (Int) -> String
+    val alreadyAdded: String
+    val libraryChecked: String
+    val searchOffline: String
+    val streamUnavailable: String
+    val sourceSwitched: String
+    val greetingLateNight: String
+    val greetingMorning: String
+    val greetingNoon: String
+    val greetingAfternoon: String
+    val greetingEvening: String
+    val homeSearchLabel: String
+    val quoteNext: String
+    val quotePlayFromHere: String
+    val quoteBrowseWorks: String
+    val nowPlayingBadge: String
+    val sortDefault: String
+    val sortName: String
+    val sortPlays: String
+    val fileFilterAll: String
+    val fileFilterOk: String
+    val fileFilterMissing: String
+    val recheckFiles: String
+    val missingFilesBanner: (Int) -> String
+    val batchSelectedCount: (Int) -> String
+    val batchRemoveAction: String
+    val batchAddToPlaylistAction: String
+    val renameTrackTitle: String
+    val renameTrackHint: String
+    val removeConfirmTitle: String
+    val removeConfirmBody: (Int) -> String
+    val fileInfoAction: String
+    val fileInfoTitle: String
+    val infoCodec: String
+    val infoSampleRate: String
+    val infoBitDepth: String
+    val infoChannels: String
+    val infoBitrate: String
+    val infoDuration: String
+    val infoSize: String
+    val infoPath: String
+    val infoUnavailable: String
+    val collectionTitle: String
+    val collectionScopeBand: String
+    val collectionScopeAll: String
+    val collectionProgressLine: (Int, Int, Int) -> String
+    val collectionComplete: (Int) -> String
+    val collectionShowMissing: String
+    val collectionHideMissing: String
+    val searchTitle: String
+    val searchPlaceholder: String
+    val searchLocalSection: String
+    val searchCatalogSection: String
+    val searchOnlineSection: String
+    val searchEmptyHint: String
+    val searchNoResult: String
+    val searchSearching: String
+    val searchMissingFile: String
 }
 
 object AppStringsCatalog {
@@ -580,6 +645,70 @@ object AppStringsCatalog {
         override val seekPlayedColorLabel = "已播放"
         override val seekRemainingColorLabel = "未播放"
         override val followThemeColor = "跟随主题"
+        override val relinkAction = "重新关联"
+        override val relinkFailed = "无法读取所选文件"
+        override val libraryOrganize = "整理"
+        override val untitledTrack = "未命名曲目"
+        override val libraryRemoved: (Int) -> String = { "已移出 $it 首" }
+        override val libraryAdded: (Int) -> String = { "已加入歌单 $it 首" }
+        override val libraryImported: (Int) -> String = { "已导入 $it 首本地音频" }
+        override val alreadyAdded = "所选曲目已在歌单中"
+        override val libraryChecked = "文件检查完成"
+        override val searchOffline = "未找到在线结果，请检查网络或更换关键词"
+        override val streamUnavailable = "暂时无法播放，请检查账号和网络"
+        override val sourceSwitched = "已自动切源"
+        override val greetingLateNight: String = "夜深了"
+        override val greetingMorning: String = "早上好"
+        override val greetingNoon: String = "中午好"
+        override val greetingAfternoon: String = "下午好"
+        override val greetingEvening: String = "晚上好"
+        override val homeSearchLabel: String = "全局搜索"
+        override val quoteNext: String = "换一句"
+        override val quotePlayFromHere: String = "从此句起播 →"
+        override val quoteBrowseWorks: String = "翻阅作品 →"
+        override val nowPlayingBadge: String = "播放中"
+        override val sortDefault: String = "默认"
+        override val sortName: String = "名称"
+        override val sortPlays: String = "常听"
+        override val fileFilterAll: String = "全部"
+        override val fileFilterOk: String = "可用"
+        override val fileFilterMissing: String = "缺失"
+        override val recheckFiles: String = "重新检查文件"
+        override val missingFilesBanner: (Int) -> String = { a -> "发现 ${a} 个原文件已失联，可重新选择文件关联。" }
+        override val batchSelectedCount: (Int) -> String = { a -> "已选 ${a} 首" }
+        override val batchRemoveAction: String = "移出曲库"
+        override val batchAddToPlaylistAction: String = "加入歌单"
+        override val renameTrackTitle: String = "重命名"
+        override val renameTrackHint: String = "显示名称（不改动原文件）"
+        override val removeConfirmTitle: String = "确认移出曲库？"
+        override val removeConfirmBody: (Int) -> String = { a -> "将从曲库移出 ${a} 首，不会删除原音频文件。" }
+        override val fileInfoAction: String = "文件信息"
+        override val fileInfoTitle: String = "文件与输出信息"
+        override val infoCodec: String = "编码"
+        override val infoSampleRate: String = "采样率"
+        override val infoBitDepth: String = "位深"
+        override val infoChannels: String = "声道"
+        override val infoBitrate: String = "码率"
+        override val infoDuration: String = "时长"
+        override val infoSize: String = "大小"
+        override val infoPath: String = "来源"
+        override val infoUnavailable: String = "无法读取"
+        override val collectionTitle: String = "曲目收集进度"
+        override val collectionScopeBand: String = "夜鹿本篇"
+        override val collectionScopeAll: String = "全企划"
+        override val collectionProgressLine: (Int, Int, Int) -> String = { a, b, c -> "已收集 ${a} / ${b} 首 · 还剩 ${c} 首未收集" }
+        override val collectionComplete: (Int) -> String = { a -> "已全部收集 ${a} 首" }
+        override val collectionShowMissing: String = "展开未收集清单"
+        override val collectionHideMissing: String = "收起未收集清单"
+        override val searchTitle: String = "全局搜索"
+        override val searchPlaceholder: String = "搜曲名、歌手、专辑或作品"
+        override val searchLocalSection: String = "本地曲库"
+        override val searchCatalogSection: String = "夜鹿作品"
+        override val searchOnlineSection: String = "在线音乐"
+        override val searchEmptyHint: String = "输入关键词，同时搜索本地曲库、夜鹿作品与在线三平台。"
+        override val searchNoResult: String = "没有找到相关结果"
+        override val searchSearching: String = "正在搜索在线平台…"
+        override val searchMissingFile: String = "原文件缺失"
     }
 
     private val zhCn: AppStrings = ZhCnStrings()
@@ -911,6 +1040,70 @@ object AppStringsCatalog {
         override val seekPlayedColorLabel = "已播放"
         override val seekRemainingColorLabel = "未播放"
         override val followThemeColor = "跟隨主題"
+        override val relinkAction = "重新關聯"
+        override val relinkFailed = "無法讀取所選檔案"
+        override val libraryOrganize = "整理"
+        override val untitledTrack = "未命名曲目"
+        override val libraryRemoved: (Int) -> String = { "已移出 $it 首" }
+        override val libraryAdded: (Int) -> String = { "已加入歌單 $it 首" }
+        override val libraryImported: (Int) -> String = { "已匯入 $it 首本機音訊" }
+        override val alreadyAdded = "所選曲目已在歌單中"
+        override val libraryChecked = "檔案檢查完成"
+        override val searchOffline = "未找到線上結果，請檢查網路或更換關鍵字"
+        override val streamUnavailable = "暫時無法播放，請檢查帳號和網路"
+        override val sourceSwitched = "已自動切換音源"
+        override val greetingLateNight: String = "夜深了"
+        override val greetingMorning: String = "早安"
+        override val greetingNoon: String = "午安"
+        override val greetingAfternoon: String = "午安"
+        override val greetingEvening: String = "晚安"
+        override val homeSearchLabel: String = "全域搜尋"
+        override val quoteNext: String = "換一句"
+        override val quotePlayFromHere: String = "從此句起播 →"
+        override val quoteBrowseWorks: String = "翻閱作品 →"
+        override val nowPlayingBadge: String = "播放中"
+        override val sortDefault: String = "預設"
+        override val sortName: String = "名稱"
+        override val sortPlays: String = "常聽"
+        override val fileFilterAll: String = "全部"
+        override val fileFilterOk: String = "可用"
+        override val fileFilterMissing: String = "缺失"
+        override val recheckFiles: String = "重新檢查檔案"
+        override val missingFilesBanner: (Int) -> String = { a -> "發現 ${a} 個原檔案已失聯，可重新選擇檔案關聯。" }
+        override val batchSelectedCount: (Int) -> String = { a -> "已選 ${a} 首" }
+        override val batchRemoveAction: String = "移出曲庫"
+        override val batchAddToPlaylistAction: String = "加入歌單"
+        override val renameTrackTitle: String = "重新命名"
+        override val renameTrackHint: String = "顯示名稱（不更動原檔案）"
+        override val removeConfirmTitle: String = "確認移出曲庫？"
+        override val removeConfirmBody: (Int) -> String = { a -> "將從曲庫移出 ${a} 首，不會刪除原音訊檔案。" }
+        override val fileInfoAction: String = "檔案資訊"
+        override val fileInfoTitle: String = "檔案與輸出資訊"
+        override val infoCodec: String = "編碼"
+        override val infoSampleRate: String = "取樣率"
+        override val infoBitDepth: String = "位元深度"
+        override val infoChannels: String = "聲道"
+        override val infoBitrate: String = "位元率"
+        override val infoDuration: String = "時長"
+        override val infoSize: String = "大小"
+        override val infoPath: String = "來源"
+        override val infoUnavailable: String = "無法讀取"
+        override val collectionTitle: String = "曲目收集進度"
+        override val collectionScopeBand: String = "夜鹿本篇"
+        override val collectionScopeAll: String = "全企劃"
+        override val collectionProgressLine: (Int, Int, Int) -> String = { a, b, c -> "已收集 ${a} / ${b} 首 · 還剩 ${c} 首未收集" }
+        override val collectionComplete: (Int) -> String = { a -> "已全部收集 ${a} 首" }
+        override val collectionShowMissing: String = "展開未收集清單"
+        override val collectionHideMissing: String = "收起未收集清單"
+        override val searchTitle: String = "全域搜尋"
+        override val searchPlaceholder: String = "搜曲名、歌手、專輯或作品"
+        override val searchLocalSection: String = "本地曲庫"
+        override val searchCatalogSection: String = "夜鹿作品"
+        override val searchOnlineSection: String = "線上音樂"
+        override val searchEmptyHint: String = "輸入關鍵字，同時搜尋本地曲庫、夜鹿作品與線上三平台。"
+        override val searchNoResult: String = "沒有找到相關結果"
+        override val searchSearching: String = "正在搜尋線上平台…"
+        override val searchMissingFile: String = "原檔案缺失"
     }
 
     private val ja: AppStrings = object : AppStrings {
@@ -1252,6 +1445,70 @@ object AppStringsCatalog {
         override val seekPlayedColorLabel = "再生済み"
         override val seekRemainingColorLabel = "未再生"
         override val followThemeColor = "テーマ連動"
+        override val relinkAction = "ファイルを再指定"
+        override val relinkFailed = "選択したファイルを読み込めません"
+        override val libraryOrganize = "整理"
+        override val untitledTrack = "無題の曲"
+        override val libraryRemoved: (Int) -> String = { "$it 曲を削除しました" }
+        override val libraryAdded: (Int) -> String = { "$it 曲を追加しました" }
+        override val libraryImported: (Int) -> String = { "$it 曲を読み込みました" }
+        override val alreadyAdded = "選択した曲は追加済みです"
+        override val libraryChecked = "ファイルの確認が完了しました"
+        override val searchOffline = "オンラインの結果がありません。接続や検索語を確認してください"
+        override val streamUnavailable = "再生できません。アカウントと接続を確認してください"
+        override val sourceSwitched = "音源を切り替えました"
+        override val greetingLateNight: String = "夜更けですね"
+        override val greetingMorning: String = "おはようございます"
+        override val greetingNoon: String = "こんにちは"
+        override val greetingAfternoon: String = "こんにちは"
+        override val greetingEvening: String = "こんばんは"
+        override val homeSearchLabel: String = "全体検索"
+        override val quoteNext: String = "次の一行"
+        override val quotePlayFromHere: String = "この行から再生 →"
+        override val quoteBrowseWorks: String = "作品を見る →"
+        override val nowPlayingBadge: String = "再生中"
+        override val sortDefault: String = "標準"
+        override val sortName: String = "名前"
+        override val sortPlays: String = "よく聴く"
+        override val fileFilterAll: String = "すべて"
+        override val fileFilterOk: String = "利用可"
+        override val fileFilterMissing: String = "欠損"
+        override val recheckFiles: String = "ファイルを再確認"
+        override val missingFilesBanner: (Int) -> String = { a -> "${a} 件の元ファイルが見つかりません。" }
+        override val batchSelectedCount: (Int) -> String = { a -> "${a} 曲を選択" }
+        override val batchRemoveAction: String = "ライブラリから削除"
+        override val batchAddToPlaylistAction: String = "プレイリストに追加"
+        override val renameTrackTitle: String = "名前を変更"
+        override val renameTrackHint: String = "表示名（元ファイルは変更しません）"
+        override val removeConfirmTitle: String = "ライブラリから削除しますか？"
+        override val removeConfirmBody: (Int) -> String = { a -> "${a} 曲をライブラリから削除します。元の音源ファイルは削除されません。" }
+        override val fileInfoAction: String = "ファイル情報"
+        override val fileInfoTitle: String = "ファイルと出力情報"
+        override val infoCodec: String = "形式"
+        override val infoSampleRate: String = "サンプルレート"
+        override val infoBitDepth: String = "ビット深度"
+        override val infoChannels: String = "チャンネル"
+        override val infoBitrate: String = "ビットレート"
+        override val infoDuration: String = "長さ"
+        override val infoSize: String = "サイズ"
+        override val infoPath: String = "ソース"
+        override val infoUnavailable: String = "取得できません"
+        override val collectionTitle: String = "楽曲コレクション進捗"
+        override val collectionScopeBand: String = "ヨルシカ本編"
+        override val collectionScopeAll: String = "全プロジェクト"
+        override val collectionProgressLine: (Int, Int, Int) -> String = { a, b, c -> "収集済み ${a} / ${b} 曲 · 未収集 ${c} 曲" }
+        override val collectionComplete: (Int) -> String = { a -> "コンプリート済み（${a} 曲）" }
+        override val collectionShowMissing: String = "未収集リストを開く"
+        override val collectionHideMissing: String = "未収集リストを閉じる"
+        override val searchTitle: String = "全体検索"
+        override val searchPlaceholder: String = "曲名・アーティスト・アルバム・作品"
+        override val searchLocalSection: String = "ローカル"
+        override val searchCatalogSection: String = "ヨルシカ作品"
+        override val searchOnlineSection: String = "オンライン"
+        override val searchEmptyHint: String = "キーワードでローカル・作品・オンライン3音源を横断検索します。"
+        override val searchNoResult: String = "該当する結果がありません"
+        override val searchSearching: String = "オンライン検索中…"
+        override val searchMissingFile: String = "元ファイルなし"
     }
 
     private val en: AppStrings = object : AppStrings {
@@ -1593,6 +1850,70 @@ object AppStringsCatalog {
         override val seekPlayedColorLabel = "Played"
         override val seekRemainingColorLabel = "Remaining"
         override val followThemeColor = "Follow Theme"
+        override val relinkAction = "Relink file"
+        override val relinkFailed = "Cannot read the selected file"
+        override val libraryOrganize = "Organize"
+        override val untitledTrack = "Untitled track"
+        override val libraryRemoved: (Int) -> String = { "Removed $it tracks" }
+        override val libraryAdded: (Int) -> String = { "Added $it tracks to playlist" }
+        override val libraryImported: (Int) -> String = { "Imported $it local tracks" }
+        override val alreadyAdded = "Selected tracks already in playlist"
+        override val libraryChecked = "File check complete"
+        override val searchOffline = "No online results. Check your connection or try another search."
+        override val streamUnavailable = "Cannot play this track. Check your account and connection."
+        override val sourceSwitched = "Switched source"
+        override val greetingLateNight: String = "Late night"
+        override val greetingMorning: String = "Good morning"
+        override val greetingNoon: String = "Good afternoon"
+        override val greetingAfternoon: String = "Good afternoon"
+        override val greetingEvening: String = "Good evening"
+        override val homeSearchLabel: String = "Search"
+        override val quoteNext: String = "Next line"
+        override val quotePlayFromHere: String = "Play from here →"
+        override val quoteBrowseWorks: String = "Browse releases →"
+        override val nowPlayingBadge: String = "Playing"
+        override val sortDefault: String = "Default"
+        override val sortName: String = "Name"
+        override val sortPlays: String = "Most played"
+        override val fileFilterAll: String = "All"
+        override val fileFilterOk: String = "Available"
+        override val fileFilterMissing: String = "Missing"
+        override val recheckFiles: String = "Re-check files"
+        override val missingFilesBanner: (Int) -> String = { a -> "${a} source files are missing." }
+        override val batchSelectedCount: (Int) -> String = { a -> "${a} selected" }
+        override val batchRemoveAction: String = "Remove from library"
+        override val batchAddToPlaylistAction: String = "Add to playlist"
+        override val renameTrackTitle: String = "Rename"
+        override val renameTrackHint: String = "Display name (source file unchanged)"
+        override val removeConfirmTitle: String = "Remove from library?"
+        override val removeConfirmBody: (Int) -> String = { a -> "Removes ${a} track(s) from the library. Source audio files are kept." }
+        override val fileInfoAction: String = "File info"
+        override val fileInfoTitle: String = "File & output info"
+        override val infoCodec: String = "Format"
+        override val infoSampleRate: String = "Sample rate"
+        override val infoBitDepth: String = "Bit depth"
+        override val infoChannels: String = "Channels"
+        override val infoBitrate: String = "Bitrate"
+        override val infoDuration: String = "Duration"
+        override val infoSize: String = "Size"
+        override val infoPath: String = "Source"
+        override val infoUnavailable: String = "Unavailable"
+        override val collectionTitle: String = "Track collection"
+        override val collectionScopeBand: String = "Yorushika"
+        override val collectionScopeAll: String = "All projects"
+        override val collectionProgressLine: (Int, Int, Int) -> String = { a, b, c -> "Collected ${a} / ${b} · ${c} missing" }
+        override val collectionComplete: (Int) -> String = { a -> "Collection complete (${a} tracks)" }
+        override val collectionShowMissing: String = "Show missing tracks"
+        override val collectionHideMissing: String = "Hide missing tracks"
+        override val searchTitle: String = "Search"
+        override val searchPlaceholder: String = "Songs, artists, albums or releases"
+        override val searchLocalSection: String = "Local library"
+        override val searchCatalogSection: String = "Releases"
+        override val searchOnlineSection: String = "Online"
+        override val searchEmptyHint: String = "Search your library, releases and the three online sources at once."
+        override val searchNoResult: String = "No results"
+        override val searchSearching: String = "Searching online…"
+        override val searchMissingFile: String = "File missing"
     }
 }
 

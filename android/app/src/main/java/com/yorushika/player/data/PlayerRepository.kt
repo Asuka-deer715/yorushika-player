@@ -29,6 +29,7 @@ interface PlayerRepository {
     fun upsertTrack(track: MediaTrack)
     fun upsertTracks(tracks: List<MediaTrack>) = tracks.forEach(::upsertTrack)
     fun deleteTrack(trackId: String)
+    fun deleteTracks(ids: Set<String>) = ids.forEach(::deleteTrack)
     fun loadPlaylists(): List<Playlist>
     fun upsertPlaylist(playlist: Playlist)
     fun deletePlaylist(playlistId: String)
@@ -439,12 +440,21 @@ class SqlitePlayerRepository(context: Context) :
         put("last_played_at_ms", track.lastPlayedAtMs)
     }
 
-    override fun deleteTrack(trackId: String) {
-        writableDatabase.delete("tracks", "id = ?", arrayOf(trackId))
-        for (playlist in loadPlaylists()) {
-            if (trackId in playlist.trackIds) {
-                upsertPlaylist(playlist.copy(trackIds = playlist.trackIds.filterNot { it == trackId }))
+    override fun deleteTrack(trackId: String) = deleteTracks(setOf(trackId))
+
+    override fun deleteTracks(ids: Set<String>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            ids.forEach { db.delete("tracks", "id = ?", arrayOf(it)) }
+            for (playlist in loadPlaylists()) {
+                if (playlist.trackIds.any { it in ids }) {
+                    upsertPlaylist(playlist.copy(trackIds = playlist.trackIds.filterNot { it in ids }))
+                }
             }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 

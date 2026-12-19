@@ -1385,6 +1385,12 @@ public enum CatalogData {
         return lower.replacingOccurrences(of: #"[\s\p{P}\p{S}]+"#, with: "", options: .regularExpression)
     }
 
+    static func titleKeys(_ title: String) -> Set<String> {
+        let key = normalizeKey(stripTrackDecorations(title))
+        guard !key.isEmpty else { return [] }
+        return aliasLookup[key] ?? [key]
+    }
+
     public static func sameSongTitle(_ a: String, _ b: String) -> Bool {
         let ka = normalizeKey(stripTrackDecorations(a))
         let kb = normalizeKey(stripTrackDecorations(b))

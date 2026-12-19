@@ -50,6 +50,7 @@ import com.yorushika.player.ui.components.ThemeAtmosphereOverlay
 import com.yorushika.player.ui.screens.BookmarksScreen
 import com.yorushika.player.ui.screens.CatalogScreen
 import com.yorushika.player.ui.screens.GalleryScreen
+import com.yorushika.player.ui.screens.GlobalSearchScreen
 import com.yorushika.player.ui.screens.HomeScreen
 import com.yorushika.player.ui.screens.LibraryScreen
 import com.yorushika.player.ui.screens.MvScreen
@@ -175,6 +176,7 @@ fun YorushikaApp(
                             .padding(innerPadding),
                     ) { (secondary, tab, _) ->
                         when (secondary) {
+                            SecondaryDestination.SEARCH -> GlobalSearchScreen(state, controller, ::runNetwork)
                             SecondaryDestination.STORY -> StoryScreen(
                                 state = state,
                                 onBack = { controller.openSecondary(null) },
@@ -258,13 +260,9 @@ fun YorushikaApp(
                                 )
                                 AppTab.LIBRARY -> LibraryScreen(
                                     state = state,
-                                    onQueryChange = controller::updateLibraryQuery,
-                                    onToggleFavoritesOnly = controller::toggleLibraryFavoritesOnly,
+                                    controller = controller,
                                     onImportAudio = onRequestImportAudio,
-                                    onPlayTrack = { id -> runNetwork { controller.playTrack(id) } },
-                                    onToggleLike = controller::toggleLike,
-                                    onDeleteTrack = controller::deleteTrack,
-                                    onAddTrackToPlaylist = controller::addTrackToPlaylist,
+                                    onPlayTrack = { id, queue -> runNetwork { controller.playTrack(id, queue) } },
                                 )
                                 AppTab.CATALOG -> CatalogScreen(
                                     state = state,

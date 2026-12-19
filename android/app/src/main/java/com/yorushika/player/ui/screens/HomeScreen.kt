@@ -31,11 +31,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.yorushika.player.core.HomeTools
+import com.yorushika.player.core.GreetingSlot
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,8 +63,8 @@ import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.core.YorushikaRelease
 import com.yorushika.player.ui.components.SquareCoverArtwork
-import com.yorushika.player.ui.theme.coverDrawableForKey
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     state: PlayerUiState,
@@ -61,6 +76,38 @@ fun HomeScreen(
     onPlayBookmark: (LyricBookmark) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    var quote by remember(state.bookmarks) { mutableIntStateOf(0) }
+    var preview by remember { mutableStateOf<YorushikaRelease?>(null) }
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                now = LocalDateTime.now()
+                delay(60_000)
+            }
+        }
+    }
+    LaunchedEffect(lifecycle, quote, state.bookmarks) {
+        if (state.bookmarks.size > 1) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(HomeTools.QUOTE_ROTATE_MS)
+            quote = HomeTools.nextQuoteIndex(quote, state.bookmarks.size)
+        }
+    }
+    val date = remember(now, state.appLanguage) { HomeTools.formatDate(now.toLocalDate(), state.appLanguage) }
+    val greeting = when (HomeTools.greetingSlot(now.hour)) {
+        GreetingSlot.MORNING -> strings.greetingMorning
+        GreetingSlot.NOON -> strings.greetingNoon
+        GreetingSlot.AFTERNOON -> strings.greetingAfternoon
+        GreetingSlot.EVENING -> strings.greetingEvening
+        GreetingSlot.LATE_NIGHT -> strings.greetingLateNight
+    }
+    preview?.let { release ->
+        Dialog(onDismissRequest = { preview = null }) {
+            SquareCoverArtwork(release.coverUrl, release.coverKey, release.title,
+                Modifier.fillMaxWidth().aspectRatio(1f).testTag("home_preview").clickable { preview = null }, maxSizePx = 1024)
+        }
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -74,7 +121,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         painter = painterResource(R.drawable.ic_elma),
                         contentDescription = "Elma",
@@ -89,11 +136,14 @@ fun HomeScreen(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = strings.homeTagline,
+                            text = greeting + " · " + date,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                IconButton({ onOpenSecondary(SecondaryDestination.SEARCH) }, Modifier.testTag("home_search")) {
+                    Icon(Icons.Rounded.Search, strings.homeSearchLabel)
                 }
             }
         }
@@ -239,50 +289,27 @@ fun HomeScreen(
         }
 
         item {
-            val latestBookmark = state.bookmarks.firstOrNull()
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable {
-                        if (latestBookmark != null) onPlayBookmark(latestBookmark)
-                        else onOpenSecondary(SecondaryDestination.BOOKMARKS)
+            val bookmark = state.bookmarks.getOrNull(quote)
+            val defaultRelease = remember { CatalogData.releases.first { it.id == HomeTools.DEFAULT_QUOTE_RELEASE_ID } }
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp).testTag("home_bookmark_card")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(strings.bookmarksTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    TextButton({ onOpenSecondary(SecondaryDestination.BOOKMARKS) }, Modifier.testTag("home_open_bookmarks")) {
+                        Text(strings.all + " (" + state.bookmarks.size + ")")
                     }
-                    .testTag("home_bookmark_card"),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.bookmarksTitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = latestBookmark?.let { "「${it.lineText}」" } ?: strings.bookmarkEmptyPrompt,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (latestBookmark != null) {
-                            Text(
-                                text = "${latestBookmark.trackTitle} · ${strings.tapToJumpBookmark}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { onOpenSecondary(SecondaryDestination.BOOKMARKS) },
-                        modifier = Modifier.testTag("home_open_bookmarks"),
-                    ) {
-                        Text("${strings.all} (${state.bookmarks.size})")
+                }
+                Text(bookmark?.lineText ?: HomeTools.DEFAULT_QUOTE_TEXT, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(bookmark?.let { HomeTools.formatQuoteTime(it.timeMs) + " · " + it.artist + " - " + it.trackTitle }
+                    ?: (HomeTools.DEFAULT_QUOTE_TIME + " · " + defaultRelease.artist + " - " + HomeTools.DEFAULT_QUOTE_TRACK),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({
+                        if (bookmark != null) onPlayBookmark(bookmark)
+                        else onOpenCatalogRelease(defaultRelease)
+                    }) { Text(if (bookmark == null) strings.quoteBrowseWorks else strings.quotePlayFromHere) }
+                    if (state.bookmarks.size > 1) {
+                        TextButton({ quote = HomeTools.nextQuoteIndex(quote, state.bookmarks.size) }) { Text(strings.quoteNext) }
                     }
                 }
             }
@@ -302,18 +329,20 @@ fun HomeScreen(
                     Card(
                         modifier = Modifier
                             .width(148.dp)
-                            .clickable { onOpenCatalogRelease(release) }
+                            .combinedClickable(onClick = { onOpenCatalogRelease(release) }, onLongClick = { preview = release })
                             .testTag("home_release_${release.id}"),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Image(
-                                painter = painterResource(coverDrawableForKey(release.coverKey)),
-                                contentDescription = release.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(128.dp),
-                            )
+                            val active = state.currentTrack?.releaseId == release.id
+                            val primary = MaterialTheme.colorScheme.primary
+                            Box(Modifier.size(128.dp).then(if (active) Modifier.border(2.dp, primary) else Modifier)) {
+                                SquareCoverArtwork(release.coverUrl, release.coverKey, release.title, Modifier.fillMaxSize())
+                                if (active) Text(strings.nowPlayingBadge, Modifier.align(Alignment.BottomStart)
+                                    .background(primary).padding(horizontal = 6.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = release.title,
@@ -392,7 +421,7 @@ fun HomeScreen(
                     ) {
                         val rel = track.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
                         SquareCoverArtwork(
-                            coverUrl = track.coverUrl,
+                            coverUrl = track.coverUrl.ifBlank { rel?.coverUrl.orEmpty() },
                             fallbackCoverKey = rel?.coverKey,
                             contentDescription = track.title,
                             modifier = Modifier.size(44.dp),

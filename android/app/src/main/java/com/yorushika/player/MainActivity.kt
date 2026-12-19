@@ -26,6 +26,7 @@ import com.yorushika.player.ui.theme.coverDrawableForKey
 import java.io.File
 import java.io.FileOutputStream
 import com.yorushika.player.data.AndroidKeystoreCredentialStore
+import com.yorushika.player.data.audioAccessible
 import com.yorushika.player.data.SqlitePlayerRepository
 import com.yorushika.player.playback.PlaybackEngine
 import com.yorushika.player.playback.PlayerController
@@ -215,6 +216,10 @@ class MainActivity : ComponentActivity() {
             engine = engine,
             credentialStore = credentialStore,
         )
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            playerController.recheckMissingFiles { audioAccessible(it.uri) }
+        }
 
         val token = SessionToken(this, ComponentName(this, YorushikaPlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()

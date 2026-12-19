@@ -122,6 +122,7 @@ enum class SecondaryDestination {
     BOOKMARKS,
     MV,
     ONLINE,
+    SEARCH,
 }
 
 enum class OnlinePlatform(val label: String, val shortLabel: String) {
@@ -435,6 +436,11 @@ data class PlayerUiState(
     val playlistQuery: String = "",
     val libraryQuery: String = "",
     val libraryFavoritesOnly: Boolean = false,
+    val librarySort: LibrarySortMode = LibrarySortMode.DEFAULT,
+    val libraryFileState: FileStateFilter = FileStateFilter.ALL,
+    val missingTrackIds: Set<String> = emptySet(),
+    val globalOnlineResults: List<OnlineTrack> = emptyList(),
+    val globalOnlineLoading: Boolean = false,
     val currentLyrics: LyricsData? = null,
     val onlineLyricResults: List<OnlineLyricCandidate> = emptyList(),
     val onlineLyricLoading: Boolean = false,
@@ -471,14 +477,5 @@ data class PlayerUiState(
         }
 
     val filteredTracks: List<MediaTrack>
-        get() {
-            val q = libraryQuery.trim().lowercase()
-            return tracks.filter { track ->
-                (!libraryFavoritesOnly || track.liked) &&
-                    (q.isEmpty() ||
-                        track.title.lowercase().contains(q) ||
-                        track.artist.lowercase().contains(q) ||
-                        track.album.lowercase().contains(q))
-            }
-        }
+        get() = LibraryTools.filterAndSort(tracks, libraryQuery, libraryFavoritesOnly, libraryFileState, missingTrackIds, librarySort)
 }

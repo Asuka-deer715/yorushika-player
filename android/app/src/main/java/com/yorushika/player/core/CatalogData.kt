@@ -1400,6 +1400,12 @@ object CatalogData {
         return stripPunctRegex.replace(sb.toString().lowercase(), "")
     }
 
+    internal fun titleKeys(title: String): Set<String> {
+        val key = normalizeKey(stripTrackDecorations(title))
+        if (key.isEmpty()) return emptySet()
+        return aliasLookup[key] ?: setOf(key)
+    }
+
     fun sameSongTitle(a: String, b: String): Boolean {
         val ka = normalizeKey(stripTrackDecorations(a))
         val kb = normalizeKey(stripTrackDecorations(b))

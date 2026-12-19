@@ -74,13 +74,15 @@ public final class AudioPlaybackEngine {
     private func installTimeObserver() {
         let interval = CMTime(seconds: 0.25, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self else { return }
-            let pos = time.seconds.isFinite ? max(0, time.seconds) : 0
-            let dur = self.player.currentItem?.duration.seconds ?? 0
-            let safeDur = dur.isFinite && dur > 0 ? dur : 0
-            let playing = self.player.timeControlStatus == .playing
-            self.onProgress?(pos, safeDur, playing)
-            self.updateNowPlayingPosition(position: pos, duration: safeDur, isPlaying: playing)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let pos = time.seconds.isFinite ? max(0, time.seconds) : 0
+                let dur = self.player.currentItem?.duration.seconds ?? 0
+                let safeDur = dur.isFinite && dur > 0 ? dur : 0
+                let playing = self.player.timeControlStatus == .playing
+                self.onProgress?(pos, safeDur, playing)
+                self.updateNowPlayingPosition(position: pos, duration: safeDur, isPlaying: playing)
+            }
         }
     }
 
@@ -96,7 +98,7 @@ public final class AudioPlaybackEngine {
         } else {
             effectiveTrack = track
         }
-        guard let resolvedURL = resolveTrackURL(effectiveTrack) else { return }
+        guard let resolvedURL = Self.resolveTrackURL(effectiveTrack) else { return }
         if resolvedURL.isFileURL, resolvedURL.startAccessingSecurityScopedResource() {
             activeSecurityScopedURL = resolvedURL
         }
@@ -167,7 +169,7 @@ public final class AudioPlaybackEngine {
         )
     }
 
-    private func resolveTrackURL(_ track: MediaTrack) -> URL? {
+    nonisolated static func resolveTrackURL(_ track: MediaTrack) -> URL? {
         if let bookmark = track.bookmarkData {
             var isStale = false
             if let url = try? URL(

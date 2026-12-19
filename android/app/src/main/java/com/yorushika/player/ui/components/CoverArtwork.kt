@@ -30,6 +30,10 @@ import java.security.MessageDigest
  * remote HTTP(S) official cover URLs and local content:// / file:// gallery image URIs.
  */
 object RemoteCoverCache {
+    // Bound simultaneous full-size decodes when many covers enter the viewport.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal val dispatcher = Dispatchers.IO.limitedParallelism(3)
+
     private val memoryCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -136,7 +140,7 @@ fun SquareCoverArtwork(
 
     if (hasDynamicSource && bitmap == null) {
         LaunchedEffect(cacheKey) {
-            val loaded = withContext(Dispatchers.IO) {
+            val loaded = withContext(RemoteCoverCache.dispatcher) {
                 RemoteCoverCache.loadSync(context, cleanUrl, maxSizePx)
             }
             if (loaded != null) {

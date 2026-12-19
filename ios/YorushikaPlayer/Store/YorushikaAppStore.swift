@@ -70,6 +70,14 @@ public final class YorushikaAppStore {
     public var nowPlayingPresented: Bool = false
     public var libraryQuery: String = ""
     public var libraryFavoritesOnly: Bool = false
+    public var librarySort: LibrarySortMode = .default
+    public var libraryFileState: FileStateFilter = .all
+    public private(set) var missingTrackIds = Set<String>()
+    public private(set) var checkingFiles = false
+    public private(set) var globalOnlineResults: [OnlineTrack] = []
+    public private(set) var globalOnlineLoading = false
+    private var globalSearchGeneration = 0
+    private var strings: AppStrings { .forLanguage(appLanguage) }
     public var playlistQuery: String = ""
     public var statusMessage: String?
 
@@ -118,6 +126,7 @@ public final class YorushikaAppStore {
         }
         loadPersistedState()
         bindEngineCallbacks()
+        Task { [weak self] in await self?.recheckMissingFiles() }
     }
 
     public var currentTrack: MediaTrack? {
@@ -161,14 +170,106 @@ public final class YorushikaAppStore {
     }
 
     public var filteredTracks: [MediaTrack] {
-        let q = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return tracks.filter { track in
-            (!libraryFavoritesOnly || track.liked) &&
-            (q.isEmpty ||
-                track.title.lowercased().contains(q) ||
-                track.artist.lowercased().contains(q) ||
-                track.album.lowercased().contains(q))
+        LibraryTools.filterAndSort(tracks, query: libraryQuery, favoritesOnly: libraryFavoritesOnly,
+            fileState: libraryFileState, missingIds: missingTrackIds, sort: librarySort)
+    }
+
+    public func setLibrarySort(_ sort: LibrarySortMode) { librarySort = sort }
+    public func setLibraryFileState(_ filter: FileStateFilter) { libraryFileState = filter }
+
+    func recheckMissingFiles(
+        isAccessible: @Sendable @escaping (MediaTrack) -> Bool = { AudioFileReader.isAccessible($0) }
+    ) async {
+        guard !checkingFiles else { return }
+        checkingFiles = true
+        let snapshot = tracks
+        let missing = await Task.detached(priority: .utility) {
+            var paths: [String: String] = [:]
+            for track in snapshot where !track.filePath.hasPrefix("online://") && !isAccessible(track) {
+                paths[track.id] = track.filePath
+            }
+            return paths
+        }.value
+        missingTrackIds = Set(tracks.filter { missing[$0.id] == $0.filePath }.map(\.id))
+        resetMissingFilterIfEmpty()
+        checkingFiles = false
+    }
+
+    private func resetMissingFilterIfEmpty() {
+        if missingTrackIds.isEmpty && libraryFileState == .missing { libraryFileState = .all }
+    }
+
+    func relinkTrack(_ id: String, url: URL) -> Bool {
+        guard missingTrackIds.contains(id), let index = tracks.firstIndex(where: { $0.id == id }) else { return false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard FileManager.default.isReadableFile(atPath: url.path),
+              let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        else { return false }
+        tracks[index].filePath = url.absoluteString
+        tracks[index].bookmarkData = bookmark
+        missingTrackIds.remove(id)
+        resetMissingFilterIfEmpty()
+        if currentTrackId == id { engine.load(track: tracks[index], startAt: positionSeconds, autoPlay: isPlaying) }
+        persist()
+        return true
+    }
+
+    func fileInfo(for track: MediaTrack) async -> FileInfo {
+        await AudioFileReader.details(track)
+    }
+
+    public func renameTrack(_ id: String, newTitle: String) {
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let idx = tracks.firstIndex(where: { $0.id == id }) else { return }
+        let old = tracks[idx]
+        tracks[idx].title = title
+        if manualCatalogAssignments[id] == nil {
+            tracks[idx].releaseId = CatalogData.matchReleaseId(trackTitle: title, album: old.album, artist: old.artist) ?? old.releaseId
         }
+        persist()
+    }
+
+    public func addTracks(_ ids: [String], toPlaylist id: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == id }) else { return }
+        var seen = Set(playlists[index].trackIds)
+        let fresh = ids.filter { seen.insert($0).inserted }
+        playlists[index].trackIds.append(contentsOf: fresh)
+        statusMessage = fresh.isEmpty ? strings.alreadyAdded : strings.libraryAdded(fresh.count)
+        persist()
+    }
+
+    public func clearGlobalSearch() {
+        globalSearchGeneration += 1
+        globalOnlineResults = []
+        globalOnlineLoading = false
+    }
+
+    public func searchGlobalOnline(_ query: String) async {
+        clearGlobalSearch()
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        let generation = globalSearchGeneration
+        globalOnlineLoading = true
+        defer { if generation == globalSearchGeneration { globalOnlineLoading = false } }
+        do { try await Task.sleep(for: .milliseconds(GlobalSearch.debounceMs)) } catch { return }
+        guard generation == globalSearchGeneration else { return }
+        let service = onlineMusicService
+        let order = sourcePriority
+        let results = await withTaskGroup(of: (Int, [OnlineTrack]).self) { group in
+            for (index, platform) in order.enumerated() {
+                group.addTask { (index, await service.searchTracks(platform: platform, query: q)) }
+            }
+            var lists = Array(repeating: [OnlineTrack](), count: order.count)
+            for await (index, songs) in group { lists[index] = songs }
+            return GlobalSearch.balancedOnline(lists)
+        }
+        guard !Task.isCancelled, generation == globalSearchGeneration else { return }
+        globalOnlineResults = results
+    }
+
+    public func playGlobalOnlineTrack(_ track: OnlineTrack) async {
+        await playOnlineTrackWithFailover(track, singleTrack: true)
     }
 
     private func bindEngineCallbacks() {
@@ -406,8 +507,8 @@ public final class YorushikaAppStore {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
             let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-            let baseName = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = baseName.isEmpty ? "未命名曲目" : baseName
+            let baseName = LibraryTools.cleanImportedTitle(url.lastPathComponent)
+            let title = baseName.isEmpty ? strings.untitledTrack : baseName
             let track = MediaTrack(
                 title: title,
                 artist: "ヨルシカ",
@@ -419,22 +520,30 @@ public final class YorushikaAppStore {
             tracks.append(track)
             addedCount += 1
         }
-        statusMessage = "已导入 \(addedCount) 首本地音频"
+        statusMessage = strings.libraryImported(addedCount)
         persist()
     }
 
-    public func deleteTrack(_ trackId: String) {
-        tracks.removeAll { $0.id == trackId }
+    public func deleteTrack(_ trackId: String) { removeTracks([trackId]) }
+
+    public func removeTracks(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        tracks.removeAll { ids.contains($0.id) }
         for index in playlists.indices {
-            playlists[index].trackIds.removeAll { $0 == trackId }
+            playlists[index].trackIds.removeAll { ids.contains($0) }
         }
-        queueIds.removeAll { $0 == trackId }
-        if currentTrackId == trackId {
+        queueIds.removeAll { ids.contains($0) }
+        missingTrackIds.subtract(ids)
+        resetMissingFilterIfEmpty()
+        if let id = currentTrackId, ids.contains(id) {
+            loadGeneration += 1
+            seekStallTask?.cancel()
             currentTrackId = nil
             isPlaying = false
+            nowPlayingPresented = false
             engine.setPlaying(false)
         }
-        statusMessage = "已从曲库移除"
+        statusMessage = strings.libraryRemoved(ids.count)
         persist()
     }
 
@@ -446,6 +555,7 @@ public final class YorushikaAppStore {
 
     public func playTrack(_ trackId: String, queue: [String]? = nil, startAt: Double = 0) {
         guard let idx = tracks.firstIndex(where: { $0.id == trackId }) else { return }
+        guard !missingTrackIds.contains(trackId) else { statusMessage = strings.searchMissingFile; return }
         let track = tracks[idx]
         loadGeneration += 1
         let gen = loadGeneration
@@ -566,11 +676,12 @@ public final class YorushikaAppStore {
 
     public func togglePlayPause() {
         if currentTrackId == nil {
-            if let first = tracks.first {
+            if let first = tracks.first(where: { !missingTrackIds.contains($0.id) }) {
                 playTrack(first.id)
             }
             return
         }
+        if !isPlaying, let id = currentTrackId, missingTrackIds.contains(id) { return }
         // On cold start resume of an online track, re-resolve a fresh URL at saved position (D11)
         if !isPlaying, let track = currentTrack, track.filePath.hasPrefix("online://"), resolvedStreamUrls[track.id] == nil {
             playTrack(track.id, queue: queueIds.isEmpty ? nil : queueIds, startAt: positionSeconds)
@@ -592,7 +703,7 @@ public final class YorushikaAppStore {
     }
 
     public func skipNext(fromTrackEnd: Bool = false) {
-        let queue = queueIds.isEmpty ? tracks.map(\.id) : queueIds
+        let queue = (queueIds.isEmpty ? tracks.map(\.id) : queueIds).filter { !missingTrackIds.contains($0) }
         guard !queue.isEmpty else { return }
         let idx = currentTrackId.flatMap { queue.firstIndex(of: $0) } ?? -1
         let nextId: String
@@ -620,7 +731,7 @@ public final class YorushikaAppStore {
     }
 
     public func skipPrevious() {
-        let queue = queueIds.isEmpty ? tracks.map(\.id) : queueIds
+        let queue = (queueIds.isEmpty ? tracks.map(\.id) : queueIds).filter { !missingTrackIds.contains($0) }
         guard !queue.isEmpty else { return }
         let idx = currentTrackId.flatMap { queue.firstIndex(of: $0) } ?? 0
         let prevId: String
@@ -1574,7 +1685,8 @@ public final class YorushikaAppStore {
         excludePlatforms: Set<OnlinePlatform> = [],
         queueOverride: [String]? = nil,
         startAt: Double = 0,
-        generationOverride: Int? = nil
+        generationOverride: Int? = nil,
+        singleTrack: Bool = false
     ) async {
         let gen: Int
         if let generationOverride {
@@ -1593,7 +1705,7 @@ public final class YorushikaAppStore {
             excludePlatforms: excludePlatforms
         ) else {
             if loadGeneration == gen {
-                statusMessage = "三平台均暂不可播，请检查账号凭据或自建 API"
+                statusMessage = strings.streamUnavailable
             }
             return
         }
@@ -1626,7 +1738,7 @@ public final class YorushikaAppStore {
             tracks.append(media)
         }
         currentTrackId = media.id
-        queueIds = Array((queueOverride?.isEmpty == false ? queueOverride! : tracks.map(\.id)).prefix(1000))
+        queueIds = singleTrack ? [media.id] : Array((queueOverride?.isEmpty == false ? queueOverride! : tracks.map(\.id)).prefix(1000))
         positionSeconds = startAt
         durationSeconds = media.durationSeconds > 0 ? media.durationSeconds : 240
         isPlaying = true
@@ -1639,11 +1751,10 @@ public final class YorushikaAppStore {
             await fetchAndSaveOfficialLyrics(trackId: media.id, onlineTrack: resolved)
         }
         guard loadGeneration == gen else { return }
-        if let from = resolution.fallbackFrom {
-            statusMessage = "\(from.shortLabel)受限，已自动切源至 \(resolution.resolvedPlatform.shortLabel)"
-        } else {
-            statusMessage = "正在通过 \(resolution.resolvedPlatform.shortLabel) 播放《\(resolved.title)》"
-        }
+        let source = strings.shortLabel(for: resolution.resolvedPlatform)
+        statusMessage = resolution.fallbackFrom == nil
+            ? strings.nowPlayingBadge + " · " + source + " · " + resolved.title
+            : strings.sourceSwitched + " · " + source
         persist()
     }
 

@@ -196,6 +196,12 @@ struct RootShellView: View {
                         importingLyrics = true
                     }
                 )
+            case .search:
+                GlobalSearchView(store: store) { release in
+                    store.secondaryDestination = nil
+                    selectedRelease = release
+                    store.activeTab = .catalog
+                }
             case .online:
                 OnlineView(store: store, onBack: { store.secondaryDestination = nil })
             }

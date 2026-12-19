@@ -8,6 +8,84 @@ struct HomeView: View {
     let onImportAudio: () -> Void
     let onOpenRelease: (YorushikaRelease) -> Void
 
+    @Environment(\.scenePhase) private var phase
+    @State private var quote = 0
+    @State private var preview: YorushikaRelease?
+
+    private func greeting(_ date: Date) -> String {
+        switch HomeTools.greetingSlot(Calendar.current.component(.hour, from: date)) {
+        case .lateNight: return strings.greetingLateNight
+        case .morning: return strings.greetingMorning
+        case .noon: return strings.greetingNoon
+        case .afternoon: return strings.greetingAfternoon
+        case .evening: return strings.greetingEvening
+        }
+    }
+
+    private var quoteCard: some View {
+        let count = store.bookmarks.count
+        let bookmark = store.bookmarks.indices.contains(quote) ? store.bookmarks[quote] : store.bookmarks.first
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(strings.bookmarksTitle).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("\(strings.allLabel) (\(count))") { store.secondaryDestination = .bookmarks }
+            }
+            Text(bookmark?.lineText ?? HomeTools.defaultQuoteText).font(.body).lineLimit(3)
+            Text(bookmark.map { HomeTools.formatQuoteTime(Int($0.timeSeconds * 1000)) + " · " + $0.artist + " - " + $0.trackTitle }
+                ?? (HomeTools.defaultQuoteTime + " · ヨルシカ - " + HomeTools.defaultQuoteTrack))
+                .foregroundStyle(palette.muted)
+            HStack {
+                if let bookmark {
+                    Button(strings.quotePlayFromHere) { store.playFromBookmark(bookmark) }
+                    if count > 1 {
+                        Spacer()
+                        Button(strings.quoteNext) { quote = HomeTools.nextQuoteIndex(quote, count: count) }
+                    }
+                } else if let release = CatalogData.release(for: HomeTools.defaultQuoteReleaseId) {
+                    Button(strings.quoteBrowseWorks) { onOpenRelease(release) }
+                }
+            }
+        }
+        .foregroundStyle(palette.text)
+        .tint(palette.primary)
+        .font(.caption)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .onChange(of: store.bookmarks) { quote = 0 }
+        .task(id: phase == .active && count > 1 ? bookmark?.id : nil) {
+            guard count > 1, phase == .active else { return }
+            do { try await Task.sleep(for: .milliseconds(HomeTools.quoteRotateMs)) } catch { return }
+            quote = HomeTools.nextQuoteIndex(quote, count: count)
+        }
+    }
+
+    private func releaseTile(_ release: YorushikaRelease) -> some View {
+        let active = store.currentTrack?.releaseId == release.id
+        return VStack(alignment: .leading, spacing: 6) {
+            SquareCoverImage(assetName: release.coverAssetName, size: 128, coverUrl: release.coverUrl)
+                .overlay {
+                    if active { Rectangle().strokeBorder(palette.primary, lineWidth: 2) }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if active {
+                        Text(strings.nowPlayingBadge).font(.caption2.bold()).padding(4)
+                            .foregroundStyle(palette.onPrimary).background(palette.primary)
+                    }
+                }
+            Text(release.title).font(.subheadline.weight(.medium)).foregroundStyle(palette.text).lineLimit(1)
+            Text("\(release.year) · \(release.tracks.count) \(strings.unitTracks)").font(.caption).foregroundStyle(palette.muted)
+        }
+        .frame(width: 128, alignment: .leading).padding(10)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
+        .onLongPressGesture { preview = release }
+        .onTapGesture { onOpenRelease(release) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onOpenRelease(release) }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -21,11 +99,16 @@ struct HomeView: View {
                         Text("Yorushika")
                             .font(.system(.title3).weight(.bold))
                             .foregroundStyle(palette.text)
-                        Text(strings.homeTagline)
-                            .font(.caption)
-                            .foregroundStyle(palette.muted)
+                        TimelineView(.everyMinute) { context in
+                            Text(greeting(context.date) + " · " + HomeTools.formatDate(context.date, language: store.appLanguage))
+                                .font(.caption).foregroundStyle(palette.muted)
+                        }
                     }
                     Spacer()
+                    Button { store.secondaryDestination = .search } label: {
+                        Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(strings.homeSearchLabel).tint(palette.primary)
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -83,36 +166,7 @@ struct HomeView: View {
                     }
                 }
 
-                // Saved Line Bookmark card
-                Button {
-                    if let latest = store.bookmarks.first {
-                        store.playFromBookmark(latest)
-                    } else {
-                        store.secondaryDestination = .bookmarks
-                    }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(strings.bookmarksTitle)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(palette.primary)
-                            Text(store.bookmarks.first.map { "「\($0.lineText)」" } ?? strings.bookmarksPlaceholder)
-                                .font(.subheadline)
-                                .foregroundStyle(palette.text.opacity(0.84))
-                                .lineLimit(2)
-                        }
-                        Spacer()
-                        Button("\(strings.allLabel) (\(store.bookmarks.count))") {
-                            store.secondaryDestination = .bookmarks
-                        }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.primary)
-                    }
-                    .padding(14)
-                    .background(palette.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                quoteCard
 
                 // Featured releases with 3-tier hierarchy
                 VStack(alignment: .leading, spacing: 10) {
@@ -121,29 +175,21 @@ struct HomeView: View {
                         .foregroundStyle(palette.text)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(CatalogData.releases.prefix(15)) { release in
-                                Button {
-                                    onOpenRelease(release)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        SquareCoverImage(assetName: release.coverAssetName, size: 128, coverUrl: release.coverUrl)
-                                        Text(release.title)
-                                            .font(.system(.subheadline).weight(.medium))
-                                            .foregroundStyle(palette.text.opacity(0.80))
-                                            .lineLimit(1)
-                                        Text("\(release.year) · \(release.tracks.count) \(strings.unitTracks)")
-                                            .font(.caption)
-                                            .foregroundStyle(palette.muted)
-                                    }
-                                    .frame(width: 128, alignment: .leading)
-                                    .padding(10)
-                                    .background(palette.surface)
-                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                            }
+                        LazyHStack(spacing: 12) {
+                            ForEach(CatalogData.releases) { release in releaseTile(release) }
                         }
+                    }
+                }
+                .sheet(item: $preview) { release in
+                    GeometryReader { proxy in
+                        VStack(spacing: 14) {
+                            SquareCoverImage(assetName: release.coverAssetName,
+                                size: min(proxy.size.width - 32, max(1, proxy.size.height - 130)), coverUrl: release.coverUrl)
+                            Text(release.title).lineLimit(2).foregroundStyle(palette.text)
+                            Button(strings.doneAction) { preview = nil }.tint(palette.primary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.background.ignoresSafeArea())
                     }
                 }
 
