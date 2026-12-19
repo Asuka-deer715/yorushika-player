@@ -74,12 +74,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val galleryPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private val galleryPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult
+        val imported = uris.map { uri ->
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            resolveDisplayName(uri) to uri.toString()
         }
-        playerController.importGalleryImage(resolveDisplayName(uri), uri.toString())
+        playerController.importGalleryImages(imported)
     }
 
     private val mvPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

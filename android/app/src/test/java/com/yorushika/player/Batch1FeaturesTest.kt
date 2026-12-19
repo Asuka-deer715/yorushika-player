@@ -2,11 +2,13 @@ package com.yorushika.player
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.yorushika.player.core.CatalogData
@@ -42,19 +44,21 @@ class Batch1FeaturesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("yorushika_android.db")
 
-        assertTrue(CatalogData.releases.size >= 12)
+        assertEquals(74, CatalogData.releases.size)
         assertTrue(CatalogData.releasesByCategory(ReleaseCategory.NBUNA).isNotEmpty())
         assertTrue(CatalogData.releasesByCategory(ReleaseCategory.SUIS).isNotEmpty())
-        assertTrue(CatalogData.releasesByCategory(ReleaseCategory.COLLAB).isNotEmpty())
+        assertTrue(CatalogData.releasesByCategory(ReleaseCategory.COLLAB_N).isNotEmpty())
+        assertTrue(CatalogData.releasesByCategory(ReleaseCategory.COLLAB_S).isNotEmpty())
 
         val repo1 = SqlitePlayerRepository(context)
         val c1 = PlayerController(repo1)
         c1.importTracks(listOf("ヨルシカ - 春泥棒.flac" to "content://media/spring"))
         val trackId = c1.state.value.tracks.single().id
 
-        // Playing track unlocks the corresponding story chapter
+        // K02: Playing track requires real listening threshold (35%, 8-30s) before unlocking story chapter
         c1.playTrack(trackId)
-        assertTrue("ch-creation" in c1.state.value.unlockedChapterIds)
+        c1.recordPlaybackTick(30_000L, 240_000L)
+        assertTrue("creation" in c1.state.value.unlockedChapterIds)
 
         // 3-track lyrics (original + translation + romaji)
         c1.importLyricsForCurrent("[00:05.00]花吹雪が舞う", LyricTrackType.ORIGINAL)
@@ -70,10 +74,10 @@ class Batch1FeaturesTest {
         c1.importGalleryImage("my_fanart.png", "content://images/1")
         repo1.close()
 
-        // Verify cold restart persistence in SQLite v2
+        // Verify cold restart persistence in SQLite
         val repo2 = SqlitePlayerRepository(context)
         val c2 = PlayerController(repo2)
-        assertTrue("ch-creation" in c2.state.value.unlockedChapterIds)
+        assertTrue("creation" in c2.state.value.unlockedChapterIds)
         assertEquals(1, c2.state.value.bookmarks.size)
         assertEquals("花吹雪が舞う", c2.state.value.bookmarks.single().lineText)
         assertEquals("樱花瓣纷飞飘落", c2.state.value.currentLyrics?.translationLines?.single()?.text)
@@ -158,6 +162,7 @@ class Batch1FeaturesTest {
         // Open Gallery from Home
         composeRule.onNodeWithTag("home_open_gallery").performClick()
         composeRule.onNodeWithTag("screen_gallery").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen_gallery").performScrollToNode(hasTestTag("gallery_item_gal-elma"))
         composeRule.onNodeWithTag("gallery_fav_gal-elma").performClick()
         assertTrue(controller.state.value.galleryItems.first { it.id == "gal-elma" }.favorite)
         composeRule.onNodeWithTag("gallery_back").performClick()

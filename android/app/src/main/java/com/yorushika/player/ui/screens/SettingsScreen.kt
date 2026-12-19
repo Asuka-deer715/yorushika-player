@@ -1,7 +1,10 @@
 package com.yorushika.player.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,12 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,13 +40,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
+import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.ThemePreset
+import com.yorushika.player.ui.components.SeekAppearancePreviewBar
+import com.yorushika.player.ui.components.SeekThumbBadge
+import com.yorushika.player.ui.theme.parseHexColorOrNull
+
+private val PLAYED_COLOR_SWATCHES = listOf("#86563B", "#356D8B", "#873B53", "#97C8CF", "#A66336", "#E64A4F", "#F3E4A2")
+private val REMAINING_COLOR_SWATCHES = listOf("#B8C8C5", "#DEDFD9", "#45474C", "#A8908D", "#405760", "#25407D", "#3B2B2E")
 
 @Composable
 fun SettingsScreen(
@@ -52,10 +69,16 @@ fun SettingsScreen(
     onToggleThemeEffects: (Boolean) -> Unit = {},
     onCyclePlaybackScene: () -> Unit = {},
     onSelectLanguage: (AppLanguage) -> Unit = {},
+    onSelectSeekThumbPreset: (SeekThumbPreset) -> Unit = {},
+    onSelectSeekCustomColors: (String, String) -> Unit = { _, _ -> },
+    onResetSeekCustomColors: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     var themeExpanded by remember { mutableStateOf(false) }
+    var seekAppearanceExpanded by remember { mutableStateOf(false) }
     var languageExpanded by remember { mutableStateOf(false) }
+
+    val availableThemes = ThemePreset.entries.filter { !it.isHiddenUntilUnlocked || state.theme451Unlocked }
 
     LazyColumn(
         modifier = Modifier
@@ -157,13 +180,13 @@ fun SettingsScreen(
         item {
             SettingsGroup(title = strings.groupAppearance) {
                 SettingsNavRow(
-                    title = strings.themeTitle,
+                    title = "${strings.themeTitle} (${availableThemes.size})",
                     subtitle = state.themePreset.label,
                     tag = "settings_theme_entry",
                     onClick = { themeExpanded = !themeExpanded },
                 )
                 if (themeExpanded) {
-                    ThemePreset.entries.forEach { preset ->
+                    availableThemes.forEach { preset ->
                         SettingsDivider()
                         val selected = state.themePreset == preset
                         Row(
@@ -173,28 +196,133 @@ fun SettingsScreen(
                                     onSelectTheme(preset)
                                     themeExpanded = false
                                 }
-                                .padding(horizontal = 22.dp, vertical = 13.dp)
+                                .padding(horizontal = 22.dp, vertical = 12.dp)
                                 .testTag("theme_option_${preset.name}"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
-                                Text(
-                                    text = preset.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = preset.subtitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    preset.previewColors.forEach { hex ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(hex))
+                                                .border(0.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                    )
+                                    Text(
+                                        text = preset.subtitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             if (selected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = strings.selected,
                                     tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsDivider()
+                // M06 & M08: Progress slider thumb presets + custom played/remaining bar colors
+                SettingsNavRow(
+                    title = strings.seekThumbTitle,
+                    subtitle = strings.seekThumbLabel(state.seekThumbPreset),
+                    tag = "settings_seek_appearance",
+                    onClick = { seekAppearanceExpanded = !seekAppearanceExpanded },
+                )
+                if (seekAppearanceExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SeekAppearancePreviewBar(
+                            preset = state.seekThumbPreset,
+                            playedColorHex = state.seekPlayedColorHex,
+                            remainingColorHex = state.seekRemainingColorHex,
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SeekThumbPreset.entries) { preset ->
+                                FilterChip(
+                                    selected = state.seekThumbPreset == preset,
+                                    onClick = { onSelectSeekThumbPreset(preset) },
+                                    label = { Text(strings.seekThumbLabel(preset)) },
+                                    leadingIcon = {
+                                        SeekThumbBadge(
+                                            preset = preset,
+                                            activeColor = MaterialTheme.colorScheme.primary,
+                                            markTint = MaterialTheme.colorScheme.onSurface,
+                                            size = 16.dp,
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("seek_preset_${preset.name}"),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(strings.seekColorTitle, style = MaterialTheme.typography.labelLarge)
+                            TextButton(
+                                onClick = onResetSeekCustomColors,
+                                modifier = Modifier.testTag("seek_color_reset"),
+                            ) {
+                                Text(strings.followThemeColor)
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(strings.seekPlayedColorLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            PLAYED_COLOR_SWATCHES.forEach { hex ->
+                                val swatchColor = parseHexColorOrNull(hex) ?: MaterialTheme.colorScheme.primary
+                                val isSel = state.seekPlayedColorHex.equals(hex, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(if (isSel) 2.dp else 0.6.dp, if (isSel) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape)
+                                        .clickable { onSelectSeekCustomColors(hex, state.seekRemainingColorHex) }
+                                        .testTag("seek_played_$hex"),
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(strings.seekRemainingColorLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            REMAINING_COLOR_SWATCHES.forEach { hex ->
+                                val swatchColor = parseHexColorOrNull(hex) ?: MaterialTheme.colorScheme.outline
+                                val isSel = state.seekRemainingColorHex.equals(hex, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(if (isSel) 2.dp else 0.6.dp, if (isSel) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline, CircleShape)
+                                        .clickable { onSelectSeekCustomColors(state.seekPlayedColorHex, hex) }
+                                        .testTag("seek_remaining_$hex"),
                                 )
                             }
                         }
@@ -331,7 +459,7 @@ private fun SettingsNavRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 15.dp)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -348,6 +476,7 @@ private fun SettingsNavRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Spacer(Modifier.width(12.dp))
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,

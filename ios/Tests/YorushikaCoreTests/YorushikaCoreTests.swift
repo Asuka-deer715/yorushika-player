@@ -18,18 +18,34 @@ final class YorushikaCoreTests: XCTestCase {
     }
 
     func testCatalogCategoriesAndMultilingualCoverMatching() {
-        XCTAssertEqual(CatalogData.releases.count, 12)
-        XCTAssertFalse(CatalogData.releases(for: .nbuna).isEmpty)
-        XCTAssertFalse(CatalogData.releases(for: .suis).isEmpty)
-        XCTAssertFalse(CatalogData.releases(for: .collab).isEmpty)
+        XCTAssertEqual(CatalogData.releases.count, 74)
+        XCTAssertEqual(CatalogData.releases(for: .band).count, 15)
+        XCTAssertEqual(CatalogData.releases(for: .nbuna).count, 4)
+        XCTAssertEqual(CatalogData.releases(for: .suis).count, 7)
+        XCTAssertEqual(CatalogData.releases(for: .collabN).count, 34)
+        XCTAssertEqual(CatalogData.releases(for: .collabS).count, 14)
+        XCTAssertEqual(CatalogData.officialMvTracks.count, 19)
+        XCTAssertTrue(CatalogData.hasVerifiedOfficialVideo("春泥棒"))
         XCTAssertEqual(CatalogData.matchReleaseId(trackTitle: "01 - Robber And Bouquet"), "creation")
         XCTAssertEqual(CatalogData.matchReleaseId(trackTitle: "Rain with Cappuccino"), "elma")
         XCTAssertEqual(CatalogData.matchReleaseId(trackTitle: "思想犯"), "plagiarism")
+        XCTAssertTrue(CatalogData.sameSongTitle("蓝二乘", "藍二乗"))
+        XCTAssertTrue(CatalogData.sameSongTitle("花に亡灵 (花中亡灵)", "花に亡霊"))
+        XCTAssertEqual(CatalogData.displayCatalogTitle("始発カフカ"), "始発とカフカ")
     }
 
     func testStoryGalleryAndAllFourI18nLanguages() {
-        XCTAssertEqual(StoryData.chapters.count, 7)
-        XCTAssertEqual(StoryData.defaultOfficialGallery.count, 6)
+        XCTAssertEqual(StoryData.chapters.count, 10)
+        XCTAssertEqual(StoryData.bookshelfEntries.count, 13)
+        XCTAssertEqual(StoryData.defaultOfficialGallery.count, 60)
+        XCTAssertEqual(StoryData.defaultOfficialGallery.filter { $0.room == .officialCovers }.count, 56)
+        XCTAssertEqual(StoryData.defaultOfficialGallery.filter { $0.room == .collaborations }.count, 1)
+        XCTAssertEqual(StoryData.defaultOfficialGallery.filter { $0.room == .exhibitions }.count, 3)
+        XCTAssertEqual(ThemePreset.allCases.count, 9)
+        XCTAssertTrue(ThemePreset.fire451.isHiddenUntilUnlocked)
+        XCTAssertEqual(SeekThumbPreset.allCases.count, 5)
+        XCTAssertEqual(StoryData.unlockThresholdSeconds(durationSeconds: 100), 30.0, accuracy: 0.01)
+        XCTAssertEqual(StoryData.unlockThresholdSeconds(durationSeconds: 10), 8.0, accuracy: 0.01)
 
         for lang in AppLanguage.allCases {
             let s = AppStrings.forLanguage(lang)
@@ -41,8 +57,27 @@ final class YorushikaCoreTests: XCTestCase {
             XCTAssertFalse(s.settingsTitle.isEmpty)
             XCTAssertFalse(s.routingAndCredentials.isEmpty)
             XCTAssertFalse(s.saveEncrypted.isEmpty)
+            XCTAssertFalse(s.viewTimeline.isEmpty)
+            XCTAssertFalse(s.storyTabBookshelf.isEmpty)
+            XCTAssertFalse(s.seekThumbTitle.isEmpty)
             for mode in PlaybackMode.allCases {
                 XCTAssertFalse(s.label(for: mode).isEmpty)
+            }
+            for preset in ThemePreset.allCases {
+                XCTAssertFalse(s.label(for: preset).isEmpty)
+                XCTAssertFalse(s.subtitle(for: preset).isEmpty)
+            }
+            for cat in ReleaseCategory.allCases {
+                XCTAssertFalse(s.label(for: cat).isEmpty)
+            }
+            for room in GalleryRoom.allCases {
+                XCTAssertFalse(s.label(for: room).isEmpty)
+            }
+            for bCat in BookshelfCategory.allCases {
+                XCTAssertFalse(s.label(for: bCat).isEmpty)
+            }
+            for thumb in SeekThumbPreset.allCases {
+                XCTAssertFalse(s.label(for: thumb).isEmpty)
             }
             for platform in OnlinePlatform.allCases {
                 XCTAssertFalse(s.label(for: platform).isEmpty)
@@ -55,10 +90,13 @@ final class YorushikaCoreTests: XCTestCase {
         XCTAssertEqual(en.onlineSources, "Online Sources")
         XCTAssertEqual(en.rememberProgress, "Remember Progress")
         XCTAssertEqual(en.saveEncrypted, "Save Encrypted")
-        // Verify English dictionary contains no CJK characters in core labels
+        // Verify English dictionary contains no CJK characters in core + Wave 2 labels
         let enSample = [
             en.tabHome, en.tabLibrary, en.tabCatalog, en.tabPlaylists, en.tabSettings,
-            en.libraryTitle, en.releaseDetailTitle, en.nowPlayingTitle, en.routingTitle, en.saveEncrypted
+            en.libraryTitle, en.releaseDetailTitle, en.nowPlayingTitle, en.routingTitle, en.saveEncrypted,
+            en.viewTimeline, en.favoriteReleasesOnly, en.playAlbum, en.addAlbumToPlaylist,
+            en.listenOnline, en.storyTabBookshelf, en.storyResetProgress, en.bookshelfListenSong,
+            en.galleryRenameTitle, en.galleryPlayTrackHere, en.seekThumbTitle, en.followThemeColor
         ].joined(separator: " ")
         XCTAssertNil(enSample.range(of: #"[\u4e00-\u9fff]"#, options: .regularExpression))
 
@@ -260,5 +298,37 @@ final class YorushikaCoreTests: XCTestCase {
             en.playlistSearchPlaceholder, en.manageAction, en.lyricImportDialogTitle, en.mvImportLyrics
         ].joined(separator: " ")
         XCTAssertNil(enSample.range(of: #"[\u4e00-\u9fff]"#, options: .regularExpression))
+    }
+
+    func testWave2CatalogMatchingManualAssignExclusionsAndLegacyDecode() throws {
+        // Legacy persisted JSON (missing Wave 2 fields) must decode cleanly with safe defaults
+        let legacyJson = #"{"tracks":[{"id":"t1","title":"春泥棒","filePath":"file:///a.flac"}],"playlists":[],"lyricsByTrackId":{},"bookmarks":[],"unlockedChapterIds":["prologue"],"galleryItems":[],"mvItems":[],"themePreset":"rainCappuccino","appLanguage":"zhCN","themeEffectsEnabled":true,"playbackScene":"rain","catalogViewMode":"列表","sourcePriority":["netease","qq","kugou"],"respectUserSourceOrder":true,"playbackMode":"repeatAll","rememberProgress":true,"portraitDefaultPage":"自动","lyricFontScale":"标准","lastPositionSeconds":0}"#
+        let decoded = try JSONDecoder().decode(PersistedAppState.self, from: Data(legacyJson.utf8))
+        XCTAssertEqual(decoded.unlockedChapterIds, ["prologue"])
+        XCTAssertFalse(decoded.theme451Unlocked)
+        XCTAssertEqual(decoded.seekThumbPreset, .defaultDot)
+        XCTAssertEqual(decoded.favoriteReleaseIds, [])
+        XCTAssertEqual(decoded.manualCatalogAssignments, [:])
+        XCTAssertEqual(decoded.catalogExclusions, [])
+
+        // Multi-version local match + exclusion + manual assignment
+        let creation = try XCTUnwrap(CatalogData.release(for: "creation"))
+        let t1 = MediaTrack(id: "f1", title: "春泥棒", artist: "ヨルシカ", filePath: "file:///1.flac", releaseId: "creation")
+        let t2 = MediaTrack(id: "f2", title: "02 - Spring Thief", artist: "ヨルシカ", filePath: "file:///2.mp3", releaseId: "creation")
+        let o1 = MediaTrack(id: "o1", title: "Custom Demo", artist: "Unknown", filePath: "file:///demo.wav")
+        let all = [t1, t2, o1]
+
+        XCTAssertEqual(CatalogData.matchingTracks(tracks: all, release: creation, trackTitle: "春泥棒").count, 2)
+        let exKey = CatalogData.exclusionKey(trackId: "f2", releaseId: "creation", trackTitle: "春泥棒")
+        XCTAssertEqual(CatalogData.matchingTracks(tracks: all, release: creation, trackTitle: "春泥棒", exclusions: [exKey]).count, 1)
+
+        XCTAssertTrue(CatalogData.unmatchedLocalTracks(tracks: all).contains(where: { $0.id == "o1" }))
+        let assignMap = ["o1": CatalogData.assignmentKey(releaseId: "creation", trackTitle: "嘘月")]
+        XCTAssertFalse(CatalogData.unmatchedLocalTracks(tracks: all, manualAssignments: assignMap).contains(where: { $0.id == "o1" }))
+        XCTAssertEqual(CatalogData.matchingTracks(tracks: all, release: creation, trackTitle: "嘘月", manualAssignments: assignMap).map(\.id), ["o1"])
+
+        // 10 chapters -> Theme 451 unlocked check
+        XCTAssertFalse(StoryData.isAllTenChaptersUnlocked(Set(["prologue"])))
+        XCTAssertTrue(StoryData.isAllTenChaptersUnlocked(Set(StoryData.chapters.map(\.id))))
     }
 }

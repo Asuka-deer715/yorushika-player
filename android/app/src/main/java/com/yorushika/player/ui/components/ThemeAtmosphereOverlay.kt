@@ -59,7 +59,12 @@ fun ThemeAtmosphereOverlay(
             ThemePreset.RAIN_CAPPUCCINO -> drawRainMist(phase, primary)
             ThemePreset.SAKURA_SPRING -> drawSakuraPetals(phase, Color(0xFFE795AA))
             ThemePreset.MOONLIGHT_DARK -> drawMoonlightDust(phase, Color(0xFFB7DCF0))
-            ThemePreset.PAPER_LIGHT -> drawPaperInkMotes(phase, primary)
+            ThemePreset.TSUKI -> drawMoonlightDust(phase, Color(0xFFF3E4A2))
+            ThemePreset.CHARCOAL_DARK -> drawMoonlightDust(phase, Color(0xFFC9B18B))
+            ThemePreset.FIRE_451 -> drawMoonlightDust(phase, Color(0xFFE64A4F))
+            ThemePreset.PAPER_LIGHT,
+            ThemePreset.MAKEINU,
+            ThemePreset.MANUSCRIPT -> drawPaperInkMotes(phase, primary)
         }
     }
 }

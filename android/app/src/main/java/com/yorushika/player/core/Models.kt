@@ -10,11 +10,66 @@ enum class PlaybackMode(val label: String) {
     fun next(): PlaybackMode = entries[(ordinal + 1) % entries.size]
 }
 
-enum class ThemePreset(val label: String, val subtitle: String) {
-    RAIN_CAPPUCCINO("Rain with Cappuccino", "浅色 · 奶咖雨雾"),
-    PAPER_LIGHT("稿纸晨雾", "浅色 · 温暖信纸"),
-    MOONLIGHT_DARK("月光海", "深色 · 静谧夜色"),
-    SAKURA_SPRING("春日樱色", "浅色 · 柔粉花瓣"),
+enum class ThemePreset(
+    val label: String,
+    val subtitle: String,
+    val previewColors: List<Long>,
+    val isHiddenUntilUnlocked: Boolean = false,
+) {
+    RAIN_CAPPUCCINO(
+        "Rain with Cappuccino",
+        "浅色 · 奶咖雨雾",
+        listOf(0xFFF7F0E5, 0xFFE5EEED, 0xFF86563B, 0xFF3E494B),
+    ),
+    PAPER_LIGHT(
+        "暖白 · Paper",
+        "浅色 · 温暖信纸",
+        listOf(0xFFF5F5F1, 0xFFFFFFFF, 0xFF356D8B, 0xFF202C35),
+    ),
+    CHARCOAL_DARK(
+        "柔黑 · Charcoal",
+        "深色 · 炭墨微光",
+        listOf(0xFF1C1D20, 0xFF26282C, 0xFFC9B18B, 0xFFEEEAE3),
+    ),
+    SAKURA_SPRING(
+        "春泥棒 · 春日樱色",
+        "浅色 · 柔粉花瓣",
+        listOf(0xFFE9DED8, 0xFFD8C5C2, 0xFF873B53, 0xFF302D34),
+    ),
+    MOONLIGHT_DARK(
+        "蓝调夜色 · Blue Hour",
+        "深色 · 静谧夜色",
+        listOf(0xFF192630, 0xFF233540, 0xFF97C8CF, 0xFFE5ECEB),
+    ),
+    MAKEINU(
+        "負け犬にアンコールはいらない",
+        "浅色 · 复古胶片",
+        listOf(0xFFF2ECE2, 0xFFE8DFD1, 0xFFA66336, 0xFF231C17),
+    ),
+    MANUSCRIPT(
+        "原稿墨流 · 手书文字流",
+        "浅色 · 素宣稿纸",
+        listOf(0xFFDFD7D2, 0xFFEBE4E0, 0xFF8E4C5C, 0xFF24272C),
+    ),
+    TSUKI(
+        "月を歩いている",
+        "深色 · 月夜童话",
+        listOf(0xFF0E1D42, 0xFF152857, 0xFFF3E4A2, 0xFFF4ECD4),
+    ),
+    FIRE_451(
+        "451 · 紙が燃える温度",
+        "隐藏 · 灼焰书页",
+        listOf(0xFF120E0F, 0xFF1D1618, 0xFFE64A4F, 0xFFECE7DF),
+        isHiddenUntilUnlocked = true,
+    ),
+}
+
+enum class SeekThumbPreset(val label: String) {
+    DEFAULT_DOT("默认圆点"),
+    YORUSHIKA_MARK("夜鹿徽标"),
+    SAKURA_PETAL("春樱花瓣"),
+    CRESCENT_MOON("新月"),
+    VINYL("黑胶"),
 }
 
 enum class AppTab(val label: String) {
@@ -30,7 +85,29 @@ enum class ReleaseCategory(val label: String) {
     BAND("ヨルシカ"),
     NBUNA("n-buna"),
     SUIS("suis"),
-    COLLAB("合作"),
+    COLLAB_N("合作曲(n)"),
+    COLLAB_S("合作曲(s)"),
+    OTHER("其他"),
+}
+
+enum class GalleryRoom(val label: String) {
+    FAVORITES("我的收藏"),
+    FANART("同人图"),
+    OFFICIAL_COVERS("官方作品封面"),
+    COLLABORATIONS("官方联动"),
+    EXHIBITIONS("画集与展览"),
+}
+
+enum class BookshelfCategory(val label: String) {
+    ALL("全部藏书"),
+    FOREIGN("外国文学"),
+    JAPAN("日本文学"),
+    POETRY("诗歌与古典"),
+}
+
+enum class BookshelfViewMode(val label: String) {
+    CARDS("借书卡"),
+    SPINES("书脊架"),
 }
 
 enum class LyricTrackType(val label: String) {
@@ -149,6 +226,7 @@ enum class PlaybackScene(val label: String) {
 enum class CatalogViewMode(val label: String) {
     LIST("列表"),
     BOOKSHELF("书架"),
+    TIMELINE("时间线"),
 }
 
 enum class PlaylistSortMode(val label: String) {
@@ -222,9 +300,34 @@ data class StoryChapter(
     val title: String,
     val subtitle: String,
     val summary: String,
+    val additionalNote: String = "",
+    val cautionNote: String = "",
     val letterExcerpt: String,
     val releaseId: String,
     val keyTracks: List<String>,
+    val sourceUrls: List<Pair<String, String>> = emptyList(),
+)
+
+data class StoryUnlockRecord(
+    val chapterId: String,
+    val unlockedAt: String,
+    val triggerSongTitle: String,
+)
+
+data class BookshelfEntry(
+    val id: String,
+    val no: String,
+    val category: BookshelfCategory,
+    val bookTitle: String,
+    val originalTitle: String,
+    val author: String,
+    val songTitle: String,
+    val albumTitle: String,
+    val releaseId: String,
+    val spineColorHex: Long,
+    val lyricExcerpt: String,
+    val synopsis: String,
+    val coverUrl: String = "",
 )
 
 data class GalleryItem(
@@ -232,9 +335,14 @@ data class GalleryItem(
     val title: String,
     val subtitle: String,
     val category: String,
+    val room: GalleryRoom = GalleryRoom.OFFICIAL_COVERS,
     val coverKey: String? = null,
     val imageUri: String? = null,
+    val remoteUrl: String = "",
     val releaseId: String? = null,
+    val linkedTrackTitle: String = "",
+    val credit: String = "",
+    val sourceUrl: String = "",
     val favorite: Boolean = false,
 )
 
@@ -255,10 +363,15 @@ data class YorushikaRelease(
     val title: String,
     val romaji: String,
     val year: String,
+    val releaseDate: String = year,
     val kind: String,
     val category: ReleaseCategory = ReleaseCategory.BAND,
     val description: String,
     val coverKey: String,
+    val coverUrl: String = "",
+    val artist: String = "ヨルシカ",
+    val credit: String = "",
+    val sourceUrl: String = "",
     val tracks: List<String>,
 )
 
@@ -269,8 +382,15 @@ data class PlayerUiState(
     val playlists: List<Playlist> = emptyList(),
     val bookmarks: List<LyricBookmark> = emptyList(),
     val unlockedChapterIds: Set<String> = emptySet(),
+    val storyUnlockRecords: Map<String, StoryUnlockRecord> = emptyMap(),
+    val theme451Unlocked: Boolean = false,
     val skipStoryLock: Boolean = false,
     val galleryItems: List<GalleryItem> = emptyList(),
+    val favoriteReleaseIds: Set<String> = emptySet(),
+    val catalogFavoritesOnly: Boolean = false,
+    val manualCatalogAssignments: Map<String, String> = emptyMap(),
+    val catalogExclusions: Set<String> = emptySet(),
+    val catalogTrackMvLinks: Map<String, String> = emptyMap(),
     val currentTrackId: String? = null,
     val queueIds: List<String> = emptyList(),
     val isPlaying: Boolean = false,
@@ -278,6 +398,9 @@ data class PlayerUiState(
     val durationMs: Long = 0L,
     val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL,
     val themePreset: ThemePreset = ThemePreset.RAIN_CAPPUCCINO,
+    val seekThumbPreset: SeekThumbPreset = SeekThumbPreset.DEFAULT_DOT,
+    val seekPlayedColorHex: String = "",
+    val seekRemainingColorHex: String = "",
     val appLanguage: AppLanguage = AppLanguage.ZH_CN,
     val themeEffectsEnabled: Boolean = true,
     val playbackScene: PlaybackScene = PlaybackScene.RAIN,

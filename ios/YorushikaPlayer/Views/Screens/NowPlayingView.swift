@@ -195,7 +195,11 @@ struct NowPlayingView: View {
                     HStack(spacing: 36) {
                         VStack(spacing: 18) {
                             Spacer(minLength: 0)
-                            SquareCoverImage(assetName: release?.coverAssetName, size: 300, coverUrl: track?.coverUrl)
+                            SquareCoverImage(
+                                assetName: release?.coverAssetName,
+                                size: 300,
+                                coverUrl: (track?.coverUrl.isEmpty == false) ? track?.coverUrl : release?.coverUrl
+                            )
                                 .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
                             trackHeader(track: track)
                             volumeBarIfVisible()
@@ -213,7 +217,11 @@ struct NowPlayingView: View {
                     transportBlock()
                 } else {
                     Spacer(minLength: 4)
-                    SquareCoverImage(assetName: release?.coverAssetName, size: 232, coverUrl: track?.coverUrl)
+                    SquareCoverImage(
+                        assetName: release?.coverAssetName,
+                        size: 232,
+                        coverUrl: (track?.coverUrl.isEmpty == false) ? track?.coverUrl : release?.coverUrl
+                    )
                         .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
 
                     trackHeader(track: track)
@@ -661,22 +669,24 @@ struct NowPlayingView: View {
         VStack(spacing: 8) {
             let maxDur = max(1, store.durationSeconds)
             let displayedPos = isDraggingSlider ? dragPositionSeconds : store.positionSeconds
-            Slider(
-                value: Binding(
-                    get: { min(max(displayedPos, 0), maxDur) },
-                    set: { dragPositionSeconds = $0 }
-                ),
-                in: 0...maxDur,
-                onEditingChanged: { editing in
-                    isDraggingSlider = editing
-                    if editing {
-                        dragPositionSeconds = store.positionSeconds
-                    } else if store.durationSeconds > 0 {
-                        store.seek(to: dragPositionSeconds)
+            YorushikaSeekSliderView(
+                value: min(max(displayedPos, 0), maxDur),
+                total: maxDur,
+                thumbPreset: store.seekThumbPreset,
+                playedColorHex: store.seekPlayedColorHex,
+                remainingColorHex: store.seekRemainingColorHex,
+                onDragChanged: { sec in
+                    isDraggingSlider = true
+                    dragPositionSeconds = sec
+                },
+                onDragEnded: { sec in
+                    isDraggingSlider = false
+                    dragPositionSeconds = sec
+                    if store.durationSeconds > 0 {
+                        store.seek(to: sec)
                     }
                 }
             )
-            .tint(palette.primary)
 
             HStack {
                 Text(LyricsParser.formatTimestamp(displayedPos))

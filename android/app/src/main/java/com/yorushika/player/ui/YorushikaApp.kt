@@ -179,22 +179,29 @@ fun YorushikaApp(
                                 state = state,
                                 onBack = { controller.openSecondary(null) },
                                 onToggleSkipLock = controller::toggleSkipStoryLock,
+                                onResetProgress = controller::resetStoryProgress,
                                 onOpenRelease = { releaseId ->
                                     controller.openSecondary(null)
                                     controller.selectTab(AppTab.CATALOG)
                                     controller.selectRelease(releaseId)
                                 },
+                                onPlaySong = { title, rid -> runNetwork { controller.playSongByTitle(title, rid) } },
                             )
                             SecondaryDestination.GALLERY -> GalleryScreen(
                                 state = state,
                                 onBack = { controller.openSecondary(null) },
                                 onImportImage = onRequestImportGalleryImage,
                                 onToggleFavorite = controller::toggleGalleryFavorite,
+                                onRenameImage = controller::renameGalleryItem,
+                                onDeleteImage = controller::deleteGalleryItem,
                                 onOpenRelease = { releaseId ->
                                     controller.openSecondary(null)
                                     controller.selectTab(AppTab.CATALOG)
                                     controller.selectRelease(releaseId)
                                 },
+                                onPlaySong = { title, rid -> runNetwork { controller.playSongByTitle(title, rid) } },
+                                onTogglePlayPause = controller::togglePlayPause,
+                                onSkipNext = { runNetwork { controller.skipNext() } },
                             )
                             SecondaryDestination.BOOKMARKS -> BookmarksScreen(
                                 state = state,
@@ -265,6 +272,19 @@ fun YorushikaApp(
                                     onSelectViewMode = controller::setCatalogViewMode,
                                     onSelectRelease = controller::selectRelease,
                                     onPlayTrack = { id -> runNetwork { controller.playTrack(id) } },
+                                    onToggleFavoriteRelease = controller::toggleFavoriteRelease,
+                                    onToggleCatalogFavoritesOnly = controller::toggleCatalogFavoritesOnly,
+                                    onPlayCatalogRelease = { rel, idx -> runNetwork { controller.playCatalogRelease(rel, idx) } },
+                                    onPlayCatalogTrackOnline = { rel, title -> runNetwork { controller.playCatalogTrackOnline(rel, title) } },
+                                    onAddReleaseToPlaylist = controller::addReleaseMatchedTracksToPlaylist,
+                                    onAssignTrackToCatalog = controller::assignTrackToCatalogSlot,
+                                    onExcludeTrackFromCatalog = controller::excludeTrackFromCatalogSlot,
+                                    onRestoreAutoMatch = controller::restoreAutoMatchForTrack,
+                                    onBindCatalogTrackMv = controller::bindCatalogTrackMv,
+                                    onOpenMv = { mvId ->
+                                        controller.selectActiveMv(mvId)
+                                        controller.openSecondary(SecondaryDestination.MV)
+                                    },
                                 )
                                 AppTab.PLAYLISTS -> PlaylistsScreen(
                                     state = state,
@@ -293,6 +313,9 @@ fun YorushikaApp(
                                     onToggleThemeEffects = controller::toggleThemeEffects,
                                     onCyclePlaybackScene = controller::cyclePlaybackScene,
                                     onSelectLanguage = controller::setAppLanguage,
+                                    onSelectSeekThumbPreset = controller::setSeekThumbPreset,
+                                    onSelectSeekCustomColors = controller::setSeekCustomColors,
+                                    onResetSeekCustomColors = controller::resetSeekCustomColors,
                                 )
                             }
                         }

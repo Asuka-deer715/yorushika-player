@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
+import com.yorushika.player.ui.theme.parseHexColorOrNull
 
 @Composable
 fun MiniPlayerBar(
@@ -71,7 +72,7 @@ fun MiniPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SquareCoverArtwork(
-                    coverUrl = track?.coverUrl,
+                    coverUrl = track?.coverUrl?.ifBlank { release?.coverUrl },
                     fallbackCoverKey = release?.coverKey,
                     contentDescription = track?.title ?: "Yorushika",
                     modifier = Modifier.size(44.dp),
@@ -119,8 +120,8 @@ fun MiniPlayerBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                color = parseHexColorOrNull(state.seekPlayedColorHex) ?: MaterialTheme.colorScheme.primary,
+                trackColor = parseHexColorOrNull(state.seekRemainingColorHex) ?: MaterialTheme.colorScheme.surfaceVariant,
             )
         }
     }

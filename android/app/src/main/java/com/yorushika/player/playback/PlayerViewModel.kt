@@ -5,6 +5,7 @@ import com.yorushika.player.core.AppTab
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.CatalogViewMode
 import com.yorushika.player.core.GalleryItem
+import com.yorushika.player.core.GalleryRoom
 import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.LyricsData
@@ -24,8 +25,11 @@ import com.yorushika.player.core.QrLoginSession
 import com.yorushika.player.core.QrLoginStatus
 import com.yorushika.player.core.ReleaseCategory
 import com.yorushika.player.core.SecondaryDestination
+import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.StoryData
+import com.yorushika.player.core.StoryUnlockRecord
 import com.yorushika.player.core.ThemePreset
+import com.yorushika.player.core.YorushikaRelease
 import com.yorushika.player.data.InMemoryCredentialStore
 import com.yorushika.player.data.PlayerRepository
 import com.yorushika.player.data.SecureCredentialStore
@@ -38,6 +42,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -73,6 +82,7 @@ class PlayerController(
     private var lastSyncPositionMs: Long = 0L
     private var accumulatedPlayMs: Long = 0L
     private var countedThisSession: Boolean = false
+    private var storyUnlockedThisSession: Boolean = false
 
     private val _state = MutableStateFlow(buildInitialState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -107,19 +117,41 @@ class PlayerController(
         }
         val (volume, muted, lastPositive) = repository.loadVolumeState()
         val (showLyrics, showTranslation, showRomaji) = repository.loadLyricVisibility()
+        val unlockedChapters = repository.loadUnlockedChapters()
+        val storyRecords = repository.loadStoryUnlockRecords()
+        val theme451Unlocked = repository.loadTheme451Unlocked() || StoryData.isAllTenChaptersUnlocked(unlockedChapters)
+        if (theme451Unlocked && !repository.loadTheme451Unlocked()) {
+            repository.saveTheme451Unlocked(true)
+        }
+        val savedTheme = repository.loadThemePreset()
+        val effectiveTheme = if (savedTheme == ThemePreset.FIRE_451 && !theme451Unlocked) {
+            ThemePreset.RAIN_CAPPUCCINO
+        } else {
+            savedTheme
+        }
+        val (seekPlayedHex, seekRemainingHex) = repository.loadSeekCustomColors()
         return PlayerUiState(
             tracks = tracks,
             playlists = repository.loadPlaylists(),
             bookmarks = repository.loadBookmarks(),
-            unlockedChapterIds = repository.loadUnlockedChapters(),
+            unlockedChapterIds = unlockedChapters,
+            storyUnlockRecords = storyRecords,
+            theme451Unlocked = theme451Unlocked,
             galleryItems = repository.loadGalleryItems(),
+            favoriteReleaseIds = repository.loadFavoriteReleaseIds(),
+            manualCatalogAssignments = repository.loadManualCatalogAssignments(),
+            catalogExclusions = repository.loadCatalogExclusions(),
+            catalogTrackMvLinks = repository.loadCatalogTrackMvLinks(),
             currentTrackId = restoredTrack?.id,
             queueIds = restoredQueue,
             isPlaying = false,
             positionMs = if (restoredTrack != null) savedPos else 0L,
             durationMs = restoredTrack?.durationMs?.takeIf { it > 0L } ?: 0L,
             currentLyrics = restoredTrack?.let { loadLyricsWithFallback(it) },
-            themePreset = repository.loadThemePreset(),
+            themePreset = effectiveTheme,
+            seekThumbPreset = repository.loadSeekThumbPreset(),
+            seekPlayedColorHex = seekPlayedHex,
+            seekRemainingColorHex = seekRemainingHex,
             appLanguage = repository.loadAppLanguage(),
             themeEffectsEnabled = repository.loadThemeEffectsEnabled(),
             playbackScene = repository.loadPlaybackScene(),
@@ -299,6 +331,18 @@ class PlayerController(
     fun playTrack(trackId: String, queue: List<String>? = null, startPositionMs: Long = 0L) {
         val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
         val gen = loadGeneration.incrementAndGet()
+        // Lazy online catalog placeholder queued by Play Album (C08/C09)
+        if (track.uri.startsWith("online://catalog/")) {
+            val rest = track.uri.removePrefix("online://catalog/")
+            val releaseId = rest.substringBefore("/")
+            val encodedTitle = rest.substringAfter("/", "")
+            val decodedTitle = runCatching { URLDecoder.decode(encodedTitle, "UTF-8") }.getOrDefault(track.title)
+            val release = CatalogData.releases.firstOrNull { it.id == releaseId }
+            if (release != null) {
+                playCatalogTrackOnline(release, decodedTitle, queueOverride = queue, placeholderTrackId = track.id, generationOverride = gen)
+                return
+            }
+        }
         // If this is an online track (canonical online:// URI or legacy online track ID without cached stream),
         // dynamically resolve a fresh playable stream URL so expired URLs always recover cleanly.
         if (track.uri.startsWith("online://")) {
@@ -342,12 +386,8 @@ class PlayerController(
             repository.saveLastPlayback(track.id, startPositionMs)
             repository.saveLastQueueIds(nextQueue)
         }
-        // Playing a track belonging to a story chapter unlocks that chapter automatically.
-        val matchingChapters = StoryData.chapters.filter { ch ->
-            ch.releaseId == track.releaseId || ch.keyTracks.any { track.title.lowercase().contains(it.lowercase()) }
-        }
-        matchingChapters.forEach { repository.unlockChapter(it.id) }
-        val updatedUnlocked = if (matchingChapters.isNotEmpty()) repository.loadUnlockedChapters() else _state.value.unlockedChapterIds
+        // K02: Story chapters now unlock via real listening duration (35%, 8–30s) in recordPlaybackTick(),
+        // never instantaneously on track click.
         val refreshedTracks = repository.loadTracks()
         _state.update {
             it.copy(
@@ -358,7 +398,6 @@ class PlayerController(
                 positionMs = startPositionMs,
                 durationMs = if (track.durationMs > 0L) track.durationMs else 240_000L,
                 currentLyrics = lyrics,
-                unlockedChapterIds = updatedUnlocked,
                 onlineLyricResults = emptyList(),
                 activeOnlinePlatform = parseOnlineTrackStub(track)?.platform,
                 audioPlayGeneration = it.audioPlayGeneration + 1L,
@@ -460,6 +499,7 @@ class PlayerController(
         lastSyncPositionMs = startPositionMs
         accumulatedPlayMs = 0L
         countedThisSession = false
+        storyUnlockedThisSession = false
     }
 
     fun recordPlaybackTick(elapsedMs: Long, durationMs: Long) {
@@ -467,17 +507,68 @@ class PlayerController(
         if (activeSessionTrackId != trackId) {
             resetPlayCountSession(trackId, _state.value.positionMs)
         }
-        if (countedThisSession || elapsedMs <= 0L) return
+        if (elapsedMs <= 0L) return
         accumulatedPlayMs += elapsedMs
         val effectiveDuration = if (durationMs > 0L) durationMs else _state.value.durationMs
         if (effectiveDuration <= 0L) return
-        val thresholdMs = min(30_000L, (effectiveDuration / 2L).coerceAtLeast(1_000L))
-        if (accumulatedPlayMs >= thresholdMs) {
-            countedThisSession = true
-            val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
-            val updated = track.copy(playCount = track.playCount + 1)
-            repository.upsertTrack(updated)
-            _state.update { it.copy(tracks = repository.loadTracks()) }
+
+        // D13: Real play count threshold = min(30s, duration/2)
+        if (!countedThisSession) {
+            val countThresholdMs = min(30_000L, (effectiveDuration / 2L).coerceAtLeast(1_000L))
+            if (accumulatedPlayMs >= countThresholdMs) {
+                countedThisSession = true
+                val track = _state.value.tracks.firstOrNull { it.id == trackId }
+                if (track != null) {
+                    repository.upsertTrack(track.copy(playCount = track.playCount + 1))
+                    _state.update { it.copy(tracks = repository.loadTracks()) }
+                }
+            }
+        }
+
+        // K02 & K05: Story chapter real listening unlock threshold = clamp(duration * 35%, 8s..30s)
+        if (!storyUnlockedThisSession) {
+            val storyThresholdMs = StoryData.unlockThresholdMs(effectiveDuration)
+            if (accumulatedPlayMs >= storyThresholdMs) {
+                storyUnlockedThisSession = true
+                val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
+                val matching = StoryData.matchingChaptersForTrack(track.title, track.releaseId)
+                if (matching.isNotEmpty()) {
+                    val existing = _state.value.unlockedChapterIds
+                    val newlyUnlocked = matching.filter { it.id !in existing }
+                    if (newlyUnlocked.isNotEmpty()) {
+                        val stamp = SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
+                        newlyUnlocked.forEach { ch ->
+                            repository.saveStoryUnlockRecord(
+                                StoryUnlockRecord(
+                                    chapterId = ch.id,
+                                    unlockedAt = stamp,
+                                    triggerSongTitle = track.title,
+                                ),
+                            )
+                        }
+                        val allUnlocked = repository.loadUnlockedChapters()
+                        val allRecords = repository.loadStoryUnlockRecords()
+                        val was451 = _state.value.theme451Unlocked
+                        val now451 = was451 || StoryData.isAllTenChaptersUnlocked(allUnlocked)
+                        if (now451 && !was451) {
+                            repository.saveTheme451Unlocked(true)
+                        }
+                        val status = if (now451 && !was451) {
+                            "已集齐全部 10 篇故事！隐藏主题「451」已永久解锁"
+                        } else {
+                            "拾得新篇章 · ${newlyUnlocked.first().title}"
+                        }
+                        _state.update {
+                            it.copy(
+                                unlockedChapterIds = allUnlocked,
+                                storyUnlockRecords = allRecords,
+                                theme451Unlocked = now451,
+                                statusMessage = status,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -526,8 +617,256 @@ class PlayerController(
     }
 
     fun setThemePreset(preset: ThemePreset) {
+        if (preset == ThemePreset.FIRE_451 && !_state.value.theme451Unlocked) {
+            _state.update { it.copy(statusMessage = "集齐全部 10 篇故事后可解锁隐藏主题 451") }
+            return
+        }
         repository.saveThemePreset(preset)
         _state.update { it.copy(themePreset = preset) }
+    }
+
+    fun setSeekThumbPreset(preset: SeekThumbPreset) {
+        repository.saveSeekThumbPreset(preset)
+        _state.update { it.copy(seekThumbPreset = preset) }
+    }
+
+    fun setSeekCustomColors(playedHex: String, remainingHex: String) {
+        repository.saveSeekCustomColors(playedHex, remainingHex)
+        _state.update { it.copy(seekPlayedColorHex = playedHex.trim(), seekRemainingColorHex = remainingHex.trim()) }
+    }
+
+    fun resetSeekCustomColors() {
+        repository.saveSeekCustomColors("", "")
+        _state.update { it.copy(seekPlayedColorHex = "", seekRemainingColorHex = "") }
+    }
+
+    fun resetStoryProgress() {
+        // K04 & K05: Clearing chapter unlock stamps NEVER revokes a permanently unlocked 451 theme.
+        val keep451 = _state.value.theme451Unlocked || StoryData.isAllTenChaptersUnlocked(_state.value.unlockedChapterIds)
+        if (keep451) {
+            repository.saveTheme451Unlocked(true)
+        }
+        repository.resetStoryUnlockProgress()
+        storyUnlockedThisSession = false
+        _state.update {
+            it.copy(
+                unlockedChapterIds = emptySet(),
+                storyUnlockRecords = emptyMap(),
+                theme451Unlocked = keep451,
+                skipStoryLock = false,
+                statusMessage = "已重置故事探索进度",
+            )
+        }
+    }
+
+    // ---- Wave 2 Catalog Actions (C03, C07, C08, C09, C10, C12) ----
+
+    fun toggleFavoriteRelease(releaseId: String) {
+        val next = _state.value.favoriteReleaseIds.toMutableSet()
+        if (!next.add(releaseId)) next.remove(releaseId)
+        repository.saveFavoriteReleaseIds(next)
+        _state.update { it.copy(favoriteReleaseIds = next) }
+    }
+
+    fun toggleCatalogFavoritesOnly() {
+        _state.update { it.copy(catalogFavoritesOnly = !it.catalogFavoritesOnly) }
+    }
+
+    fun assignTrackToCatalogSlot(trackId: String, releaseId: String, trackTitle: String) {
+        val nextAssign = _state.value.manualCatalogAssignments.toMutableMap()
+        nextAssign[trackId] = CatalogData.assignmentKey(releaseId, trackTitle)
+        val nextExcl = _state.value.catalogExclusions.filterNot { it.startsWith("$trackId::") }.toSet()
+        repository.saveManualCatalogAssignments(nextAssign)
+        repository.saveCatalogExclusions(nextExcl)
+        _state.value.tracks.firstOrNull { it.id == trackId }?.let { track ->
+            repository.upsertTrack(track.copy(releaseId = releaseId))
+        }
+        _state.update {
+            it.copy(
+                tracks = repository.loadTracks(),
+                manualCatalogAssignments = nextAssign,
+                catalogExclusions = nextExcl,
+                statusMessage = "已手动归类到《${CatalogData.displayCatalogTitle(trackTitle)}》",
+            )
+        }
+    }
+
+    fun excludeTrackFromCatalogSlot(trackId: String, releaseId: String, trackTitle: String) {
+        val nextAssign = _state.value.manualCatalogAssignments.toMutableMap()
+        if (nextAssign[trackId] == CatalogData.assignmentKey(releaseId, trackTitle)) {
+            nextAssign.remove(trackId)
+        }
+        val nextExcl = _state.value.catalogExclusions + CatalogData.exclusionKey(trackId, releaseId, trackTitle)
+        repository.saveManualCatalogAssignments(nextAssign)
+        repository.saveCatalogExclusions(nextExcl)
+        _state.update {
+            it.copy(
+                manualCatalogAssignments = nextAssign,
+                catalogExclusions = nextExcl,
+                statusMessage = "已排除此曲目的作品匹配",
+            )
+        }
+    }
+
+    fun restoreAutoMatchForTrack(trackId: String) {
+        val nextAssign = _state.value.manualCatalogAssignments - trackId
+        val nextExcl = _state.value.catalogExclusions.filterNot { it.startsWith("$trackId::") }.toSet()
+        repository.saveManualCatalogAssignments(nextAssign)
+        repository.saveCatalogExclusions(nextExcl)
+        _state.update {
+            it.copy(
+                manualCatalogAssignments = nextAssign,
+                catalogExclusions = nextExcl,
+                statusMessage = "已恢复自动匹配",
+            )
+        }
+    }
+
+    fun bindCatalogTrackMv(releaseId: String, trackTitle: String, mvId: String?) {
+        val key = CatalogData.assignmentKey(releaseId, trackTitle)
+        val next = _state.value.catalogTrackMvLinks.toMutableMap()
+        if (mvId.isNullOrBlank()) next.remove(key) else next[key] = mvId
+        repository.saveCatalogTrackMvLinks(next)
+        _state.update {
+            it.copy(
+                catalogTrackMvLinks = next,
+                statusMessage = if (mvId.isNullOrBlank()) "已解除曲目 MV 绑定" else "已绑定本地 MV",
+            )
+        }
+    }
+
+    fun addReleaseMatchedTracksToPlaylist(releaseId: String, playlistId: String) {
+        val release = CatalogData.releases.firstOrNull { it.id == releaseId } ?: return
+        val playlist = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val matchedIds = release.tracks.mapNotNull { slot ->
+            CatalogData.matchingTracks(
+                tracks = _state.value.tracks,
+                release = release,
+                trackTitle = slot,
+                manualAssignments = _state.value.manualCatalogAssignments,
+                exclusions = _state.value.catalogExclusions,
+            ).firstOrNull()?.id
+        }.distinct()
+        if (matchedIds.isEmpty()) {
+            _state.update { it.copy(statusMessage = "该作品暂无已匹配的本地曲目") }
+            return
+        }
+        val merged = (playlist.trackIds + matchedIds).distinct()
+        val addedCount = merged.size - playlist.trackIds.size
+        repository.upsertPlaylist(playlist.copy(trackIds = merged))
+        _state.update {
+            it.copy(
+                playlists = repository.loadPlaylists(),
+                statusMessage = "已将 $addedCount 首本地曲目加入「${playlist.name}」",
+            )
+        }
+    }
+
+    fun playCatalogRelease(release: YorushikaRelease, startIndex: Int = 0) {
+        if (release.tracks.isEmpty()) return
+        val existingTracks = _state.value.tracks
+        val queueIds = mutableListOf<String>()
+        val newPlaceholders = mutableListOf<MediaTrack>()
+        for ((idx, slot) in release.tracks.withIndex()) {
+            val local = CatalogData.matchingTracks(
+                tracks = existingTracks,
+                release = release,
+                trackTitle = slot,
+                manualAssignments = _state.value.manualCatalogAssignments,
+                exclusions = _state.value.catalogExclusions,
+            ).firstOrNull()
+            if (local != null) {
+                queueIds += local.id
+            } else {
+                val placeholderId = "catalog:${release.id}:$idx"
+                if (existingTracks.none { it.id == placeholderId }) {
+                    val encoded = URLEncoder.encode(slot, "UTF-8")
+                    newPlaceholders += MediaTrack(
+                        id = placeholderId,
+                        title = CatalogData.displayCatalogTitle(slot),
+                        artist = release.artist.ifBlank { "ヨルシカ" },
+                        album = release.title,
+                        uri = "online://catalog/${release.id}/$encoded",
+                        durationMs = 240_000L,
+                        releaseId = release.id,
+                        coverUrl = release.coverUrl,
+                    )
+                }
+                queueIds += placeholderId
+            }
+        }
+        if (newPlaceholders.isNotEmpty()) {
+            repository.upsertTracks(newPlaceholders)
+            _state.update { it.copy(tracks = repository.loadTracks()) }
+        }
+        val targetIdx = startIndex.coerceIn(0, queueIds.lastIndex)
+        playTrack(queueIds[targetIdx], queue = queueIds)
+    }
+
+    fun playCatalogTrackOnline(
+        release: YorushikaRelease,
+        trackTitle: String,
+        queueOverride: List<String>? = null,
+        placeholderTrackId: String? = null,
+        generationOverride: Long? = null,
+    ) {
+        val gen = generationOverride ?: loadGeneration.incrementAndGet()
+        val displayTitle = CatalogData.displayCatalogTitle(trackTitle)
+        val artistHint = release.artist.ifBlank { "ヨルシカ" }
+        _state.update { it.copy(onlineLoading = true, statusMessage = "正在多平台找源：《$displayTitle》…") }
+        val order = SourceRouting.normalizeOrder(_state.value.sourcePriority)
+        var bestCandidate: OnlineTrack? = null
+        for (platform in order) {
+            val results = runCatching {
+                onlineMusicService.searchTracks(platform, "$artistHint $displayTitle")
+            }.getOrDefault(emptyList()).ifEmpty {
+                runCatching { onlineMusicService.searchTracks(platform, displayTitle) }.getOrDefault(emptyList())
+            }
+            val exact = results.firstOrNull { CatalogData.sameSongTitle(it.title, trackTitle) } ?: results.firstOrNull()
+            if (exact != null) {
+                bestCandidate = exact
+                break
+            }
+        }
+        if (loadGeneration.get() != gen) return
+        if (bestCandidate == null) {
+            _state.update { it.copy(onlineLoading = false, statusMessage = "三平台暂未检索到《$displayTitle》") }
+            return
+        }
+        val resolvedQueue = queueOverride?.map { id ->
+            if (placeholderTrackId != null && id == placeholderTrackId) bestCandidate.id else id
+        }
+        playOnlineTrackWithFailover(
+            track = bestCandidate.copy(
+                album = bestCandidate.album.ifBlank { release.title },
+                coverUrl = bestCandidate.coverUrl.ifBlank { release.coverUrl },
+            ),
+            queueOverride = resolvedQueue,
+            generationOverride = gen,
+        )
+    }
+
+    fun playSongByTitle(songTitle: String, releaseId: String? = null) {
+        val release = releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
+            ?: CatalogData.releases.firstOrNull { r -> r.tracks.any { CatalogData.sameSongTitle(it, songTitle) } }
+        val matched = if (release != null) {
+            CatalogData.matchingTracks(
+                tracks = _state.value.tracks,
+                release = release,
+                trackTitle = songTitle,
+                manualAssignments = _state.value.manualCatalogAssignments,
+                exclusions = _state.value.catalogExclusions,
+            ).firstOrNull()
+        } else {
+            _state.value.tracks.firstOrNull { CatalogData.sameSongTitle(it.title, songTitle) }
+        }
+        if (matched != null) {
+            playTrack(matched.id)
+        } else if (release != null) {
+            playCatalogTrackOnline(release, songTitle)
+        } else {
+            _state.update { it.copy(statusMessage = "未找到《$songTitle》") }
+        }
     }
 
     fun toggleRememberProgress(enabled: Boolean) {
@@ -734,16 +1073,42 @@ class PlayerController(
     }
 
     fun importGalleryImage(title: String, uri: String) {
-        val item = GalleryItem(
-            id = "user-${UUID.randomUUID()}",
-            title = title.substringBeforeLast('.').ifBlank { "我的收藏" },
-            subtitle = "本地收藏图片",
-            category = "我的收藏",
-            imageUri = uri,
-            favorite = true,
-        )
-        repository.upsertGalleryItem(item)
-        _state.update { it.copy(galleryItems = repository.loadGalleryItems(), statusMessage = "已添加到画廊收藏") }
+        importGalleryImages(listOf(title to uri))
+    }
+
+    fun importGalleryImages(entries: List<Pair<String, String>>) {
+        if (entries.isEmpty()) return
+        entries.forEach { (title, uri) ->
+            val item = GalleryItem(
+                id = "user-${UUID.randomUUID()}",
+                title = title.substringBeforeLast('.').ifBlank { "我的收藏" },
+                subtitle = "本地收藏图片",
+                category = "同人图",
+                room = GalleryRoom.FANART,
+                imageUri = uri,
+                favorite = true,
+            )
+            repository.upsertGalleryItem(item)
+        }
+        _state.update {
+            it.copy(
+                galleryItems = repository.loadGalleryItems(),
+                statusMessage = "已添加 ${entries.size} 张图片到画廊",
+            )
+        }
+    }
+
+    fun renameGalleryItem(itemId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        val item = _state.value.galleryItems.firstOrNull { it.id == itemId } ?: return
+        repository.upsertGalleryItem(item.copy(title = clean))
+        _state.update { it.copy(galleryItems = repository.loadGalleryItems(), statusMessage = "已重命名为「$clean」") }
+    }
+
+    fun deleteGalleryItem(itemId: String) {
+        repository.deleteGalleryItem(itemId)
+        _state.update { it.copy(galleryItems = repository.loadGalleryItems(), statusMessage = "已从画廊移除") }
     }
 
     fun searchOnlineLyricsForCurrent() {

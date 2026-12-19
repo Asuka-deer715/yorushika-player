@@ -3,6 +3,7 @@ package com.yorushika.player.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
@@ -25,26 +26,43 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Lightweight two-tier (in-memory LRU + app cacheDir disk) square cover image loader for remote
- * album & playlist artwork without requiring extra network image libraries.
+ * Lightweight two-tier (in-memory LRU + app cacheDir disk) image loader supporting both
+ * remote HTTP(S) official cover URLs and local content:// / file:// gallery image URIs.
  */
 object RemoteCoverCache {
-    private val memoryCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val memoryCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun peekMemory(url: String): Bitmap? = memoryCache.get(url)
+    fun peekMemory(key: String): Bitmap? = memoryCache.get(key)
 
     fun loadSync(context: Context, rawUrl: String, maxSizePx: Int = 512): Bitmap? {
         val url = rawUrl.trim()
+        if (url.isEmpty()) return null
+        val cacheKey = "$url#$maxSizePx"
+        memoryCache.get(cacheKey)?.let { return it }
+
+        // Local Android SAF content:// or file:// URI (fixes Android Gallery L05)
+        if (url.startsWith("content://") || url.startsWith("file://") || url.startsWith("/")) {
+            val bytes = runCatching {
+                when {
+                    url.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(url))?.use { it.readBytes() }
+                    url.startsWith("file://") -> File(Uri.parse(url).path.orEmpty()).takeIf { it.exists() }?.readBytes()
+                    else -> File(url).takeIf { it.exists() }?.readBytes()
+                }
+            }.getOrNull() ?: return null
+            val bitmap = decodeSampled(bytes, maxSizePx) ?: return null
+            memoryCache.put(cacheKey, bitmap)
+            return bitmap
+        }
+
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-        memoryCache.get(url)?.let { return it }
 
         val cacheDir = File(context.cacheDir, "covers").apply { mkdirs() }
         val file = File(cacheDir, hashKey(url) + ".img")
         if (file.exists() && file.length() > 0L) {
             decodeSampled(file.readBytes(), maxSizePx)?.let { bmp ->
-                memoryCache.put(url, bmp)
+                memoryCache.put(cacheKey, bmp)
                 return bmp
             }
         }
@@ -69,7 +87,7 @@ object RemoteCoverCache {
 
         val bitmap = decodeSampled(bytes, maxSizePx) ?: return null
         runCatching { file.writeBytes(bytes) }
-        memoryCache.put(url, bitmap)
+        memoryCache.put(cacheKey, bitmap)
         return bitmap
     }
 
@@ -92,8 +110,8 @@ object RemoteCoverCache {
 }
 
 /**
- * Renders a sharp square cover image: prefers remote [coverUrl] (with LRU + disk cache) and falls
- * back seamlessly to local release artwork [fallbackCoverKey].
+ * Renders a sharp cover/gallery artwork: prefers [coverUrl] (http/https/content/file URI with
+ * LRU + disk cache) and falls back seamlessly to bundled [fallbackCoverKey].
  */
 @Composable
 fun SquareCoverArtwork(
@@ -102,16 +120,22 @@ fun SquareCoverArtwork(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     maxSizePx: Int = 512,
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     val cleanUrl = coverUrl?.trim().orEmpty()
-    val hasRemote = cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")
+    val hasDynamicSource = cleanUrl.startsWith("http://") ||
+        cleanUrl.startsWith("https://") ||
+        cleanUrl.startsWith("content://") ||
+        cleanUrl.startsWith("file://") ||
+        cleanUrl.startsWith("/")
+    val cacheKey = "$cleanUrl#$maxSizePx"
     val context = LocalContext.current
-    var bitmap by remember(cleanUrl) {
-        mutableStateOf(if (hasRemote) RemoteCoverCache.peekMemory(cleanUrl) else null)
+    var bitmap by remember(cacheKey) {
+        mutableStateOf(if (hasDynamicSource) RemoteCoverCache.peekMemory(cacheKey) else null)
     }
 
-    if (hasRemote && bitmap == null) {
-        LaunchedEffect(cleanUrl) {
+    if (hasDynamicSource && bitmap == null) {
+        LaunchedEffect(cacheKey) {
             val loaded = withContext(Dispatchers.IO) {
                 RemoteCoverCache.loadSync(context, cleanUrl, maxSizePx)
             }
@@ -126,14 +150,14 @@ fun SquareCoverArtwork(
         Image(
             bitmap = loadedBitmap.asImageBitmap(),
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             modifier = modifier,
         )
     } else {
         Image(
             painter = painterResource(coverDrawableForKey(fallbackCoverKey)),
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             modifier = modifier,
         )
     }

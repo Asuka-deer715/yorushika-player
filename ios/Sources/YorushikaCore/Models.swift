@@ -34,17 +34,43 @@ public enum PlaybackMode: String, CaseIterable, Codable, Sendable {
 public enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
     case rainCappuccino
     case paperLight
-    case moonlightDark
+    case charcoalDark
     case sakuraSpring
+    case moonlightDark
+    case makeinu
+    case manuscript
+    case tsuki
+    case fire451
 
     public var id: String { rawValue }
+
+    public var isHiddenUntilUnlocked: Bool { self == .fire451 }
+
+    public var previewHexColors: [UInt32] {
+        switch self {
+        case .rainCappuccino: return [0xF7F0E5, 0xE5EEED, 0x86563B, 0x3E494B]
+        case .paperLight: return [0xF5F5F1, 0xFFFFFF, 0x356D8B, 0x202C35]
+        case .charcoalDark: return [0x1C1D20, 0x26282C, 0xC9B18B, 0xEEEAE3]
+        case .sakuraSpring: return [0xE9DED8, 0xD8C5C2, 0x873B53, 0x302D34]
+        case .moonlightDark: return [0x192630, 0x233540, 0x97C8CF, 0xE5ECEB]
+        case .makeinu: return [0xF2ECE2, 0xE8DFD1, 0xA66336, 0x231C17]
+        case .manuscript: return [0xDFD7D2, 0xEBE4E0, 0x8E4C5C, 0x24272C]
+        case .tsuki: return [0x0E1D42, 0x152857, 0xF3E4A2, 0xF4ECD4]
+        case .fire451: return [0x120E0F, 0x1D1618, 0xE64A4F, 0xECE7DF]
+        }
+    }
 
     public var label: String {
         switch self {
         case .rainCappuccino: return "Rain with Cappuccino"
-        case .paperLight: return "稿纸晨雾"
-        case .moonlightDark: return "月光海"
-        case .sakuraSpring: return "春日樱色"
+        case .paperLight: return "暖白 · Paper"
+        case .charcoalDark: return "柔黑 · Charcoal"
+        case .sakuraSpring: return "春泥棒 · 春日樱色"
+        case .moonlightDark: return "蓝调夜色 · Blue Hour"
+        case .makeinu: return "負け犬にアンコールはいらない"
+        case .manuscript: return "原稿墨流 · 手书文字流"
+        case .tsuki: return "月を歩いている"
+        case .fire451: return "451 · 紙が燃える温度"
         }
     }
 
@@ -52,10 +78,25 @@ public enum ThemePreset: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .rainCappuccino: return "浅色 · 奶咖雨雾"
         case .paperLight: return "浅色 · 温暖信纸"
-        case .moonlightDark: return "深色 · 静谧夜色"
+        case .charcoalDark: return "深色 · 炭墨微光"
         case .sakuraSpring: return "浅色 · 柔粉花瓣"
+        case .moonlightDark: return "深色 · 静谧夜色"
+        case .makeinu: return "浅色 · 复古胶片"
+        case .manuscript: return "浅色 · 素宣稿纸"
+        case .tsuki: return "深色 · 月夜童话"
+        case .fire451: return "隐藏 · 灼焰书页"
         }
     }
+}
+
+public enum SeekThumbPreset: String, CaseIterable, Codable, Identifiable, Sendable {
+    case defaultDot
+    case yorushikaMark
+    case sakuraPetal
+    case crescentMoon
+    case vinyl
+
+    public var id: String { rawValue }
 }
 
 public enum PortraitDefaultPage: String, CaseIterable, Codable, Sendable {
@@ -117,7 +158,9 @@ public enum ReleaseCategory: String, CaseIterable, Codable, Identifiable, Sendab
     case band
     case nbuna
     case suis
-    case collab
+    case collabN
+    case collabS
+    case other
 
     public var id: String { rawValue }
 
@@ -127,9 +170,35 @@ public enum ReleaseCategory: String, CaseIterable, Codable, Identifiable, Sendab
         case .band: return "ヨルシカ"
         case .nbuna: return "n-buna"
         case .suis: return "suis"
-        case .collab: return "合作"
+        case .collabN: return "合作曲(n)"
+        case .collabS: return "合作曲(s)"
+        case .other: return "其他"
         }
     }
+}
+
+public enum GalleryRoom: String, CaseIterable, Codable, Identifiable, Sendable {
+    case favorites
+    case fanart
+    case officialCovers
+    case collaborations
+    case exhibitions
+
+    public var id: String { rawValue }
+}
+
+public enum BookshelfCategory: String, CaseIterable, Codable, Identifiable, Sendable {
+    case all
+    case foreign
+    case japan
+    case poetry
+
+    public var id: String { rawValue }
+}
+
+public enum BookshelfViewMode: String, CaseIterable, Codable, Sendable {
+    case cards
+    case spines
 }
 
 public enum LyricTrackType: String, CaseIterable, Codable, Sendable {
@@ -195,6 +264,7 @@ public enum PlaybackScene: String, CaseIterable, Codable, Identifiable, Sendable
 public enum CatalogViewMode: String, CaseIterable, Codable, Sendable {
     case list = "列表"
     case bookshelf = "书架"
+    case timeline = "时间线"
 }
 
 public enum PlaylistSortMode: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -599,15 +669,28 @@ public struct LyricBookmark: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct StorySourceLink: Hashable, Codable, Sendable {
+    public let label: String
+    public let url: String
+
+    public init(label: String, url: String) {
+        self.label = label
+        self.url = url
+    }
+}
+
 public struct StoryChapter: Identifiable, Hashable, Sendable {
     public let id: String
     public let era: String
     public let title: String
     public let subtitle: String
     public let summary: String
+    public let additionalNote: String
+    public let cautionNote: String
     public let letterExcerpt: String
     public let releaseId: String
     public let keyTracks: [String]
+    public let sourceLinks: [StorySourceLink]
 
     public init(
         id: String,
@@ -615,29 +698,98 @@ public struct StoryChapter: Identifiable, Hashable, Sendable {
         title: String,
         subtitle: String,
         summary: String,
+        additionalNote: String = "",
+        cautionNote: String = "",
         letterExcerpt: String,
         releaseId: String,
-        keyTracks: [String]
+        keyTracks: [String],
+        sourceLinks: [StorySourceLink] = []
     ) {
         self.id = id
         self.era = era
         self.title = title
         self.subtitle = subtitle
         self.summary = summary
+        self.additionalNote = additionalNote
+        self.cautionNote = cautionNote
         self.letterExcerpt = letterExcerpt
         self.releaseId = releaseId
         self.keyTracks = keyTracks
+        self.sourceLinks = sourceLinks
+    }
+}
+
+public struct StoryUnlockRecord: Codable, Equatable, Sendable {
+    public let chapterId: String
+    public let unlockedAt: String
+    public let triggerSongTitle: String
+
+    public init(chapterId: String, unlockedAt: String, triggerSongTitle: String) {
+        self.chapterId = chapterId
+        self.unlockedAt = unlockedAt
+        self.triggerSongTitle = triggerSongTitle
+    }
+}
+
+public struct BookshelfEntry: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let no: String
+    public let category: BookshelfCategory
+    public let bookTitle: String
+    public let originalTitle: String
+    public let author: String
+    public let songTitle: String
+    public let albumTitle: String
+    public let releaseId: String
+    public let spineColorHex: String
+    public let lyricExcerpt: String
+    public let synopsis: String
+    public let coverUrl: String
+
+    public init(
+        id: String,
+        no: String,
+        category: BookshelfCategory,
+        bookTitle: String,
+        originalTitle: String,
+        author: String,
+        songTitle: String,
+        albumTitle: String,
+        releaseId: String,
+        spineColorHex: String,
+        lyricExcerpt: String,
+        synopsis: String,
+        coverUrl: String = ""
+    ) {
+        self.id = id
+        self.no = no
+        self.category = category
+        self.bookTitle = bookTitle
+        self.originalTitle = originalTitle
+        self.author = author
+        self.songTitle = songTitle
+        self.albumTitle = albumTitle
+        self.releaseId = releaseId
+        self.spineColorHex = spineColorHex
+        self.lyricExcerpt = lyricExcerpt
+        self.synopsis = synopsis
+        self.coverUrl = coverUrl
     }
 }
 
 public struct GalleryItem: Identifiable, Codable, Equatable, Sendable {
     public let id: String
-    public let title: String
+    public var title: String
     public let subtitle: String
     public let category: String
+    public let room: GalleryRoom
     public let coverAssetName: String?
     public let localImagePath: String?
+    public let remoteUrl: String
     public let releaseId: String?
+    public let linkedTrackTitle: String
+    public let credit: String
+    public let sourceUrl: String
     public var favorite: Bool
 
     public init(
@@ -645,19 +797,46 @@ public struct GalleryItem: Identifiable, Codable, Equatable, Sendable {
         title: String,
         subtitle: String,
         category: String,
+        room: GalleryRoom = .officialCovers,
         coverAssetName: String? = nil,
         localImagePath: String? = nil,
+        remoteUrl: String = "",
         releaseId: String? = nil,
+        linkedTrackTitle: String = "",
+        credit: String = "",
+        sourceUrl: String = "",
         favorite: Bool = false
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.category = category
+        self.room = room
         self.coverAssetName = coverAssetName
         self.localImagePath = localImagePath
+        self.remoteUrl = remoteUrl
         self.releaseId = releaseId
+        self.linkedTrackTitle = linkedTrackTitle
+        self.credit = credit
+        self.sourceUrl = sourceUrl
         self.favorite = favorite
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? ""
+        category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
+        localImagePath = try c.decodeIfPresent(String.self, forKey: .localImagePath)
+        room = try c.decodeIfPresent(GalleryRoom.self, forKey: .room) ?? ((localImagePath != nil) ? .fanart : .officialCovers)
+        coverAssetName = try c.decodeIfPresent(String.self, forKey: .coverAssetName)
+        remoteUrl = try c.decodeIfPresent(String.self, forKey: .remoteUrl) ?? ""
+        releaseId = try c.decodeIfPresent(String.self, forKey: .releaseId)
+        linkedTrackTitle = try c.decodeIfPresent(String.self, forKey: .linkedTrackTitle) ?? ""
+        credit = try c.decodeIfPresent(String.self, forKey: .credit) ?? ""
+        sourceUrl = try c.decodeIfPresent(String.self, forKey: .sourceUrl) ?? ""
+        favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
     }
 }
 
@@ -739,10 +918,15 @@ public struct YorushikaRelease: Identifiable, Hashable, Sendable {
     public let title: String
     public let romaji: String
     public let year: String
+    public let releaseDate: String
     public let kind: String
     public let category: ReleaseCategory
     public let description: String
     public let coverAssetName: String
+    public let coverUrl: String
+    public let artist: String
+    public let credit: String
+    public let sourceUrl: String
     public let tracks: [String]
 
     public init(
@@ -750,20 +934,30 @@ public struct YorushikaRelease: Identifiable, Hashable, Sendable {
         title: String,
         romaji: String,
         year: String,
+        releaseDate: String? = nil,
         kind: String,
         category: ReleaseCategory = .band,
         description: String,
         coverAssetName: String,
+        coverUrl: String = "",
+        artist: String = "ヨルシカ",
+        credit: String = "",
+        sourceUrl: String = "",
         tracks: [String]
     ) {
         self.id = id
         self.title = title
         self.romaji = romaji
         self.year = year
+        self.releaseDate = releaseDate ?? year
         self.kind = kind
         self.category = category
         self.description = description
         self.coverAssetName = coverAssetName
+        self.coverUrl = coverUrl
+        self.artist = artist
+        self.credit = credit
+        self.sourceUrl = sourceUrl
         self.tracks = tracks
     }
 }
@@ -775,9 +969,18 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
     public var lyricsByTitleCache: [String: LyricsData]
     public var bookmarks: [LyricBookmark]
     public var unlockedChapterIds: [String]
+    public var storyUnlockRecords: [String: StoryUnlockRecord]
+    public var theme451Unlocked: Bool
     public var galleryItems: [GalleryItem]
+    public var favoriteReleaseIds: [String]
+    public var manualCatalogAssignments: [String: String]
+    public var catalogExclusions: [String]
+    public var catalogTrackMvLinks: [String: String]
     public var mvItems: [MvItem]
     public var themePreset: ThemePreset
+    public var seekThumbPreset: SeekThumbPreset
+    public var seekPlayedColorHex: String
+    public var seekRemainingColorHex: String
     public var appLanguage: AppLanguage
     public var themeEffectsEnabled: Bool
     public var playbackScene: PlaybackScene
@@ -805,9 +1008,18 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         lyricsByTitleCache: [String: LyricsData] = [:],
         bookmarks: [LyricBookmark] = [],
         unlockedChapterIds: [String] = [],
+        storyUnlockRecords: [String: StoryUnlockRecord] = [:],
+        theme451Unlocked: Bool = false,
         galleryItems: [GalleryItem] = StoryData.defaultOfficialGallery,
+        favoriteReleaseIds: [String] = [],
+        manualCatalogAssignments: [String: String] = [:],
+        catalogExclusions: [String] = [],
+        catalogTrackMvLinks: [String: String] = [:],
         mvItems: [MvItem] = [],
         themePreset: ThemePreset = .rainCappuccino,
+        seekThumbPreset: SeekThumbPreset = .defaultDot,
+        seekPlayedColorHex: String = "",
+        seekRemainingColorHex: String = "",
         appLanguage: AppLanguage = .zhCN,
         themeEffectsEnabled: Bool = true,
         playbackScene: PlaybackScene = .rain,
@@ -834,9 +1046,18 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         self.lyricsByTitleCache = lyricsByTitleCache
         self.bookmarks = bookmarks
         self.unlockedChapterIds = unlockedChapterIds
+        self.storyUnlockRecords = storyUnlockRecords
+        self.theme451Unlocked = theme451Unlocked
         self.galleryItems = galleryItems
+        self.favoriteReleaseIds = favoriteReleaseIds
+        self.manualCatalogAssignments = manualCatalogAssignments
+        self.catalogExclusions = catalogExclusions
+        self.catalogTrackMvLinks = catalogTrackMvLinks
         self.mvItems = mvItems
         self.themePreset = themePreset
+        self.seekThumbPreset = seekThumbPreset
+        self.seekPlayedColorHex = seekPlayedColorHex
+        self.seekRemainingColorHex = seekRemainingColorHex
         self.appLanguage = appLanguage
         self.themeEffectsEnabled = themeEffectsEnabled
         self.playbackScene = playbackScene
@@ -866,9 +1087,18 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         lyricsByTitleCache = try c.decodeIfPresent([String: LyricsData].self, forKey: .lyricsByTitleCache) ?? [:]
         bookmarks = try c.decodeIfPresent([LyricBookmark].self, forKey: .bookmarks) ?? []
         unlockedChapterIds = try c.decodeIfPresent([String].self, forKey: .unlockedChapterIds) ?? []
+        storyUnlockRecords = try c.decodeIfPresent([String: StoryUnlockRecord].self, forKey: .storyUnlockRecords) ?? [:]
+        theme451Unlocked = try c.decodeIfPresent(Bool.self, forKey: .theme451Unlocked) ?? false
         galleryItems = try c.decodeIfPresent([GalleryItem].self, forKey: .galleryItems) ?? StoryData.defaultOfficialGallery
+        favoriteReleaseIds = try c.decodeIfPresent([String].self, forKey: .favoriteReleaseIds) ?? []
+        manualCatalogAssignments = try c.decodeIfPresent([String: String].self, forKey: .manualCatalogAssignments) ?? [:]
+        catalogExclusions = try c.decodeIfPresent([String].self, forKey: .catalogExclusions) ?? []
+        catalogTrackMvLinks = try c.decodeIfPresent([String: String].self, forKey: .catalogTrackMvLinks) ?? [:]
         mvItems = try c.decodeIfPresent([MvItem].self, forKey: .mvItems) ?? []
         themePreset = try c.decodeIfPresent(ThemePreset.self, forKey: .themePreset) ?? .rainCappuccino
+        seekThumbPreset = try c.decodeIfPresent(SeekThumbPreset.self, forKey: .seekThumbPreset) ?? .defaultDot
+        seekPlayedColorHex = try c.decodeIfPresent(String.self, forKey: .seekPlayedColorHex) ?? ""
+        seekRemainingColorHex = try c.decodeIfPresent(String.self, forKey: .seekRemainingColorHex) ?? ""
         appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .zhCN
         themeEffectsEnabled = try c.decodeIfPresent(Bool.self, forKey: .themeEffectsEnabled) ?? true
         playbackScene = try c.decodeIfPresent(PlaybackScene.self, forKey: .playbackScene) ?? .rain

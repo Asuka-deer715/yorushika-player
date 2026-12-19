@@ -91,6 +91,7 @@ import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.ui.components.PlaybackSceneBackdrop
 import com.yorushika.player.ui.components.SquareCoverArtwork
+import com.yorushika.player.ui.components.YorushikaSeekSlider
 import kotlinx.coroutines.delay
 
 @Composable
@@ -508,7 +509,7 @@ fun NowPlayingScreen(
 
                 // 直角正方形实体唱片封面
                 SquareCoverArtwork(
-                    coverUrl = track?.coverUrl,
+                    coverUrl = track?.coverUrl?.ifBlank { release?.coverUrl },
                     fallbackCoverKey = release?.coverKey,
                     contentDescription = track?.title ?: "Yorushika",
                     modifier = Modifier.size(224.dp),
@@ -739,7 +740,7 @@ fun NowPlayingScreen(
 
             val maxDuration = state.durationMs.coerceAtLeast(1L)
             val displayedPos = if (isSeeking) dragPositionMs else state.positionMs
-            Slider(
+            YorushikaSeekSlider(
                 value = displayedPos.coerceIn(0L, maxDuration).toFloat(),
                 onValueChange = {
                     isSeeking = true
@@ -752,6 +753,9 @@ fun NowPlayingScreen(
                     }
                 },
                 valueRange = 0f..maxDuration.toFloat(),
+                thumbPreset = state.seekThumbPreset,
+                playedColorHex = state.seekPlayedColorHex,
+                remainingColorHex = state.seekRemainingColorHex,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("now_playing_slider"),

@@ -15,7 +15,7 @@ import com.yorushika.player.R
 import com.yorushika.player.core.ThemePreset
 
 private val RainCappuccinoColors = lightColorScheme(
-    primary = Color(0xFF7B4B2A),
+    primary = Color(0xFF86563B),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE7DCD3),
     onPrimaryContainer = Color(0xFF3E2312),
@@ -23,13 +23,13 @@ private val RainCappuccinoColors = lightColorScheme(
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFD6E4E3),
     onSecondaryContainer = Color(0xFF223338),
-    background = Color(0xFFF4EFE6),
-    onBackground = Color(0xFF2C3437),
-    surface = Color(0xFFE3ECEB),
-    onSurface = Color(0xFF2C3437),
+    background = Color(0xFFF7F0E5),
+    onBackground = Color(0xFF3E494B),
+    surface = Color(0xFFE5EEED),
+    onSurface = Color(0xFF3E494B),
     surfaceVariant = Color(0xFFD9E4E2),
-    onSurfaceVariant = Color(0xFF5D6A6D),
-    outline = Color(0xFFC5D3D1),
+    onSurfaceVariant = Color(0xFF646F6D),
+    outline = Color(0xFFB8C8C5),
 )
 
 private val PaperLightColors = lightColorScheme(
@@ -46,44 +46,134 @@ private val PaperLightColors = lightColorScheme(
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF202C35),
     surfaceVariant = Color(0xFFECEEE9),
-    onSurfaceVariant = Color(0xFF606D77),
-    outline = Color(0xFFDADCD5),
+    onSurfaceVariant = Color(0xFF65717B),
+    outline = Color(0xFFDEDFD9),
 )
 
-private val MoonlightDarkColors = darkColorScheme(
-    primary = Color(0xFF7FB7D4),
-    onPrimary = Color(0xFF0E2430),
-    primaryContainer = Color(0xFF1E3A4A),
-    onPrimaryContainer = Color(0xFFD6ECF7),
-    secondary = Color(0xFF93AFC0),
-    onSecondary = Color(0xFF13222B),
-    secondaryContainer = Color(0xFF22303C),
-    onSecondaryContainer = Color(0xFFE2ECF1),
-    background = Color(0xFF121A21),
-    onBackground = Color(0xFFEDF2F4),
-    surface = Color(0xFF1A252F),
-    onSurface = Color(0xFFEDF2F4),
-    surfaceVariant = Color(0xFF22313E),
-    onSurfaceVariant = Color(0xFF9AAAB6),
-    outline = Color(0xFF304250),
+private val CharcoalDarkColors = darkColorScheme(
+    primary = Color(0xFFC9B18B),
+    onPrimary = Color(0xFF221D15),
+    primaryContainer = Color(0xFF3A342B),
+    onPrimaryContainer = Color(0xFFF3E6D1),
+    secondary = Color(0xFFB1B0AD),
+    onSecondary = Color(0xFF1C1D20),
+    secondaryContainer = Color(0xFF313338),
+    onSecondaryContainer = Color(0xFFEEEAE3),
+    background = Color(0xFF1C1D20),
+    onBackground = Color(0xFFEEEAE3),
+    surface = Color(0xFF26282C),
+    onSurface = Color(0xFFEEEAE3),
+    surfaceVariant = Color(0xFF313338),
+    onSurfaceVariant = Color(0xFFB1B0AD),
+    outline = Color(0xFF45474C),
 )
 
 private val SakuraSpringColors = lightColorScheme(
-    primary = Color(0xFFC86D84),
+    primary = Color(0xFF873B53),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFF7E2E7),
-    onPrimaryContainer = Color(0xFF52202E),
-    secondary = Color(0xFF8A6772),
+    primaryContainer = Color(0xFFDFCDD0),
+    onPrimaryContainer = Color(0xFF3B1522),
+    secondary = Color(0xFF6E4B55),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF3E7EA),
-    onSecondaryContainer = Color(0xFF36242A),
-    background = Color(0xFFFBF5F6),
-    onBackground = Color(0xFF332429),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF332429),
-    surfaceVariant = Color(0xFFF3E9EC),
-    onSurfaceVariant = Color(0xFF7C666E),
-    outline = Color(0xFFE7D6DC),
+    secondaryContainer = Color(0xFFE4D5D3),
+    onSecondaryContainer = Color(0xFF302D34),
+    background = Color(0xFFE9DED8),
+    onBackground = Color(0xFF302D34),
+    surface = Color(0xFFD8C5C2),
+    onSurface = Color(0xFF302D34),
+    surfaceVariant = Color(0xFFE1D2CE),
+    onSurfaceVariant = Color(0xFF5F5558),
+    outline = Color(0xFFA8908D),
+)
+
+private val MoonlightDarkColors = darkColorScheme(
+    primary = Color(0xFF97C8CF),
+    onPrimary = Color(0xFF0E232B),
+    primaryContainer = Color(0xFF2A414E),
+    onPrimaryContainer = Color(0xFFDCEFF2),
+    secondary = Color(0xFFA8BBC3),
+    onSecondary = Color(0xFF132028),
+    secondaryContainer = Color(0xFF2B3E4A),
+    onSecondaryContainer = Color(0xFFE5ECEB),
+    background = Color(0xFF192630),
+    onBackground = Color(0xFFE5ECEB),
+    surface = Color(0xFF233540),
+    onSurface = Color(0xFFE5ECEB),
+    surfaceVariant = Color(0xFF2C404D),
+    onSurfaceVariant = Color(0xFFA8BBC3),
+    outline = Color(0xFF405760),
+)
+
+private val MakeinuColors = lightColorScheme(
+    primary = Color(0xFFA66336),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE8D8C6),
+    onPrimaryContainer = Color(0xFF3D210E),
+    secondary = Color(0xFF6E6054),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE3D8C8),
+    onSecondaryContainer = Color(0xFF231C17),
+    background = Color(0xFFF2ECE2),
+    onBackground = Color(0xFF231C17),
+    surface = Color(0xFFE8DFD1),
+    onSurface = Color(0xFF231C17),
+    surfaceVariant = Color(0xFFE0D4C3),
+    onSurfaceVariant = Color(0xFF6E6054),
+    outline = Color(0xFFD6C8B6),
+)
+
+private val ManuscriptColors = lightColorScheme(
+    primary = Color(0xFF8E4C5C),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE4D5D7),
+    onPrimaryContainer = Color(0xFF3A1A22),
+    secondary = Color(0xFF665C5D),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE3DBD7),
+    onSecondaryContainer = Color(0xFF24272C),
+    background = Color(0xFFDFD7D2),
+    onBackground = Color(0xFF24272C),
+    surface = Color(0xFFEBE4E0),
+    onSurface = Color(0xFF24272C),
+    surfaceVariant = Color(0xFFE2DAD5),
+    onSurfaceVariant = Color(0xFF665C5D),
+    outline = Color(0xFFB7A8A4),
+)
+
+private val TsukiColors = darkColorScheme(
+    primary = Color(0xFFF3E4A2),
+    onPrimary = Color(0xFF141D35),
+    primaryContainer = Color(0xFF223970),
+    onPrimaryContainer = Color(0xFFF9F1CA),
+    secondary = Color(0xFF9AB2DB),
+    onSecondary = Color(0xFF0E1D42),
+    secondaryContainer = Color(0xFF1C336A),
+    onSecondaryContainer = Color(0xFFF4ECD4),
+    background = Color(0xFF0E1D42),
+    onBackground = Color(0xFFF4ECD4),
+    surface = Color(0xFF152857),
+    onSurface = Color(0xFFF4ECD4),
+    surfaceVariant = Color(0xFF1E356E),
+    onSurfaceVariant = Color(0xFF9AB2DB),
+    outline = Color(0xFF25407D),
+)
+
+private val Fire451Colors = darkColorScheme(
+    primary = Color(0xFFE64A4F),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF421C1E),
+    onPrimaryContainer = Color(0xFFFFDAD9),
+    secondary = Color(0xFFA39390),
+    onSecondary = Color(0xFF120E0F),
+    secondaryContainer = Color(0xFF2C2023),
+    onSecondaryContainer = Color(0xFFECE7DF),
+    background = Color(0xFF120E0F),
+    onBackground = Color(0xFFECE7DF),
+    surface = Color(0xFF1D1618),
+    onSurface = Color(0xFFECE7DF),
+    surfaceVariant = Color(0xFF2A2023),
+    onSurfaceVariant = Color(0xFFA39390),
+    outline = Color(0xFF3B2B2E),
 )
 
 private val YorushikaTypography = Typography(
@@ -127,6 +217,13 @@ private val YorushikaTypography = Typography(
     ),
 )
 
+fun parseHexColorOrNull(hex: String?): Color? {
+    val clean = hex?.trim()?.removePrefix("#").orEmpty()
+    if (clean.length != 6) return null
+    val rgb = clean.toLongOrNull(16) ?: return null
+    return Color(0xFF000000L or rgb)
+}
+
 @DrawableRes
 fun coverDrawableForKey(key: String?): Int = when (key) {
     "elma" -> R.drawable.cover_elma
@@ -146,8 +243,13 @@ fun YorushikaTheme(
     val colors = when (preset) {
         ThemePreset.RAIN_CAPPUCCINO -> RainCappuccinoColors
         ThemePreset.PAPER_LIGHT -> PaperLightColors
-        ThemePreset.MOONLIGHT_DARK -> MoonlightDarkColors
+        ThemePreset.CHARCOAL_DARK -> CharcoalDarkColors
         ThemePreset.SAKURA_SPRING -> SakuraSpringColors
+        ThemePreset.MOONLIGHT_DARK -> MoonlightDarkColors
+        ThemePreset.MAKEINU -> MakeinuColors
+        ThemePreset.MANUSCRIPT -> ManuscriptColors
+        ThemePreset.TSUKI -> TsukiColors
+        ThemePreset.FIRE_451 -> Fire451Colors
     }
     MaterialTheme(
         colorScheme = colors,

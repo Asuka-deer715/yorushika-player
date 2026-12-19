@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.CatalogViewMode
 import com.yorushika.player.core.GalleryItem
+import com.yorushika.player.core.GalleryRoom
 import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
@@ -16,8 +17,12 @@ import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlaybackScene
 import com.yorushika.player.core.Playlist
+import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.StoryData
+import com.yorushika.player.core.StoryUnlockRecord
 import com.yorushika.player.core.ThemePreset
+import org.json.JSONArray
+import org.json.JSONObject
 
 interface PlayerRepository {
     fun loadTracks(): List<MediaTrack>
@@ -72,6 +77,23 @@ interface PlayerRepository {
     fun saveLyricVisibility(showLyrics: Boolean, showTranslation: Boolean, showRomaji: Boolean) = Unit
     fun loadLastQueueIds(): List<String> = emptyList()
     fun saveLastQueueIds(ids: List<String>) = Unit
+    fun loadFavoriteReleaseIds(): Set<String> = emptySet()
+    fun saveFavoriteReleaseIds(ids: Set<String>) = Unit
+    fun loadManualCatalogAssignments(): Map<String, String> = emptyMap()
+    fun saveManualCatalogAssignments(map: Map<String, String>) = Unit
+    fun loadCatalogExclusions(): Set<String> = emptySet()
+    fun saveCatalogExclusions(keys: Set<String>) = Unit
+    fun loadCatalogTrackMvLinks(): Map<String, String> = emptyMap()
+    fun saveCatalogTrackMvLinks(links: Map<String, String>) = Unit
+    fun loadStoryUnlockRecords(): Map<String, StoryUnlockRecord> = emptyMap()
+    fun saveStoryUnlockRecord(record: StoryUnlockRecord) = Unit
+    fun resetStoryUnlockProgress() = Unit
+    fun loadTheme451Unlocked(): Boolean = false
+    fun saveTheme451Unlocked(unlocked: Boolean) = Unit
+    fun loadSeekThumbPreset(): SeekThumbPreset = SeekThumbPreset.DEFAULT_DOT
+    fun saveSeekThumbPreset(preset: SeekThumbPreset) = Unit
+    fun loadSeekCustomColors(): Pair<String, String> = "" to ""
+    fun saveSeekCustomColors(playedHex: String, remainingHex: String) = Unit
 }
 
 internal fun normalizeLyricsCacheKey(artist: String, title: String): String {
@@ -111,6 +133,14 @@ class InMemoryPlayerRepository(
     private var lastQueueIds: List<String> = emptyList()
     private var volumeState: Triple<Float, Boolean, Float> = Triple(0.75f, false, 0.75f)
     private var lyricVisibility: Triple<Boolean, Boolean, Boolean> = Triple(true, true, true)
+    private var favoriteReleaseIds: Set<String> = emptySet()
+    private var manualCatalogAssignments: Map<String, String> = emptyMap()
+    private var catalogExclusions: Set<String> = emptySet()
+    private var catalogTrackMvLinks: Map<String, String> = emptyMap()
+    private val storyUnlockRecords = mutableMapOf<String, StoryUnlockRecord>()
+    private var theme451Unlocked = false
+    private var seekThumbPreset = SeekThumbPreset.DEFAULT_DOT
+    private var seekCustomColors: Pair<String, String> = "" to ""
 
     override fun loadTracks(): List<MediaTrack> = tracks.values.sortedBy { it.addedAtMs }
     override fun upsertTrack(track: MediaTrack) { tracks[track.id] = track }
@@ -177,10 +207,35 @@ class InMemoryPlayerRepository(
     }
     override fun loadLastQueueIds(): List<String> = lastQueueIds
     override fun saveLastQueueIds(ids: List<String>) { lastQueueIds = ids.take(1000) }
+    override fun loadFavoriteReleaseIds(): Set<String> = favoriteReleaseIds
+    override fun saveFavoriteReleaseIds(ids: Set<String>) { favoriteReleaseIds = ids }
+    override fun loadManualCatalogAssignments(): Map<String, String> = manualCatalogAssignments
+    override fun saveManualCatalogAssignments(map: Map<String, String>) { manualCatalogAssignments = map }
+    override fun loadCatalogExclusions(): Set<String> = catalogExclusions
+    override fun saveCatalogExclusions(keys: Set<String>) { catalogExclusions = keys }
+    override fun loadCatalogTrackMvLinks(): Map<String, String> = catalogTrackMvLinks
+    override fun saveCatalogTrackMvLinks(links: Map<String, String>) { catalogTrackMvLinks = links }
+    override fun loadStoryUnlockRecords(): Map<String, StoryUnlockRecord> = storyUnlockRecords.toMap()
+    override fun saveStoryUnlockRecord(record: StoryUnlockRecord) {
+        unlockedChapters += record.chapterId
+        storyUnlockRecords[record.chapterId] = record
+    }
+    override fun resetStoryUnlockProgress() {
+        unlockedChapters.clear()
+        storyUnlockRecords.clear()
+    }
+    override fun loadTheme451Unlocked(): Boolean = theme451Unlocked
+    override fun saveTheme451Unlocked(unlocked: Boolean) { theme451Unlocked = unlocked }
+    override fun loadSeekThumbPreset(): SeekThumbPreset = seekThumbPreset
+    override fun saveSeekThumbPreset(preset: SeekThumbPreset) { seekThumbPreset = preset }
+    override fun loadSeekCustomColors(): Pair<String, String> = seekCustomColors
+    override fun saveSeekCustomColors(playedHex: String, remainingHex: String) {
+        seekCustomColors = playedHex to remainingHex
+    }
 }
 
 class SqlitePlayerRepository(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "yorushika_android.db", null, 5),
+    SQLiteOpenHelper(context.applicationContext, "yorushika_android.db", null, 6),
     PlayerRepository {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -529,8 +584,14 @@ class SqlitePlayerRepository(context: Context) :
             }
         }
         val customMap = custom.associateBy { it.id }
-        val mergedOfficial = StoryData.defaultOfficialGallery.map { customMap[it.id] ?: it }
-        val userAdded = custom.filter { item -> StoryData.defaultOfficialGallery.none { it.id == item.id } }
+        val mergedOfficial = StoryData.defaultOfficialGallery.map { official ->
+            val saved = customMap[official.id]
+            if (saved != null) official.copy(favorite = saved.favorite) else official
+        }
+        val officialIds = StoryData.defaultOfficialGallery.map { it.id }.toSet()
+        val userAdded = custom
+            .filter { it.id !in officialIds }
+            .map { item -> item.copy(room = GalleryRoom.FANART) }
         return mergedOfficial + userAdded
     }
 
@@ -738,5 +799,121 @@ class SqlitePlayerRepository(context: Context) :
 
     override fun saveLastQueueIds(ids: List<String>) {
         setPref("last_queue_ids", ids.take(1000).joinToString(","))
+    }
+
+    override fun loadFavoriteReleaseIds(): Set<String> = loadStringSetPref("favorite_release_ids")
+
+    override fun saveFavoriteReleaseIds(ids: Set<String>) = saveStringSetPref("favorite_release_ids", ids)
+
+    override fun loadManualCatalogAssignments(): Map<String, String> = loadStringMapPref("manual_catalog_assignments")
+
+    override fun saveManualCatalogAssignments(map: Map<String, String>) = saveStringMapPref("manual_catalog_assignments", map)
+
+    override fun loadCatalogExclusions(): Set<String> = loadStringSetPref("catalog_exclusions")
+
+    override fun saveCatalogExclusions(keys: Set<String>) = saveStringSetPref("catalog_exclusions", keys)
+
+    override fun loadCatalogTrackMvLinks(): Map<String, String> = loadStringMapPref("catalog_track_mv_links")
+
+    override fun saveCatalogTrackMvLinks(links: Map<String, String>) = saveStringMapPref("catalog_track_mv_links", links)
+
+    override fun loadStoryUnlockRecords(): Map<String, StoryUnlockRecord> {
+        val raw = getPref("story_unlock_records") ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = mutableMapOf<String, StoryUnlockRecord>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val chapterId = keys.next()
+                val item = obj.optJSONObject(chapterId) ?: continue
+                result[chapterId] = StoryUnlockRecord(
+                    chapterId = chapterId,
+                    unlockedAt = item.optString("unlockedAt", ""),
+                    triggerSongTitle = item.optString("triggerSongTitle", ""),
+                )
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    override fun saveStoryUnlockRecord(record: StoryUnlockRecord) {
+        unlockChapter(record.chapterId)
+        val current = loadStoryUnlockRecords().toMutableMap()
+        current[record.chapterId] = record
+        val obj = JSONObject()
+        current.forEach { (k, v) ->
+            obj.put(
+                k,
+                JSONObject()
+                    .put("unlockedAt", v.unlockedAt)
+                    .put("triggerSongTitle", v.triggerSongTitle),
+            )
+        }
+        setPref("story_unlock_records", obj.toString())
+    }
+
+    override fun resetStoryUnlockProgress() {
+        writableDatabase.delete("unlocked_chapters", null, null)
+        setPref("story_unlock_records", "{}")
+    }
+
+    override fun loadTheme451Unlocked(): Boolean =
+        getPref("theme_451_unlocked")?.toBooleanStrictOrNull() ?: false
+
+    override fun saveTheme451Unlocked(unlocked: Boolean) =
+        setPref("theme_451_unlocked", unlocked.toString())
+
+    override fun loadSeekThumbPreset(): SeekThumbPreset =
+        getPref("seek_thumb_preset")?.let { runCatching { SeekThumbPreset.valueOf(it) }.getOrNull() }
+            ?: SeekThumbPreset.DEFAULT_DOT
+
+    override fun saveSeekThumbPreset(preset: SeekThumbPreset) =
+        setPref("seek_thumb_preset", preset.name)
+
+    override fun loadSeekCustomColors(): Pair<String, String> =
+        (getPref("seek_played_color") ?: "") to (getPref("seek_remaining_color") ?: "")
+
+    override fun saveSeekCustomColors(playedHex: String, remainingHex: String) {
+        setPref("seek_played_color", playedHex.trim())
+        setPref("seek_remaining_color", remainingHex.trim())
+    }
+
+    private fun loadStringSetPref(key: String): Set<String> {
+        val raw = getPref(key) ?: return emptySet()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i)
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    private fun saveStringSetPref(key: String, values: Set<String>) {
+        val arr = JSONArray()
+        values.forEach { arr.put(it) }
+        setPref(key, arr.toString())
+    }
+
+    private fun loadStringMapPref(key: String): Map<String, String> {
+        val raw = getPref(key) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, obj.optString(k, ""))
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveStringMapPref(key: String, values: Map<String, String>) {
+        val obj = JSONObject()
+        values.forEach { (k, v) -> obj.put(k, v) }
+        setPref(key, obj.toString())
     }
 }

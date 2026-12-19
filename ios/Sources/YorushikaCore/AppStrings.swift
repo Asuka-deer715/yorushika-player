@@ -50,11 +50,26 @@ public struct AppStrings: Sendable {
     public let catalogSubtitle: String
     public let viewList: String
     public let viewBookshelf: String
+    public let viewTimeline: String
     public let releaseDetailTitle: String
     public let matchedLocalPrefix: String
     public let matchedLocalSuffix: String
     public let importedTapPlay: String
     public let notImportedLocal: String
+    public let favoriteReleasesOnly: String
+    public let playAlbum: String
+    public let addAlbumToPlaylist: String
+    public let listenOnline: String
+    public let officialMvBadge: String
+    public let chooseLocalVersion: String
+    public let excludeMatchAction: String
+    public let restoreAutoMatchAction: String
+    public let assignToCatalogAction: String
+    public let bindCustomMvAction: String
+    public let unbindCustomMvAction: String
+    public let otherPoolEmptyHint: String
+    public let otherPoolSubtitle: String
+    public let localVersionsSuffix: String
 
     // Playlists
     public let playlistsTitle: String
@@ -134,14 +149,40 @@ public struct AppStrings: Sendable {
     public let themeEffectsSubtitle: String
     public let languageTitle: String
     public let playbackScene: String
+    public let seekThumbTitle: String
+    public let seekColorTitle: String
+    public let seekPlayedColorLabel: String
+    public let seekRemainingColorLabel: String
+    public let followThemeColor: String
 
-    // Story / Gallery / Bookmarks / MV
+    // Story / Bookshelf / Gallery / Bookmarks / MV
     public let storyAllUnlocked: String
     public let storyReadDirectly: String
     public let storyUnlocked: String
     public let storyLockedHint: String
     public let openReleaseAction: String
     public let viewReleaseAction: String
+    public let storyTabTimeline: String
+    public let storyTabBookshelf: String
+    public let storyResetProgress: String
+    public let storyResetConfirmTitle: String
+    public let storyResetConfirmBody: String
+    public let storyTheme451UnlockedBadge: String
+    public let storyTheme451LockedHint: String
+    public let storyUnlockedByPrefix: String
+    public let bookshelfSubtitle: String
+    public let bookshelfViewCards: String
+    public let bookshelfViewSpines: String
+    public let bookshelfSearchHint: String
+    public let bookshelfListenSong: String
+    public let bookshelfOpenRelease: String
+    public let bookshelfSynopsisTitle: String
+    public let galleryAddImage: String
+    public let galleryRenameTitle: String
+    public let galleryDeleteAction: String
+    public let galleryPlayTrackHere: String
+    public let galleryEmptyRoomHint: String
+    public let galleryOfficialSource: String
     public let bookmarksEmptyHint: String
     public let importVideo: String
     public let mvEmptyHint: String
@@ -211,12 +252,41 @@ public struct AppStrings: Sendable {
     public let themeRainSubtitle: String
     public let themePaperLabel: String
     public let themePaperSubtitle: String
-    public let themeMoonlightLabel: String
-    public let themeMoonlightSubtitle: String
+    public let themeCharcoalLabel: String
+    public let themeCharcoalSubtitle: String
     public let themeSakuraLabel: String
     public let themeSakuraSubtitle: String
+    public let themeMoonlightLabel: String
+    public let themeMoonlightSubtitle: String
+    public let themeMakeinuLabel: String
+    public let themeMakeinuSubtitle: String
+    public let themeManuscriptLabel: String
+    public let themeManuscriptSubtitle: String
+    public let themeTsukiLabel: String
+    public let themeTsukiSubtitle: String
+    public let themeFire451Label: String
+    public let themeFire451Subtitle: String
 
-    public let categoryCollab: String
+    public let categoryCollabN: String
+    public let categoryCollabS: String
+    public let categoryOther: String
+
+    public let roomFavorites: String
+    public let roomFanart: String
+    public let roomOfficialCovers: String
+    public let roomCollaborations: String
+    public let roomExhibitions: String
+
+    public let bookshelfCatAll: String
+    public let bookshelfCatForeign: String
+    public let bookshelfCatJapan: String
+    public let bookshelfCatPoetry: String
+
+    public let thumbDefaultDot: String
+    public let thumbYorushikaMark: String
+    public let thumbSakuraPetal: String
+    public let thumbCrescentMoon: String
+    public let thumbVinyl: String
 
     public let neteaseLabel: String
     public let neteaseShort: String
@@ -264,8 +334,13 @@ public struct AppStrings: Sendable {
         switch preset {
         case .rainCappuccino: return "Rain with Cappuccino"
         case .paperLight: return themePaperLabel
-        case .moonlightDark: return themeMoonlightLabel
+        case .charcoalDark: return themeCharcoalLabel
         case .sakuraSpring: return themeSakuraLabel
+        case .moonlightDark: return themeMoonlightLabel
+        case .makeinu: return themeMakeinuLabel
+        case .manuscript: return themeManuscriptLabel
+        case .tsuki: return themeTsukiLabel
+        case .fire451: return themeFire451Label
         }
     }
 
@@ -273,8 +348,13 @@ public struct AppStrings: Sendable {
         switch preset {
         case .rainCappuccino: return themeRainSubtitle
         case .paperLight: return themePaperSubtitle
-        case .moonlightDark: return themeMoonlightSubtitle
+        case .charcoalDark: return themeCharcoalSubtitle
         case .sakuraSpring: return themeSakuraSubtitle
+        case .moonlightDark: return themeMoonlightSubtitle
+        case .makeinu: return themeMakeinuSubtitle
+        case .manuscript: return themeManuscriptSubtitle
+        case .tsuki: return themeTsukiSubtitle
+        case .fire451: return themeFire451Subtitle
         }
     }
 
@@ -284,7 +364,38 @@ public struct AppStrings: Sendable {
         case .band: return "ヨルシカ"
         case .nbuna: return "n-buna"
         case .suis: return "suis"
-        case .collab: return categoryCollab
+        case .collabN: return categoryCollabN
+        case .collabS: return categoryCollabS
+        case .other: return categoryOther
+        }
+    }
+
+    public func label(for room: GalleryRoom) -> String {
+        switch room {
+        case .favorites: return roomFavorites
+        case .fanart: return roomFanart
+        case .officialCovers: return roomOfficialCovers
+        case .collaborations: return roomCollaborations
+        case .exhibitions: return roomExhibitions
+        }
+    }
+
+    public func label(for category: BookshelfCategory) -> String {
+        switch category {
+        case .all: return bookshelfCatAll
+        case .foreign: return bookshelfCatForeign
+        case .japan: return bookshelfCatJapan
+        case .poetry: return bookshelfCatPoetry
+        }
+    }
+
+    public func label(for thumb: SeekThumbPreset) -> String {
+        switch thumb {
+        case .defaultDot: return thumbDefaultDot
+        case .yorushikaMark: return thumbYorushikaMark
+        case .sakuraPetal: return thumbSakuraPetal
+        case .crescentMoon: return thumbCrescentMoon
+        case .vinyl: return thumbVinyl
         }
     }
 
@@ -334,10 +445,17 @@ public struct AppStrings: Sendable {
                 libraryEmptyTitle: "曲库为空", libraryNoMatchTitle: "没有匹配的歌曲",
                 libraryEmptyHint: "点击右上角「导入」从文件 App 选择本地音频。", libraryNoMatchHint: "试试调整搜索关键词或筛选条件。",
                 addToPlaylistTitle: "加入歌单", cancel: "取消",
-                catalogTitle: "夜鹿作品目录", catalogSubtitle: "支持列表与书架两种视图，本地曲目自动关联。",
-                viewList: "列表", viewBookshelf: "书架", releaseDetailTitle: "作品详情",
+                catalogTitle: "夜鹿作品目录", catalogSubtitle: "完整 74 部发行作品，支持列表、书架与时间线视图。",
+                viewList: "列表", viewBookshelf: "书架", viewTimeline: "时间线", releaseDetailTitle: "作品详情",
                 matchedLocalPrefix: "本机已匹配 ", matchedLocalSuffix: " 首",
                 importedTapPlay: "已导入 · 点击播放", notImportedLocal: "未导入本地音频",
+                favoriteReleasesOnly: "收藏作品", playAlbum: "播放全专", addAlbumToPlaylist: "整张加入歌单",
+                listenOnline: "在线收听", officialMvBadge: "官方 MV", chooseLocalVersion: "选择本地版本",
+                excludeMatchAction: "排除误配", restoreAutoMatchAction: "恢复自动匹配",
+                assignToCatalogAction: "手动归类到作品", bindCustomMvAction: "绑定本地 MV", unbindCustomMvAction: "解除 MV 绑定",
+                otherPoolEmptyHint: "全部本地曲目均已自动归入对应作品。",
+                otherPoolSubtitle: "以下本地曲目尚未匹配到官方发行，可点击手动归类。",
+                localVersionsSuffix: " 个本地版本",
                 playlistsTitle: "个人歌单", createPlaylist: "新建歌单",
                 playlistsEmptyTitle: "还没有个人歌单", playlistsEmptyHint: "点击右上角「新建歌单」，将本地收藏按心情或季节整理。",
                 tracksCountSuffix: " 首歌曲", approxMinutesPrefix: " · 约 ", approxMinutesSuffix: " 分钟",
@@ -365,8 +483,21 @@ public struct AppStrings: Sendable {
                 refreshFlacMetadata: "刷新 FLAC 标签与封面", refreshFlacSubtitle: "只读已导入副本，不修改音频或歌单。",
                 themeTitle: "主题", themeEffects: "主题动态效果", themeEffectsSubtitle: "在背景呈现雨雾、樱花、星尘与墨韵动效。",
                 languageTitle: "界面语言", playbackScene: "播放场景",
-                storyAllUnlocked: "已全部解锁", storyReadDirectly: "直接阅读", storyUnlocked: "已解锁",
-                storyLockedHint: "播放对应专辑解锁", openReleaseAction: "前往对应作品 →", viewReleaseAction: "查看作品",
+                seekThumbTitle: "进度滑块图案", seekColorTitle: "进度条双色",
+                seekPlayedColorLabel: "已播放", seekRemainingColorLabel: "未播放", followThemeColor: "跟随主题",
+                storyAllUnlocked: "已展示全部", storyReadDirectly: "跳过解锁", storyUnlocked: "已解锁",
+                storyLockedHint: "实听对应曲目解锁", openReleaseAction: "前往对应作品 →", viewReleaseAction: "查看作品",
+                storyTabTimeline: "故事时间线", storyTabBookshelf: "n-buna 的书架",
+                storyResetProgress: "重置进度", storyResetConfirmTitle: "重置探索进度？",
+                storyResetConfirmBody: "将清空十篇故事的听歌解锁记录（已点亮的隐藏主题 451 会永久保留）。",
+                storyTheme451UnlockedBadge: "451 隐藏主题已永久点亮",
+                storyTheme451LockedHint: "实听集齐全部 10 篇故事即可永久解锁隐藏主题「451」",
+                storyUnlockedByPrefix: "拾得于：",
+                bookshelfSubtitle: "每一首歌的背后，都藏着一册被反复翻旧的书页与诗行。",
+                bookshelfViewCards: "借书卡", bookshelfViewSpines: "书脊架", bookshelfSearchHint: "搜歌名、原著书名或作家…",
+                bookshelfListenSong: "听这首歌", bookshelfOpenRelease: "查看所属作品", bookshelfSynopsisTitle: "原著概要",
+                galleryAddImage: "添加图片", galleryRenameTitle: "重命名图片", galleryDeleteAction: "移除图片",
+                galleryPlayTrackHere: "在此听歌", galleryEmptyRoomHint: "此展室暂无藏品。", galleryOfficialSource: "官方展签",
                 bookmarksEmptyHint: "还没有收藏的歌词句子。在播放页点击书签图标即可留住触动你的一句。",
                 importVideo: "导入视频", mvEmptyHint: "尚未导入本地 MV 视频。支持 MP4 / MOV，导入后可关联音频曲目并沿用同步歌词。",
                 mvLinkedPrefix: "已关联音频：", mvUnlinked: "未关联音频曲目", mvUnlinkAction: "取消关联",
@@ -389,10 +520,19 @@ public struct AppStrings: Sendable {
                 portraitAuto: "自动", portraitCover: "封面", portraitLyrics: "歌词",
                 fontCompact: "紧凑", fontStandard: "标准", fontLarge: "较大",
                 sceneMinimal: "极简封面", sceneRain: "雨窗咖啡", sceneSakura: "春日樱花", sceneMoonlight: "月光星尘", sceneSpectrum: "律动频谱",
-                themeRainSubtitle: "浅色 · 奶咖雨雾", themePaperLabel: "稿纸晨雾", themePaperSubtitle: "浅色 · 温暖信纸",
-                themeMoonlightLabel: "月光海", themeMoonlightSubtitle: "深色 · 静谧夜色",
-                themeSakuraLabel: "春日樱色", themeSakuraSubtitle: "浅色 · 柔粉花瓣",
-                categoryCollab: "合作",
+                themeRainSubtitle: "浅色 · 奶咖雨雾", themePaperLabel: "暖白 · Paper", themePaperSubtitle: "浅色 · 温暖信纸",
+                themeCharcoalLabel: "柔黑 · Charcoal", themeCharcoalSubtitle: "深色 · 炭墨微光",
+                themeSakuraLabel: "春泥棒 · 春日樱色", themeSakuraSubtitle: "浅色 · 柔粉花瓣",
+                themeMoonlightLabel: "蓝调夜色 · Blue Hour", themeMoonlightSubtitle: "深色 · 静谧夜色",
+                themeMakeinuLabel: "負け犬にアンコールはいらない", themeMakeinuSubtitle: "浅色 · 复古胶片",
+                themeManuscriptLabel: "原稿墨流 · 手书文字流", themeManuscriptSubtitle: "浅色 · 素宣稿纸",
+                themeTsukiLabel: "月を歩いている", themeTsukiSubtitle: "深色 · 月夜童话",
+                themeFire451Label: "451 · 紙が燃える温度", themeFire451Subtitle: "隐藏 · 灼焰书页",
+                categoryCollabN: "合作曲(n)", categoryCollabS: "合作曲(s)", categoryOther: "其他",
+                roomFavorites: "我的收藏", roomFanart: "同人图", roomOfficialCovers: "官方作品封面",
+                roomCollaborations: "官方联动", roomExhibitions: "画集与展览",
+                bookshelfCatAll: "全部藏书", bookshelfCatForeign: "外国文学", bookshelfCatJapan: "日本文学", bookshelfCatPoetry: "诗歌与古典",
+                thumbDefaultDot: "默认圆点", thumbYorushikaMark: "夜鹿徽标", thumbSakuraPetal: "春樱花瓣", thumbCrescentMoon: "新月", thumbVinyl: "黑胶",
                 neteaseLabel: "网易云音乐", neteaseShort: "网易云", qqLabel: "QQ 音乐", qqShort: "QQ", kugouLabel: "酷狗音乐", kugouShort: "酷狗"
             )
         case .zhTW:
@@ -411,10 +551,17 @@ public struct AppStrings: Sendable {
                 libraryEmptyTitle: "曲庫為空", libraryNoMatchTitle: "沒有符合的歌曲",
                 libraryEmptyHint: "點擊右上角「匯入」從檔案 App 選擇本地音訊。", libraryNoMatchHint: "試著調整搜尋關鍵字或篩選條件。",
                 addToPlaylistTitle: "加入歌單", cancel: "取消",
-                catalogTitle: "夜鹿作品目錄", catalogSubtitle: "支援列表與書架檢視，本地曲目自動關聯。",
-                viewList: "列表", viewBookshelf: "書架", releaseDetailTitle: "作品詳情",
+                catalogTitle: "夜鹿作品目錄", catalogSubtitle: "完整 74 部發行作品，支援列表、書架與時間線檢視。",
+                viewList: "列表", viewBookshelf: "書架", viewTimeline: "時間線", releaseDetailTitle: "作品詳情",
                 matchedLocalPrefix: "本機已符合 ", matchedLocalSuffix: " 首",
                 importedTapPlay: "已匯入 · 點擊播放", notImportedLocal: "未匯入本地音訊",
+                favoriteReleasesOnly: "收藏作品", playAlbum: "播放全專", addAlbumToPlaylist: "整張加入歌單",
+                listenOnline: "線上收聽", officialMvBadge: "官方 MV", chooseLocalVersion: "選擇本地版本",
+                excludeMatchAction: "排除誤配", restoreAutoMatchAction: "恢復自動匹配",
+                assignToCatalogAction: "手動歸類到作品", bindCustomMvAction: "綁定本地 MV", unbindCustomMvAction: "解除 MV 綁定",
+                otherPoolEmptyHint: "全部本地曲目均已自動歸入對應作品。",
+                otherPoolSubtitle: "以下本地曲目尚未匹配到官方發行，可點擊手動歸類。",
+                localVersionsSuffix: " 個本地版本",
                 playlistsTitle: "個人歌單", createPlaylist: "新增歌單",
                 playlistsEmptyTitle: "還沒有個人歌單", playlistsEmptyHint: "點擊右上角「新增歌單」，將本地收藏按心情或季節整理。",
                 tracksCountSuffix: " 首歌曲", approxMinutesPrefix: " · 約 ", approxMinutesSuffix: " 分鐘",
@@ -442,8 +589,21 @@ public struct AppStrings: Sendable {
                 refreshFlacMetadata: "重新整理 FLAC 標籤與封面", refreshFlacSubtitle: "唯讀已匯入副本，不修改音訊或歌單。",
                 themeTitle: "主題", themeEffects: "主題動態效果", themeEffectsSubtitle: "在背景呈現雨霧、櫻花、星塵與墨韻動效。",
                 languageTitle: "介面語言", playbackScene: "播放場景",
-                storyAllUnlocked: "已全部解鎖", storyReadDirectly: "直接閱讀", storyUnlocked: "已解鎖",
-                storyLockedHint: "播放對應專輯解鎖", openReleaseAction: "前往對應作品 →", viewReleaseAction: "檢視作品",
+                seekThumbTitle: "進度滑塊圖案", seekColorTitle: "進度條雙色",
+                seekPlayedColorLabel: "已播放", seekRemainingColorLabel: "未播放", followThemeColor: "跟隨主題",
+                storyAllUnlocked: "已顯示全部", storyReadDirectly: "跳過解鎖", storyUnlocked: "已解鎖",
+                storyLockedHint: "實聽對應曲目解鎖", openReleaseAction: "前往對應作品 →", viewReleaseAction: "檢視作品",
+                storyTabTimeline: "故事時間線", storyTabBookshelf: "n-buna 的書架",
+                storyResetProgress: "重設進度", storyResetConfirmTitle: "重設探索進度？",
+                storyResetConfirmBody: "將清空十篇故事的聽歌解鎖紀錄（已點亮的隱藏主題 451 會永久保留）。",
+                storyTheme451UnlockedBadge: "451 隱藏主題已永久點亮",
+                storyTheme451LockedHint: "實聽集齊全部 10 篇故事即可永久解鎖隱藏主題「451」",
+                storyUnlockedByPrefix: "拾得於：",
+                bookshelfSubtitle: "每一首歌的背後，都藏著一冊被反覆翻舊的書頁與詩行。",
+                bookshelfViewCards: "借書卡", bookshelfViewSpines: "書脊架", bookshelfSearchHint: "搜尋歌名、原著書名或作家…",
+                bookshelfListenSong: "聽這首歌", bookshelfOpenRelease: "檢視所屬作品", bookshelfSynopsisTitle: "原著概要",
+                galleryAddImage: "新增圖片", galleryRenameTitle: "重新命名圖片", galleryDeleteAction: "移除圖片",
+                galleryPlayTrackHere: "在此聽歌", galleryEmptyRoomHint: "此展室暫無藏品。", galleryOfficialSource: "官方展籤",
                 bookmarksEmptyHint: "還沒有收藏的歌詞句子。在播放頁點擊書籤圖示即可留住觸動你的一句。",
                 importVideo: "匯入影片", mvEmptyHint: "尚未匯入本地 MV 影片。支援 MP4 / MOV，匯入後可關聯音訊曲目並沿用同步歌詞。",
                 mvLinkedPrefix: "已關聯音訊：", mvUnlinked: "未關聯音訊曲目", mvUnlinkAction: "取消關聯",
@@ -466,10 +626,19 @@ public struct AppStrings: Sendable {
                 portraitAuto: "自動", portraitCover: "封面", portraitLyrics: "歌詞",
                 fontCompact: "精簡", fontStandard: "標準", fontLarge: "較大",
                 sceneMinimal: "極簡封面", sceneRain: "雨窗咖啡", sceneSakura: "春日櫻花", sceneMoonlight: "月光星塵", sceneSpectrum: "律動頻譜",
-                themeRainSubtitle: "淺色 · 奶咖雨霧", themePaperLabel: "稿紙晨霧", themePaperSubtitle: "淺色 · 溫暖信紙",
-                themeMoonlightLabel: "月光海", themeMoonlightSubtitle: "深色 · 靜謐夜色",
-                themeSakuraLabel: "春日櫻色", themeSakuraSubtitle: "淺色 · 柔粉花瓣",
-                categoryCollab: "合作",
+                themeRainSubtitle: "淺色 · 奶咖雨霧", themePaperLabel: "暖白 · Paper", themePaperSubtitle: "淺色 · 溫暖信紙",
+                themeCharcoalLabel: "柔黑 · Charcoal", themeCharcoalSubtitle: "深色 · 炭墨微光",
+                themeSakuraLabel: "春泥棒 · 春日櫻色", themeSakuraSubtitle: "淺色 · 柔粉花瓣",
+                themeMoonlightLabel: "藍調夜色 · Blue Hour", themeMoonlightSubtitle: "深色 · 靜謐夜色",
+                themeMakeinuLabel: "負け犬にアンコールはいらない", themeMakeinuSubtitle: "淺色 · 復古膠片",
+                themeManuscriptLabel: "原稿墨流 · 手書文字流", themeManuscriptSubtitle: "淺色 · 素宣稿紙",
+                themeTsukiLabel: "月を歩いている", themeTsukiSubtitle: "深色 · 月夜童話",
+                themeFire451Label: "451 · 紙が燃える温度", themeFire451Subtitle: "隱藏 · 灼焰書頁",
+                categoryCollabN: "合作曲(n)", categoryCollabS: "合作曲(s)", categoryOther: "其他",
+                roomFavorites: "我的收藏", roomFanart: "同人圖", roomOfficialCovers: "官方作品封面",
+                roomCollaborations: "官方聯動", roomExhibitions: "畫集與展覽",
+                bookshelfCatAll: "全部藏書", bookshelfCatForeign: "外國文學", bookshelfCatJapan: "日本文學", bookshelfCatPoetry: "詩歌與古典",
+                thumbDefaultDot: "預設圓點", thumbYorushikaMark: "夜鹿徽標", thumbSakuraPetal: "春櫻花瓣", thumbCrescentMoon: "新月", thumbVinyl: "黑膠",
                 neteaseLabel: "網易雲音樂", neteaseShort: "網易雲", qqLabel: "QQ 音樂", qqShort: "QQ", kugouLabel: "酷狗音樂", kugouShort: "酷狗"
             )
         case .ja:
@@ -488,10 +657,17 @@ public struct AppStrings: Sendable {
                 libraryEmptyTitle: "ライブラリは空です", libraryNoMatchTitle: "一致する曲がありません",
                 libraryEmptyHint: "右上の「追加」からファイル App の音源を選択してください。", libraryNoMatchHint: "検索語やフィルタを変更してみてください。",
                 addToPlaylistTitle: "プレイリストに追加", cancel: "キャンセル",
-                catalogTitle: "ヨルシカ作品目録", catalogSubtitle: "リストと本棚表示を切り替えられます。",
-                viewList: "リスト", viewBookshelf: "本棚", releaseDetailTitle: "作品詳細",
+                catalogTitle: "ヨルシカ作品目録", catalogSubtitle: "全74作品をリスト・本棚・年表の3表示で閲覧できます。",
+                viewList: "リスト", viewBookshelf: "本棚", viewTimeline: "年表", releaseDetailTitle: "作品詳細",
                 matchedLocalPrefix: "ローカル一致 ", matchedLocalSuffix: " 曲",
                 importedTapPlay: "取込済 · タップで再生", notImportedLocal: "ローカル未取込",
+                favoriteReleasesOnly: "お気に入り作品", playAlbum: "アルバム再生", addAlbumToPlaylist: "作品をリストへ",
+                listenOnline: "オンライン試聴", officialMvBadge: "公式 MV", chooseLocalVersion: "ローカル版を選択",
+                excludeMatchAction: "誤一致を除外", restoreAutoMatchAction: "自動一致を復元",
+                assignToCatalogAction: "作品に手動割当", bindCustomMvAction: "ローカル MV を紐づけ", unbindCustomMvAction: "MV 紐づけ解除",
+                otherPoolEmptyHint: "すべてのローカル曲が作品目録に一致しています。",
+                otherPoolSubtitle: "未一致のローカル曲です。タップして作品へ手動割当できます。",
+                localVersionsSuffix: " 件のローカル版",
                 playlistsTitle: "プレイリスト", createPlaylist: "新規作成",
                 playlistsEmptyTitle: "プレイリストがありません", playlistsEmptyHint: "右上の「新規作成」から気分や季節ごとに曲をまとめましょう。",
                 tracksCountSuffix: " 曲", approxMinutesPrefix: " · 約 ", approxMinutesSuffix: " 分",
@@ -519,8 +695,21 @@ public struct AppStrings: Sendable {
                 refreshFlacMetadata: "FLAC タグとジャケットを再読込", refreshFlacSubtitle: "取込済みデータのみ参照し、元ファイルは変更しません。",
                 themeTitle: "テーマ", themeEffects: "テーマ背景エフェクト", themeEffectsSubtitle: "雨粒・桜吹雪・月光・墨の粒子を表示します。",
                 languageTitle: "表示言語", playbackScene: "再生シーン",
-                storyAllUnlocked: "すべて解放済", storyReadDirectly: "そのまま読む", storyUnlocked: "解放済",
-                storyLockedHint: "対象アルバム再生で解放", openReleaseAction: "作品を見る →", viewReleaseAction: "作品を見る",
+                seekThumbTitle: "シークつまみ形状", seekColorTitle: "シークバー配色",
+                seekPlayedColorLabel: "再生済み", seekRemainingColorLabel: "未再生", followThemeColor: "テーマ連動",
+                storyAllUnlocked: "全章表示中", storyReadDirectly: "ロック解除", storyUnlocked: "解放済",
+                storyLockedHint: "対象曲を聴いて解放", openReleaseAction: "作品を見る →", viewReleaseAction: "作品を見る",
+                storyTabTimeline: "物語年表", storyTabBookshelf: "n-buna の本棚",
+                storyResetProgress: "進捗リセット", storyResetConfirmTitle: "探索進捗をリセットしますか？",
+                storyResetConfirmBody: "全10章の解放記録を初期化します（解放済みの隠しテーマ「451」は保持されます）。",
+                storyTheme451UnlockedBadge: "隠しテーマ「451」解放済み",
+                storyTheme451LockedHint: "全10章を聴いて集めると隠しテーマ「451」が永久解放されます",
+                storyUnlockedByPrefix: "解放曲：",
+                bookshelfSubtitle: "楽曲の奥にある文学作品と詩行の出典索引です。",
+                bookshelfViewCards: "貸出カード", bookshelfViewSpines: "背表紙棚", bookshelfSearchHint: "曲名・書名・著者で検索…",
+                bookshelfListenSong: "この曲を聴く", bookshelfOpenRelease: "収録作品を見る", bookshelfSynopsisTitle: "原著あらすじ",
+                galleryAddImage: "画像を追加", galleryRenameTitle: "画像名を変更", galleryDeleteAction: "画像を削除",
+                galleryPlayTrackHere: "このまま再生", galleryEmptyRoomHint: "この展示室にはまだ作品がありません。", galleryOfficialSource: "公式キャプション",
                 bookmarksEmptyHint: "保存した歌詞はまだありません。再生画面のブックマークアイコンから残せます。",
                 importVideo: "動画を追加", mvEmptyHint: "ローカル MV はありません。MP4 / MOV に対応し、楽曲と紐付けて同期歌詞を表示できます。",
                 mvLinkedPrefix: "紐付け楽曲：", mvUnlinked: "楽曲未紐付け", mvUnlinkAction: "紐付け解除",
@@ -543,10 +732,19 @@ public struct AppStrings: Sendable {
                 portraitAuto: "自動", portraitCover: "ジャケット", portraitLyrics: "歌詞",
                 fontCompact: "小さめ", fontStandard: "標準", fontLarge: "大きめ",
                 sceneMinimal: "ミニマル", sceneRain: "雨窓カフェ", sceneSakura: "春の桜", sceneMoonlight: "月光の星屑", sceneSpectrum: "スペクトラム",
-                themeRainSubtitle: "ライト · 雨とカプチーノ", themePaperLabel: "原稿用紙の朝霧", themePaperSubtitle: "ライト · 温かな便箋",
-                themeMoonlightLabel: "月光の海", themeMoonlightSubtitle: "ダーク · 静謐な夜",
-                themeSakuraLabel: "春日の桜色", themeSakuraSubtitle: "ライト · 淡い花びら",
-                categoryCollab: "コラボ",
+                themeRainSubtitle: "ライト · 雨とカプチーノ", themePaperLabel: "暖白 · Paper", themePaperSubtitle: "ライト · 温かな便箋",
+                themeCharcoalLabel: "柔黒 · Charcoal", themeCharcoalSubtitle: "ダーク · 炭墨の微光",
+                themeSakuraLabel: "春泥棒 · 春日の桜色", themeSakuraSubtitle: "ライト · 淡い花びら",
+                themeMoonlightLabel: "ブルーアワー · Blue Hour", themeMoonlightSubtitle: "ダーク · 静謐な夜",
+                themeMakeinuLabel: "負け犬にアンコールはいらない", themeMakeinuSubtitle: "ライト · レトロフィルム",
+                themeManuscriptLabel: "原稿墨流 · 手書き文字流", themeManuscriptSubtitle: "ライト · 素宣原稿紙",
+                themeTsukiLabel: "月を歩いている", themeTsukiSubtitle: "ダーク · 月夜の童話",
+                themeFire451Label: "451 · 紙が燃える温度", themeFire451Subtitle: "隠し · 灼熱の書頁",
+                categoryCollabN: "コラボ(n)", categoryCollabS: "コラボ(s)", categoryOther: "その他",
+                roomFavorites: "お気に入り", roomFanart: "ファンアート", roomOfficialCovers: "公式ジャケット",
+                roomCollaborations: "公式コラボ", roomExhibitions: "画集・展示",
+                bookshelfCatAll: "すべて", bookshelfCatForeign: "海外文学", bookshelfCatJapan: "日本文学", bookshelfCatPoetry: "詩歌・古典",
+                thumbDefaultDot: "標準ドット", thumbYorushikaMark: "ヨルシカ紋章", thumbSakuraPetal: "桜の花びら", thumbCrescentMoon: "三日月", thumbVinyl: "レコード",
                 neteaseLabel: "網易雲音楽", neteaseShort: "網易雲", qqLabel: "QQ音楽", qqShort: "QQ", kugouLabel: "酷狗音楽", kugouShort: "酷狗"
             )
         case .en:
@@ -565,10 +763,17 @@ public struct AppStrings: Sendable {
                 libraryEmptyTitle: "Library is empty", libraryNoMatchTitle: "No matching tracks",
                 libraryEmptyHint: "Tap Import in the top right to choose local audio from Files.", libraryNoMatchHint: "Try adjusting your search query or filter.",
                 addToPlaylistTitle: "Add to Playlist", cancel: "Cancel",
-                catalogTitle: "Yorushika Catalog", catalogSubtitle: "Browse releases in list or bookshelf view.",
-                viewList: "List", viewBookshelf: "Bookshelf", releaseDetailTitle: "Release Detail",
+                catalogTitle: "Yorushika Catalog", catalogSubtitle: "All 74 official releases across list, bookshelf, and timeline views.",
+                viewList: "List", viewBookshelf: "Bookshelf", viewTimeline: "Timeline", releaseDetailTitle: "Release Detail",
                 matchedLocalPrefix: "Matched ", matchedLocalSuffix: " local",
                 importedTapPlay: "Imported · Tap to play", notImportedLocal: "Not imported locally",
+                favoriteReleasesOnly: "Favorites", playAlbum: "Play Album", addAlbumToPlaylist: "Add Release to Playlist",
+                listenOnline: "Listen Online", officialMvBadge: "Official MV", chooseLocalVersion: "Choose Local Version",
+                excludeMatchAction: "Exclude Mismatch", restoreAutoMatchAction: "Restore Auto Match",
+                assignToCatalogAction: "Assign to Release", bindCustomMvAction: "Link Local MV", unbindCustomMvAction: "Unlink MV",
+                otherPoolEmptyHint: "All local tracks are matched to official releases.",
+                otherPoolSubtitle: "Unmatched local audio files. Tap a track to assign it to a release.",
+                localVersionsSuffix: " local versions",
                 playlistsTitle: "Playlists", createPlaylist: "New Playlist",
                 playlistsEmptyTitle: "No playlists yet", playlistsEmptyHint: "Tap New Playlist to organize your collection by mood or season.",
                 tracksCountSuffix: " tracks", approxMinutesPrefix: " · ~", approxMinutesSuffix: " min",
@@ -596,8 +801,21 @@ public struct AppStrings: Sendable {
                 refreshFlacMetadata: "Refresh FLAC Tags & Covers", refreshFlacSubtitle: "Reads imported copies only; never modifies audio or playlists.",
                 themeTitle: "Theme", themeEffects: "Ambient Theme Effects", themeEffectsSubtitle: "Render rain, sakura petals, moonlight dust, and ink atmosphere.",
                 languageTitle: "Language", playbackScene: "Scene",
-                storyAllUnlocked: "All Unlocked", storyReadDirectly: "Read All", storyUnlocked: "Unlocked",
-                storyLockedHint: "Play album to unlock", openReleaseAction: "Open Release →", viewReleaseAction: "View Release",
+                seekThumbTitle: "Progress Thumb Style", seekColorTitle: "Progress Bar Colors",
+                seekPlayedColorLabel: "Played", seekRemainingColorLabel: "Remaining", followThemeColor: "Follow Theme",
+                storyAllUnlocked: "All Shown", storyReadDirectly: "Unlock All", storyUnlocked: "Unlocked",
+                storyLockedHint: "Listen to unlock", openReleaseAction: "Open Release →", viewReleaseAction: "View Release",
+                storyTabTimeline: "Timeline", storyTabBookshelf: "n-buna's Shelf",
+                storyResetProgress: "Reset Progress", storyResetConfirmTitle: "Reset story progress?",
+                storyResetConfirmBody: "Clears listening unlock stamps for all 10 chapters (Theme 451 remains permanently unlocked once earned).",
+                storyTheme451UnlockedBadge: "Hidden Theme 451 Unlocked",
+                storyTheme451LockedHint: "Unlock all 10 chapters by listening to permanently reveal hidden Theme 451.",
+                storyUnlockedByPrefix: "Unlocked via: ",
+                bookshelfSubtitle: "Literary works and poetry behind Yorushika songs.",
+                bookshelfViewCards: "Library Cards", bookshelfViewSpines: "Book Spines", bookshelfSearchHint: "Search songs, books, or authors…",
+                bookshelfListenSong: "Listen to Song", bookshelfOpenRelease: "View Release", bookshelfSynopsisTitle: "Synopsis",
+                galleryAddImage: "Add Photo", galleryRenameTitle: "Rename Image", galleryDeleteAction: "Remove Image",
+                galleryPlayTrackHere: "Play Here", galleryEmptyRoomHint: "No artworks in this room yet.", galleryOfficialSource: "Official Placard",
                 bookmarksEmptyHint: "No saved lyric lines yet. Tap the bookmark icon in Now Playing to save a line.",
                 importVideo: "Import Video", mvEmptyHint: "No local MVs yet. Supports MP4 / MOV with linked track synced lyrics.",
                 mvLinkedPrefix: "Linked track: ", mvUnlinked: "No linked track", mvUnlinkAction: "Unlink",
@@ -620,10 +838,19 @@ public struct AppStrings: Sendable {
                 portraitAuto: "Auto", portraitCover: "Cover", portraitLyrics: "Lyrics",
                 fontCompact: "Compact", fontStandard: "Standard", fontLarge: "Large",
                 sceneMinimal: "Minimal Cover", sceneRain: "Rain Café", sceneSakura: "Spring Sakura", sceneMoonlight: "Moonlight Dust", sceneSpectrum: "Spectrum",
-                themeRainSubtitle: "Light · Rainy Latte", themePaperLabel: "Morning Paper", themePaperSubtitle: "Light · Warm Stationery",
-                themeMoonlightLabel: "Moonlight Sea", themeMoonlightSubtitle: "Dark · Quiet Night",
+                themeRainSubtitle: "Light · Rainy Latte", themePaperLabel: "Warm Paper", themePaperSubtitle: "Light · Warm Stationery",
+                themeCharcoalLabel: "Soft Charcoal", themeCharcoalSubtitle: "Dark · Charcoal Glow",
                 themeSakuraLabel: "Spring Sakura", themeSakuraSubtitle: "Light · Soft Petals",
-                categoryCollab: "Collab",
+                themeMoonlightLabel: "Blue Hour", themeMoonlightSubtitle: "Dark · Quiet Night",
+                themeMakeinuLabel: "Makeinu Film", themeMakeinuSubtitle: "Light · Vintage Film",
+                themeManuscriptLabel: "Manuscript Ink", themeManuscriptSubtitle: "Light · Ink & Paper",
+                themeTsukiLabel: "Walking the Moon", themeTsukiSubtitle: "Dark · Moonlit Fable",
+                themeFire451Label: "451 · Burning Paper", themeFire451Subtitle: "Hidden · Ember Pages",
+                categoryCollabN: "Collab (n)", categoryCollabS: "Collab (s)", categoryOther: "Other",
+                roomFavorites: "Favorites", roomFanart: "Fanart", roomOfficialCovers: "Official Covers",
+                roomCollaborations: "Collaborations", roomExhibitions: "Artbooks & Exhibits",
+                bookshelfCatAll: "All Books", bookshelfCatForeign: "World Lit", bookshelfCatJapan: "Japanese Lit", bookshelfCatPoetry: "Poetry & Classics",
+                thumbDefaultDot: "Default Dot", thumbYorushikaMark: "Yorushika Mark", thumbSakuraPetal: "Sakura Petal", thumbCrescentMoon: "Crescent Moon", thumbVinyl: "Vinyl",
                 neteaseLabel: "NetEase Cloud", neteaseShort: "NetEase", qqLabel: "QQ Music", qqShort: "QQ", kugouLabel: "Kugou Music", kugouShort: "Kugou"
             )
         }

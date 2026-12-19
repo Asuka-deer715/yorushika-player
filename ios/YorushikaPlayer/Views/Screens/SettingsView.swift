@@ -6,9 +6,15 @@ struct SettingsView: View {
     @Environment(\.yorushikaStrings) private var strings
     @Bindable var store: YorushikaAppStore
     @State private var themeExpanded = false
+    @State private var seekExpanded = false
     @State private var languageExpanded = false
 
+    private let playedColorSwatches = ["#86563B", "#356D8B", "#873B53", "#97C8CF", "#A66336", "#F3E4A2", "#E64A4F", "#2D6A4F"]
+    private let remainingColorSwatches = ["#D9E4E2", "#DCE9EF", "#DFCDD0", "#2C404D", "#E0D4C3", "#223970", "#3B2B2E", "#CCCCCC"]
+
     var body: some View {
+        let visibleThemes = ThemePreset.allCases.filter { !$0.isHiddenUntilUnlocked || store.theme451Unlocked }
+
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(strings.settingsTitle)
@@ -67,17 +73,27 @@ struct SettingsView: View {
                 }
 
                 settingsGroup(title: strings.groupAppearance) {
+                    // 8+1 Themes with 4-dot swatches & hidden 451 gating
                     navRow(title: strings.themeTitle, subtitle: strings.label(for: store.themePreset)) {
                         withAnimation(.easeInOut(duration: 0.2)) { themeExpanded.toggle() }
                     }
                     if themeExpanded {
-                        ForEach(ThemePreset.allCases) { preset in
+                        ForEach(visibleThemes) { preset in
                             rowDivider
                             Button {
                                 store.setThemePreset(preset)
                                 themeExpanded = false
                             } label: {
-                                HStack {
+                                HStack(spacing: 12) {
+                                    // 4-dot theme color palette preview
+                                    HStack(spacing: 4) {
+                                        ForEach(Array(preset.previewHexColors.enumerated()), id: \.offset) { _, hex in
+                                            Circle()
+                                                .fill(Color(hex: hex))
+                                                .frame(width: 11, height: 11)
+                                                .overlay(Circle().stroke(palette.outline.opacity(0.6), lineWidth: 0.6))
+                                        }
+                                    }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(strings.label(for: preset))
                                             .font(.subheadline.weight(.medium))
@@ -92,12 +108,128 @@ struct SettingsView: View {
                                             .foregroundStyle(palette.primary)
                                     }
                                 }
-                                .padding(.horizontal, 22)
+                                .padding(.horizontal, 20)
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+
+                    // M06 & M08: Seek Thumb Presets + Custom Dual Colors with Live Preview
+                    rowDivider
+                    navRow(
+                        title: strings.seekThumbTitle,
+                        subtitle: strings.label(for: store.seekThumbPreset)
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.2)) { seekExpanded.toggle() }
+                    }
+                    if seekExpanded {
+                        VStack(alignment: .leading, spacing: 12) {
+                            // Live seek slider preview
+                            YorushikaSeekSliderView(
+                                value: 0.42,
+                                total: 1.0,
+                                thumbPreset: store.seekThumbPreset,
+                                playedColorHex: store.seekPlayedColorHex,
+                                remainingColorHex: store.seekRemainingColorHex,
+                                onDragChanged: { _ in },
+                                onDragEnded: { _ in }
+                            )
+                            .allowsHitTesting(false)
+
+                            // 5 Thumb Presets
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(SeekThumbPreset.allCases) { thumb in
+                                        let active = store.seekThumbPreset == thumb
+                                        Button {
+                                            store.setSeekThumbPreset(thumb)
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                SeekThumbGlyphView(
+                                                    preset: thumb,
+                                                    activeColor: Color(hexString: store.seekPlayedColorHex) ?? palette.primary,
+                                                    markTint: palette.text,
+                                                    size: 16
+                                                )
+                                                Text(strings.label(for: thumb))
+                                                    .font(.caption.weight(.medium))
+                                            }
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 7)
+                                            .background(active ? palette.primaryContainer : palette.background)
+                                            .foregroundStyle(active ? palette.primary : palette.text)
+                                            .overlay(
+                                                Capsule().stroke(active ? palette.primary : palette.outline.opacity(0.6), lineWidth: active ? 1.5 : 1)
+                                            )
+                                            .clipShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+
+                            // Custom Played / Remaining Dual Colors
+                            HStack {
+                                Text(strings.seekColorTitle)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.muted)
+                                Spacer()
+                                Button(strings.followThemeColor) {
+                                    store.resetSeekCustomColors()
+                                }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(palette.primary)
+                                .buttonStyle(.plain)
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(strings.seekPlayedColorLabel)
+                                    .font(.caption2)
+                                    .foregroundStyle(palette.muted)
+                                HStack(spacing: 10) {
+                                    ForEach(playedColorSwatches, id: \.self) { hex in
+                                        let selected = store.seekPlayedColorHex.caseInsensitiveCompare(hex) == .orderedSame
+                                        Button {
+                                            store.setSeekCustomColors(playedHex: hex, remainingHex: store.seekRemainingColorHex)
+                                        } label: {
+                                            Circle()
+                                                .fill(Color(hexString: hex) ?? palette.primary)
+                                                .frame(width: 22, height: 22)
+                                                .overlay(
+                                                    Circle().stroke(selected ? palette.text : palette.outline, lineWidth: selected ? 2.5 : 0.8)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(strings.seekRemainingColorLabel)
+                                    .font(.caption2)
+                                    .foregroundStyle(palette.muted)
+                                HStack(spacing: 10) {
+                                    ForEach(remainingColorSwatches, id: \.self) { hex in
+                                        let selected = store.seekRemainingColorHex.caseInsensitiveCompare(hex) == .orderedSame
+                                        Button {
+                                            store.setSeekCustomColors(playedHex: store.seekPlayedColorHex, remainingHex: hex)
+                                        } label: {
+                                            Circle()
+                                                .fill(Color(hexString: hex) ?? palette.surfaceVariant)
+                                                .frame(width: 22, height: 22)
+                                                .overlay(
+                                                    Circle().stroke(selected ? palette.text : palette.outline, lineWidth: selected ? 2.5 : 0.8)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
                     }
 
                     rowDivider

@@ -13,7 +13,11 @@ struct MiniPlayerBar: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                SquareCoverImage(assetName: release?.coverAssetName, size: 44, coverUrl: track?.coverUrl)
+                SquareCoverImage(
+                    assetName: release?.coverAssetName,
+                    size: 44,
+                    coverUrl: (track?.coverUrl.isEmpty == false) ? track?.coverUrl : release?.coverUrl
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track?.title ?? strings.miniPlayerEmptyTitle)
@@ -50,12 +54,14 @@ struct MiniPlayerBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
 
-            // Progress bar along the bottom edge
+            // Progress bar along the bottom edge (honors custom played/remaining colors)
+            let playedColor = Color(hexString: store.seekPlayedColorHex) ?? palette.primary
+            let remainingColor = Color(hexString: store.seekRemainingColorHex) ?? palette.surfaceVariant
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Rectangle().fill(palette.surfaceVariant)
+                    Rectangle().fill(remainingColor)
                     Rectangle()
-                        .fill(palette.primary)
+                        .fill(playedColor)
                         .frame(width: geo.size.width * progress)
                 }
             }

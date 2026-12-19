@@ -13,8 +13,15 @@ public final class YorushikaAppStore {
     public var lyricsByTitleCache: [String: LyricsData] = [:]
     public var bookmarks: [LyricBookmark] = []
     public var unlockedChapterIds: Set<String> = []
+    public var storyUnlockRecords: [String: StoryUnlockRecord] = [:]
+    public var theme451Unlocked: Bool = false
     public var skipStoryLock: Bool = false
     public var galleryItems: [GalleryItem] = StoryData.defaultOfficialGallery
+    public var favoriteReleaseIds: Set<String> = []
+    public var catalogFavoritesOnly: Bool = false
+    public var manualCatalogAssignments: [String: String] = [:]
+    public var catalogExclusions: Set<String> = []
+    public var catalogTrackMvLinks: [String: String] = [:]
     public var mvItems: [MvItem] = []
     public var activeMvId: String?
 
@@ -27,6 +34,9 @@ public final class YorushikaAppStore {
 
     public var playbackMode: PlaybackMode = .repeatAll
     public var themePreset: ThemePreset = .rainCappuccino
+    public var seekThumbPreset: SeekThumbPreset = .defaultDot
+    public var seekPlayedColorHex: String = ""
+    public var seekRemainingColorHex: String = ""
     public var appLanguage: AppLanguage = .zhCN
     public var themeEffectsEnabled: Bool = true
     public var playbackScene: PlaybackScene = .rain
@@ -78,6 +88,7 @@ public final class YorushikaAppStore {
     private var lastSyncPositionSeconds: Double = 0
     private var accumulatedPlaySeconds: Double = 0
     private var countedThisSession: Bool = false
+    private var storyUnlockedThisSession: Bool = false
 
     public init(
         engine: AudioPlaybackEngine? = nil,
@@ -206,24 +217,77 @@ public final class YorushikaAppStore {
         lastSyncPositionSeconds = startAt
         accumulatedPlaySeconds = 0
         countedThisSession = false
+        storyUnlockedThisSession = false
     }
 
     public func recordPlaybackTick(elapsedSeconds: Double, durationSeconds dur: Double) {
-        guard let trackId = currentTrackId, !countedThisSession, elapsedSeconds > 0 else { return }
+        guard let trackId = currentTrackId, elapsedSeconds > 0 else { return }
         if activeSessionTrackId != trackId {
             resetPlayCountSession(trackId: trackId, startAt: positionSeconds)
         }
         accumulatedPlaySeconds += elapsedSeconds
         let effectiveDur = dur > 0 ? dur : durationSeconds
         guard effectiveDur > 0 else { return }
-        let threshold = min(30.0, max(1.0, effectiveDur / 2.0))
-        if accumulatedPlaySeconds >= threshold {
-            countedThisSession = true
-            if let idx = tracks.firstIndex(where: { $0.id == trackId }) {
-                tracks[idx].playCount += 1
-                persist()
+
+        var dirty = false
+        if !countedThisSession {
+            let playThreshold = min(30.0, max(1.0, effectiveDur / 2.0))
+            if accumulatedPlaySeconds >= playThreshold {
+                countedThisSession = true
+                if let idx = tracks.firstIndex(where: { $0.id == trackId }) {
+                    tracks[idx].playCount += 1
+                    dirty = true
+                }
             }
         }
+
+        // Wave 2 K02: Real listening story unlock at 35% (clamped 8s..30s)
+        if !storyUnlockedThisSession {
+            let storyThreshold = StoryData.unlockThresholdSeconds(durationSeconds: effectiveDur)
+            if accumulatedPlaySeconds >= storyThreshold {
+                storyUnlockedThisSession = true
+                if let track = tracks.first(where: { $0.id == trackId }) {
+                    if unlockStoryChaptersIfNeeded(for: track) {
+                        dirty = true
+                    }
+                }
+            }
+        }
+
+        if dirty {
+            persist()
+        }
+    }
+
+    private func mergeGalleryWithOfficial(_ savedItems: [GalleryItem]) -> [GalleryItem] {
+        let officialIds = Set(StoryData.defaultOfficialGallery.map(\.id))
+        let favMap = Dictionary(uniqueKeysWithValues: savedItems.map { ($0.id, $0.favorite) })
+        let officialMerged = StoryData.defaultOfficialGallery.map { item -> GalleryItem in
+            var copy = item
+            if let fav = favMap[item.id] { copy.favorite = fav }
+            return copy
+        }
+        let userFanart = savedItems.filter { !officialIds.contains($0.id) }.map { item -> GalleryItem in
+            if item.localImagePath != nil && item.room != .fanart {
+                return GalleryItem(
+                    id: item.id,
+                    title: item.title,
+                    subtitle: item.subtitle,
+                    category: item.category,
+                    room: .fanart,
+                    coverAssetName: item.coverAssetName,
+                    localImagePath: item.localImagePath,
+                    remoteUrl: item.remoteUrl,
+                    releaseId: item.releaseId,
+                    linkedTrackTitle: item.linkedTrackTitle,
+                    credit: item.credit,
+                    sourceUrl: item.sourceUrl,
+                    favorite: item.favorite
+                )
+            }
+            return item
+        }
+        return userFanart + officialMerged
     }
 
     private func loadPersistedState() {
@@ -237,9 +301,18 @@ public final class YorushikaAppStore {
         lyricsByTitleCache = saved.lyricsByTitleCache
         bookmarks = saved.bookmarks
         unlockedChapterIds = Set(saved.unlockedChapterIds)
-        galleryItems = saved.galleryItems.isEmpty ? StoryData.defaultOfficialGallery : saved.galleryItems
+        storyUnlockRecords = saved.storyUnlockRecords
+        theme451Unlocked = saved.theme451Unlocked || StoryData.isAllTenChaptersUnlocked(unlockedChapterIds)
+        galleryItems = mergeGalleryWithOfficial(saved.galleryItems)
+        favoriteReleaseIds = Set(saved.favoriteReleaseIds)
+        manualCatalogAssignments = saved.manualCatalogAssignments
+        catalogExclusions = Set(saved.catalogExclusions)
+        catalogTrackMvLinks = saved.catalogTrackMvLinks
         mvItems = saved.mvItems
-        themePreset = saved.themePreset
+        themePreset = (saved.themePreset == .fire451 && !theme451Unlocked) ? .rainCappuccino : saved.themePreset
+        seekThumbPreset = saved.seekThumbPreset
+        seekPlayedColorHex = saved.seekPlayedColorHex
+        seekRemainingColorHex = saved.seekRemainingColorHex
         appLanguage = saved.appLanguage
         themeEffectsEnabled = saved.themeEffectsEnabled
         playbackScene = saved.playbackScene
@@ -288,9 +361,18 @@ public final class YorushikaAppStore {
             lyricsByTitleCache: lyricsByTitleCache,
             bookmarks: bookmarks,
             unlockedChapterIds: Array(unlockedChapterIds),
+            storyUnlockRecords: storyUnlockRecords,
+            theme451Unlocked: theme451Unlocked,
             galleryItems: galleryItems,
+            favoriteReleaseIds: Array(favoriteReleaseIds),
+            manualCatalogAssignments: manualCatalogAssignments,
+            catalogExclusions: Array(catalogExclusions),
+            catalogTrackMvLinks: catalogTrackMvLinks,
             mvItems: mvItems,
             themePreset: themePreset,
+            seekThumbPreset: seekThumbPreset,
+            seekPlayedColorHex: seekPlayedColorHex,
+            seekRemainingColorHex: seekRemainingColorHex,
             appLanguage: appLanguage,
             themeEffectsEnabled: themeEffectsEnabled,
             playbackScene: playbackScene,
@@ -369,6 +451,21 @@ public final class YorushikaAppStore {
         let gen = loadGeneration
         seekStallTask?.cancel()
 
+        if track.filePath.hasPrefix("online://catalog/") {
+            let preservedQueue = Array((queue ?? tracks.map(\.id)).prefix(1000))
+            queueIds = preservedQueue
+            let rel = CatalogData.release(for: track.releaseId)
+            Task { [weak self] in
+                await self?.playCatalogTrackOnline(
+                    release: rel,
+                    trackTitle: track.title,
+                    queueOverride: preservedQueue,
+                    generationOverride: gen
+                )
+            }
+            return
+        }
+
         if track.filePath.hasPrefix("online://") {
             let trimmed = String(track.filePath.dropFirst("online://".count))
             let parts = trimmed.split(separator: "/", maxSplits: 1).map(String.init)
@@ -405,7 +502,6 @@ public final class YorushikaAppStore {
         resetPlayCountSession(trackId: updatedTrack.id, startAt: startAt)
         engine.setVolume(effectiveVolume)
         engine.load(track: updatedTrack, streamUrlOverride: nil, startAt: startAt, autoPlay: true)
-        unlockStoryChapters(for: updatedTrack)
         if loadLyrics(for: updatedTrack)?.lines.isEmpty ?? true,
            let stub = parseOnlineTrackStub(updatedTrack) {
             Task { [weak self] in
@@ -797,7 +893,28 @@ public final class YorushikaAppStore {
     }
 
     public func setThemePreset(_ preset: ThemePreset) {
+        if preset == .fire451 && !theme451Unlocked {
+            statusMessage = "实听集齐全部 10 篇故事即可永久解锁隐藏主题「451」"
+            return
+        }
         themePreset = preset
+        persist()
+    }
+
+    public func setSeekThumbPreset(_ preset: SeekThumbPreset) {
+        seekThumbPreset = preset
+        persist()
+    }
+
+    public func setSeekCustomColors(playedHex: String, remainingHex: String) {
+        seekPlayedColorHex = playedHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        seekRemainingColorHex = remainingHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        persist()
+    }
+
+    public func resetSeekCustomColors() {
+        seekPlayedColorHex = ""
+        seekRemainingColorHex = ""
         persist()
     }
 
@@ -816,15 +933,222 @@ public final class YorushikaAppStore {
         persist()
     }
 
-    // MARK: - Batch 1: Story, Gallery, Bookmarks, 3-Track Lyrics & LRCLIB
+    // MARK: - Batch 1 & Wave 2: Story, Bookshelf, Gallery, Catalog, Bookmarks, 3-Track Lyrics & LRCLIB
 
-    public func unlockStoryChapters(for track: MediaTrack) {
-        let matched = StoryData.chapters.filter { ch in
-            ch.releaseId == track.releaseId || ch.keyTracks.contains { track.title.lowercased().contains($0.lowercased()) }
+    @discardableResult
+    public func unlockStoryChaptersIfNeeded(for track: MediaTrack) -> Bool {
+        let matched = StoryData.matchingChapters(for: track.title, releaseId: track.releaseId)
+        guard !matched.isEmpty else { return false }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let stamp = formatter.string(from: Date())
+        var newlyUnlocked: [StoryChapter] = []
+        for ch in matched where !unlockedChapterIds.contains(ch.id) {
+            unlockedChapterIds.insert(ch.id)
+            storyUnlockRecords[ch.id] = StoryUnlockRecord(
+                chapterId: ch.id,
+                unlockedAt: stamp,
+                triggerSongTitle: track.title
+            )
+            newlyUnlocked.append(ch)
         }
-        if !matched.isEmpty {
-            matched.forEach { unlockedChapterIds.insert($0.id) }
-            persist()
+        guard !newlyUnlocked.isEmpty else { return false }
+        if !theme451Unlocked && StoryData.isAllTenChaptersUnlocked(unlockedChapterIds) {
+            theme451Unlocked = true
+            statusMessage = "已集齐全部 10 篇故事！永久解锁隐藏主题「451 · 紙が燃える温度」"
+        } else {
+            statusMessage = "已点亮故事章节《\(newlyUnlocked.first?.title ?? "")》"
+        }
+        return true
+    }
+
+    public func resetStoryProgress() {
+        unlockedChapterIds.removeAll()
+        storyUnlockRecords.removeAll()
+        // K05: Theme 451 stays permanently unlocked once earned
+        statusMessage = theme451Unlocked
+            ? "已重置故事进度（隐藏主题 451 已永久保留）"
+            : "已重置故事探索进度"
+        persist()
+    }
+
+    // MARK: - Wave 2 Catalog Actions
+
+    public func toggleFavoriteRelease(_ releaseId: String) {
+        if favoriteReleaseIds.contains(releaseId) {
+            favoriteReleaseIds.remove(releaseId)
+        } else {
+            favoriteReleaseIds.insert(releaseId)
+        }
+        persist()
+    }
+
+    public func toggleCatalogFavoritesOnly() {
+        catalogFavoritesOnly.toggle()
+    }
+
+    public func assignTrackToCatalogSlot(trackId: String, releaseId: String, slotTitle: String) {
+        let slotKey = CatalogData.assignmentKey(releaseId: releaseId, trackTitle: slotTitle)
+        manualCatalogAssignments[trackId] = slotKey
+        let exKey = CatalogData.exclusionKey(trackId: trackId, releaseId: releaseId, trackTitle: slotTitle)
+        catalogExclusions.remove(exKey)
+        if let idx = tracks.firstIndex(where: { $0.id == trackId }) {
+            tracks[idx].releaseId = releaseId
+        }
+        statusMessage = "已手动归类到《\(CatalogData.displayCatalogTitle(slotTitle))》"
+        persist()
+    }
+
+    public func excludeTrackFromCatalogSlot(trackId: String, releaseId: String, slotTitle: String) {
+        let slotKey = CatalogData.assignmentKey(releaseId: releaseId, trackTitle: slotTitle)
+        if manualCatalogAssignments[trackId] == slotKey {
+            manualCatalogAssignments.removeValue(forKey: trackId)
+        }
+        let exKey = CatalogData.exclusionKey(trackId: trackId, releaseId: releaseId, trackTitle: slotTitle)
+        catalogExclusions.insert(exKey)
+        statusMessage = "已排除《\(CatalogData.displayCatalogTitle(slotTitle))》的误配关联"
+        persist()
+    }
+
+    public func restoreAutoMatch(trackId: String) {
+        manualCatalogAssignments.removeValue(forKey: trackId)
+        catalogExclusions = catalogExclusions.filter { !$0.hasPrefix("\(trackId)::") }
+        if let idx = tracks.firstIndex(where: { $0.id == trackId }) {
+            tracks[idx].releaseId = CatalogData.matchReleaseId(
+                trackTitle: tracks[idx].title,
+                album: tracks[idx].album,
+                artist: tracks[idx].artist
+            )
+        }
+        statusMessage = "已恢复自动匹配"
+        persist()
+    }
+
+    public func bindCatalogTrackMv(releaseId: String, slotTitle: String, mvId: String?) {
+        let key = CatalogData.assignmentKey(releaseId: releaseId, trackTitle: slotTitle)
+        if let mvId, !mvId.isEmpty {
+            catalogTrackMvLinks[key] = mvId
+            statusMessage = "已为《\(CatalogData.displayCatalogTitle(slotTitle))》绑定本地 MV"
+        } else {
+            catalogTrackMvLinks.removeValue(forKey: key)
+            statusMessage = "已解除 MV 绑定"
+        }
+        persist()
+    }
+
+    public func addReleaseMatchedTracksToPlaylist(releaseId: String, playlistId: String) {
+        guard let release = CatalogData.release(for: releaseId),
+              let pIdx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
+        var added = 0
+        for slot in release.tracks {
+            let matched = CatalogData.matchingTracks(
+                tracks: tracks,
+                release: release,
+                trackTitle: slot,
+                manualAssignments: manualCatalogAssignments,
+                exclusions: catalogExclusions
+            )
+            if let first = matched.first, !playlists[pIdx].trackIds.contains(first.id) {
+                playlists[pIdx].trackIds.append(first.id)
+                added += 1
+            }
+        }
+        statusMessage = added > 0
+            ? "已将《\(release.title)》中 \(added) 首已匹配曲目加入歌单「\(playlists[pIdx].name)」"
+            : "该作品暂无可新增至歌单的本地曲目"
+        if added > 0 { persist() }
+    }
+
+    public func playCatalogRelease(_ release: YorushikaRelease, startIndex: Int = 0) {
+        guard !release.tracks.isEmpty else { return }
+        var albumQueueIds: [String] = []
+        for (idx, slot) in release.tracks.enumerated() {
+            let matched = CatalogData.matchingTracks(
+                tracks: tracks,
+                release: release,
+                trackTitle: slot,
+                manualAssignments: manualCatalogAssignments,
+                exclusions: catalogExclusions
+            )
+            if let local = matched.first {
+                albumQueueIds.append(local.id)
+            } else {
+                let placeholderId = "catalog:\(release.id):\(idx)"
+                if !tracks.contains(where: { $0.id == placeholderId }) {
+                    let placeholder = MediaTrack(
+                        id: placeholderId,
+                        title: CatalogData.displayCatalogTitle(slot),
+                        artist: release.artist.isEmpty ? "ヨルシカ" : release.artist,
+                        album: release.title,
+                        filePath: "online://catalog/\(release.id)/\(idx)",
+                        durationSeconds: 240,
+                        releaseId: release.id,
+                        coverUrl: release.coverUrl
+                    )
+                    tracks.append(placeholder)
+                }
+                albumQueueIds.append(placeholderId)
+            }
+        }
+        let safeIdx = min(max(0, startIndex), albumQueueIds.count - 1)
+        playTrack(albumQueueIds[safeIdx], queue: albumQueueIds)
+    }
+
+    public func playCatalogTrackOnline(
+        release: YorushikaRelease?,
+        trackTitle: String,
+        queueOverride: [String]? = nil,
+        generationOverride: Int? = nil
+    ) async {
+        let displayTitle = CatalogData.displayCatalogTitle(trackTitle)
+        let artistHint = (release?.artist.isEmpty == false) ? release!.artist : "ヨルシカ"
+        let query = "\(displayTitle) \(artistHint)"
+        let gen: Int
+        if let generationOverride {
+            gen = generationOverride
+        } else {
+            loadGeneration += 1
+            gen = loadGeneration
+        }
+        onlineLoading = true
+        var found: OnlineTrack?
+        for platform in sourcePriority {
+            let results = await onlineMusicService.searchTracks(platform: platform, query: query)
+            if let best = results.first(where: { CatalogData.sameSongTitle($0.title, displayTitle) }) ?? results.first {
+                found = best
+                break
+            }
+        }
+        onlineLoading = false
+        guard loadGeneration == gen else { return }
+        guard let found else {
+            statusMessage = "在线三平台暂未找到《\(displayTitle)》"
+            return
+        }
+        await playOnlineTrackWithFailover(found, queueOverride: queueOverride, generationOverride: gen)
+    }
+
+    public func playSongByTitle(_ songTitle: String, releaseId: String? = nil) {
+        let rel = CatalogData.release(for: releaseId)
+        if let rel {
+            let matched = CatalogData.matchingTracks(
+                tracks: tracks,
+                release: rel,
+                trackTitle: songTitle,
+                manualAssignments: manualCatalogAssignments,
+                exclusions: catalogExclusions
+            )
+            if let local = matched.first {
+                playTrack(local.id)
+                return
+            }
+        }
+        if let anyLocal = tracks.first(where: { !$0.filePath.hasPrefix("online://") && CatalogData.sameSongTitle($0.title, songTitle) }) {
+            playTrack(anyLocal.id)
+            return
+        }
+        Task { [weak self] in
+            await self?.playCatalogTrackOnline(release: rel, trackTitle: songTitle)
         }
     }
 
@@ -863,9 +1187,67 @@ public final class YorushikaAppStore {
     }
 
     public func importGalleryImage(title: String, localPath: String) {
-        let item = GalleryItem(title: title, subtitle: "本地导入", category: "个人收藏", localImagePath: localPath)
+        let item = GalleryItem(
+            title: title,
+            subtitle: "本地同人图",
+            category: "同人图",
+            room: .fanart,
+            localImagePath: localPath
+        )
         galleryItems.insert(item, at: 0)
-        statusMessage = "已添加到夜鹿画廊"
+        statusMessage = "已添加到夜鹿画廊 · 同人图"
+        persist()
+    }
+
+    public func importGalleryImageURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let galleryDir = stateFileURL.deletingLastPathComponent().appendingPathComponent("gallery", isDirectory: true)
+        try? FileManager.default.createDirectory(at: galleryDir, withIntermediateDirectories: true)
+        var added = 0
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
+            let dest = galleryDir.appendingPathComponent("\(UUID().uuidString).\(ext)")
+            do {
+                let data = try Data(contentsOf: url)
+                try data.write(to: dest, options: [.atomic])
+                let cleanTitle = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+                let item = GalleryItem(
+                    title: cleanTitle.isEmpty ? "同人图" : cleanTitle,
+                    subtitle: "本地导入",
+                    category: "同人图",
+                    room: .fanart,
+                    localImagePath: dest.path
+                )
+                galleryItems.insert(item, at: 0)
+                added += 1
+            } catch {
+                continue
+            }
+        }
+        if added > 0 {
+            statusMessage = "已导入 \(added) 张图片到画廊「同人图」"
+            persist()
+        }
+    }
+
+    public func renameGalleryItem(_ id: String, newTitle: String) {
+        let clean = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let idx = galleryItems.firstIndex(where: { $0.id == id }) else { return }
+        galleryItems[idx].title = clean
+        statusMessage = "已重命名为「\(clean)」"
+        persist()
+    }
+
+    public func deleteGalleryItem(_ id: String) {
+        guard let item = galleryItems.first(where: { $0.id == id }),
+              item.room == .fanart || item.localImagePath != nil else { return }
+        if let path = item.localImagePath {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        galleryItems.removeAll { $0.id == id }
+        statusMessage = "已移除图片"
         persist()
     }
 
@@ -1253,7 +1635,6 @@ public final class YorushikaAppStore {
         resetPlayCountSession(trackId: media.id, startAt: startAt)
         engine.setVolume(effectiveVolume)
         engine.load(track: media, streamUrlOverride: resolution.streamUrl, startAt: startAt, autoPlay: true)
-        unlockStoryChapters(for: media)
         if loadLyrics(for: media)?.lines.isEmpty ?? true {
             await fetchAndSaveOfficialLyrics(trackId: media.id, onlineTrack: resolved)
         }

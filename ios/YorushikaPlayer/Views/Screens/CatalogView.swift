@@ -6,6 +6,7 @@ struct CatalogView: View {
     @Environment(\.yorushikaStrings) private var strings
     @Bindable var store: YorushikaAppStore
     @Binding var selectedRelease: YorushikaRelease?
+    @State private var assigningTrack: MediaTrack?
 
     var body: some View {
         if let release = selectedRelease {
@@ -15,13 +16,25 @@ struct CatalogView: View {
                 onBack: { selectedRelease = nil }
             )
         } else {
-            let visible = CatalogData.releases(for: store.catalogCategory)
+            let baseReleases = CatalogData.releases(for: store.catalogCategory)
+            let visible = store.catalogFavoritesOnly
+                ? baseReleases.filter { store.favoriteReleaseIds.contains($0.id) }
+                : baseReleases
+            let unmatchedPool = store.catalogCategory == .other
+                ? CatalogData.unmatchedLocalTracks(
+                    tracks: store.tracks,
+                    manualAssignments: store.manualCatalogAssignments,
+                    exclusions: store.catalogExclusions
+                )
+                : []
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(strings.catalogTitle)
                             .font(.system(.title3).weight(.bold))
                             .foregroundStyle(palette.text)
+                            .lineLimit(1)
                         Spacer()
                         Picker("", selection: Binding(
                             get: { store.catalogViewMode },
@@ -29,15 +42,17 @@ struct CatalogView: View {
                         )) {
                             Text(strings.viewList).tag(CatalogViewMode.list)
                             Text(strings.viewBookshelf).tag(CatalogViewMode.bookshelf)
+                            Text(strings.viewTimeline).tag(CatalogViewMode.timeline)
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 136)
+                        .frame(width: 186)
                     }
 
                     Text(strings.catalogSubtitle)
                         .font(.subheadline)
                         .foregroundStyle(palette.muted)
 
+                    // Category chips (7 categories + Favorites filter)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(ReleaseCategory.allCases) { category in
@@ -55,100 +70,246 @@ struct CatalogView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                        }
-                    }
-
-                    if store.catalogViewMode == .bookshelf {
-                        let shelves = stride(from: 0, to: visible.count, by: 3).map {
-                            Array(visible[$0..<min($0 + 3, visible.count)])
-                        }
-                        ForEach(Array(shelves.enumerated()), id: \.offset) { _, shelf in
-                            VStack(spacing: 6) {
-                                HStack(alignment: .bottom, spacing: 12) {
-                                    ForEach(shelf) { release in
-                                        let matchedCount = store.tracks.filter { $0.releaseId == release.id }.count
-                                        Button {
-                                            selectedRelease = release
-                                        } label: {
-                                            VStack(spacing: 5) {
-                                                ZStack(alignment: .topTrailing) {
-                                                    SquareCoverImage(assetName: release.coverAssetName, size: 98)
-                                                        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
-                                                    if matchedCount > 0 {
-                                                        Text("\(matchedCount)")
-                                                            .font(.caption2.weight(.bold))
-                                                            .padding(.horizontal, 5)
-                                                            .padding(.vertical, 2)
-                                                            .background(palette.primary)
-                                                            .foregroundStyle(palette.onPrimary)
-                                                            .padding(4)
-                                                    }
-                                                }
-                                                Text(release.title)
-                                                    .font(.caption.weight(.medium))
-                                                    .foregroundStyle(palette.text.opacity(0.84))
-                                                    .lineLimit(1)
-                                                Text(release.year)
-                                                    .font(.caption2)
-                                                    .foregroundStyle(palette.muted)
-                                            }
-                                            .frame(maxWidth: .infinity)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                    if shelf.count < 3 {
-                                        ForEach(0..<(3 - shelf.count), id: \.self) { _ in
-                                            Spacer().frame(maxWidth: .infinity)
-                                        }
-                                    }
-                                }
-                                // Wooden shelf ledge
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [palette.primary.opacity(0.36), palette.primary.opacity(0.16)],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .frame(height: 8)
-                            }
-                            .padding(.top, 6)
-                        }
-                    } else {
-                        ForEach(visible) { release in
-                            let matchedCount = store.tracks.filter { $0.releaseId == release.id }.count
                             Button {
-                                selectedRelease = release
+                                store.toggleCatalogFavoritesOnly()
                             } label: {
-                                HStack(spacing: 14) {
-                                    SquareCoverImage(assetName: release.coverAssetName, size: 72)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(release.title)
-                                            .font(.system(.subheadline).weight(.medium))
-                                            .foregroundStyle(palette.text.opacity(0.84))
-                                            .lineLimit(1)
-                                        Text("\(release.year) · \(release.kind) · \(release.tracks.count) \(strings.unitTracks)")
-                                            .font(.caption)
-                                            .foregroundStyle(palette.primary)
-                                        Text(matchedCount > 0 ? "\(strings.matchedLocalPrefix)\(matchedCount)\(strings.matchedLocalSuffix)" : release.description)
-                                            .font(.caption)
-                                            .foregroundStyle(palette.muted)
-                                            .lineLimit(2)
-                                    }
-                                    Spacer(minLength: 0)
+                                HStack(spacing: 4) {
+                                    Image(systemName: store.catalogFavoritesOnly ? "heart.fill" : "heart")
+                                        .font(.caption2)
+                                    Text("\(strings.favoriteReleasesOnly) (\(store.favoriteReleaseIds.count))")
+                                        .font(.caption.weight(.medium))
                                 }
-                                .padding(12)
-                                .background(palette.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(store.catalogFavoritesOnly ? palette.primary : palette.surface)
+                                .foregroundStyle(store.catalogFavoritesOnly ? palette.onPrimary : palette.text)
+                                .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
                     }
+
+                    if store.catalogCategory == .other {
+                        otherUnmatchedPoolView(unmatchedPool)
+                    } else if store.catalogViewMode == .bookshelf {
+                        bookshelfView(visible)
+                    } else if store.catalogViewMode == .timeline {
+                        timelineView(CatalogData.releasesChronological(visible))
+                    } else {
+                        listView(visible)
+                    }
                 }
                 .padding(18)
             }
+            .sheet(item: $assigningTrack) { track in
+                ManualAssignTrackSheet(track: track, store: store) {
+                    assigningTrack = nil
+                }
+            }
         }
+    }
+
+    @ViewBuilder
+    private func otherUnmatchedPoolView(_ pool: [MediaTrack]) -> some View {
+        Text(strings.otherPoolSubtitle)
+            .font(.caption)
+            .foregroundStyle(palette.muted)
+        if pool.isEmpty {
+            Text(strings.otherPoolEmptyHint)
+                .font(.subheadline)
+                .foregroundStyle(palette.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else {
+            LazyVStack(spacing: 10) {
+                ForEach(pool) { track in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(palette.text)
+                                .lineLimit(1)
+                            Text(track.artist)
+                                .font(.caption)
+                                .foregroundStyle(palette.muted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button(strings.assignToCatalogAction) {
+                            assigningTrack = track
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(palette.primary)
+                        .foregroundStyle(palette.onPrimary)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                    }
+                    .padding(12)
+                    .background(palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bookshelfView(_ visible: [YorushikaRelease]) -> some View {
+        let shelves = stride(from: 0, to: visible.count, by: 3).map {
+            Array(visible[$0..<min($0 + 3, visible.count)])
+        }
+        LazyVStack(spacing: 10) {
+            ForEach(Array(shelves.enumerated()), id: \.offset) { _, shelf in
+                VStack(spacing: 6) {
+                    HStack(alignment: .bottom, spacing: 12) {
+                        ForEach(shelf) { release in
+                            let matchedCount = CatalogData.matchedReleaseTrackCount(
+                                tracks: store.tracks,
+                                release: release,
+                                manualAssignments: store.manualCatalogAssignments,
+                                exclusions: store.catalogExclusions
+                            )
+                            let isFav = store.favoriteReleaseIds.contains(release.id)
+                            Button {
+                                selectedRelease = release
+                            } label: {
+                                VStack(spacing: 5) {
+                                    ZStack(alignment: .topTrailing) {
+                                        SquareCoverImage(assetName: release.coverAssetName, size: 98, coverUrl: release.coverUrl)
+                                            .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+                                        HStack(spacing: 3) {
+                                            if isFav {
+                                                Image(systemName: "heart.fill")
+                                                    .font(.system(size: 9))
+                                                    .padding(4)
+                                                    .background(Color.black.opacity(0.55))
+                                                    .foregroundStyle(Color(hex: 0xE66A73))
+                                            }
+                                            if matchedCount > 0 {
+                                                Text("\(matchedCount)")
+                                                    .font(.caption2.weight(.bold))
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 2)
+                                                    .background(palette.primary)
+                                                    .foregroundStyle(palette.onPrimary)
+                                            }
+                                        }
+                                        .padding(4)
+                                    }
+                                    Text(release.title)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(palette.text.opacity(0.84))
+                                        .lineLimit(1)
+                                    Text(release.year)
+                                        .font(.caption2)
+                                        .foregroundStyle(palette.muted)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if shelf.count < 3 {
+                            ForEach(0..<(3 - shelf.count), id: \.self) { _ in
+                                Spacer().frame(maxWidth: .infinity)
+                            }
+                        }
+                    }
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(
+                            LinearGradient(
+                                colors: [palette.primary.opacity(0.36), palette.primary.opacity(0.16)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(height: 8)
+                }
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func timelineView(_ sorted: [YorushikaRelease]) -> some View {
+        let grouped = Dictionary(grouping: sorted, by: \.year)
+        let years = grouped.keys.sorted(by: >)
+        LazyVStack(alignment: .leading, spacing: 14) {
+            ForEach(years, id: \.self) { year in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(palette.primary)
+                            .frame(width: 9, height: 9)
+                        Text(year)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(palette.primary)
+                        Rectangle()
+                            .fill(palette.outline.opacity(0.5))
+                            .frame(height: 1)
+                    }
+                    ForEach(grouped[year] ?? []) { release in
+                        releaseRowCard(release)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func listView(_ visible: [YorushikaRelease]) -> some View {
+        LazyVStack(spacing: 12) {
+            ForEach(visible) { release in
+                releaseRowCard(release)
+            }
+        }
+    }
+
+    private func releaseRowCard(_ release: YorushikaRelease) -> some View {
+        let matchedCount = CatalogData.matchedReleaseTrackCount(
+            tracks: store.tracks,
+            release: release,
+            manualAssignments: store.manualCatalogAssignments,
+            exclusions: store.catalogExclusions
+        )
+        let isFav = store.favoriteReleaseIds.contains(release.id)
+        return Button {
+            selectedRelease = release
+        } label: {
+            HStack(spacing: 14) {
+                SquareCoverImage(assetName: release.coverAssetName, size: 72, coverUrl: release.coverUrl)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(release.title)
+                        .font(.system(.subheadline).weight(.medium))
+                        .foregroundStyle(palette.text.opacity(0.88))
+                        .lineLimit(1)
+                    Text("\(release.releaseDate) · \(release.kind) · \(release.tracks.count) \(strings.unitTracks)")
+                        .font(.caption)
+                        .foregroundStyle(palette.primary)
+                        .lineLimit(1)
+                    Text(matchedCount > 0 ? "\(strings.matchedLocalPrefix)\(matchedCount)/\(release.tracks.count)\(strings.matchedLocalSuffix)" : release.description)
+                        .font(.caption)
+                        .foregroundStyle(palette.muted)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    store.toggleFavoriteRelease(release.id)
+                } label: {
+                    Image(systemName: isFav ? "heart.fill" : "heart")
+                        .font(.body)
+                        .foregroundStyle(isFav ? palette.primary : palette.muted)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .background(palette.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -159,9 +320,22 @@ private struct FlatReleaseDetailView: View {
     let store: YorushikaAppStore
     let onBack: () -> Void
 
+    @State private var showPlaylistPicker = false
+    @State private var activeSlotForVersions: String?
+    @State private var activeSlotForMvBind: String?
+
     var body: some View {
+        let isFav = store.favoriteReleaseIds.contains(release.id)
+        let matchedCount = CatalogData.matchedReleaseTrackCount(
+            tracks: store.tracks,
+            release: release,
+            manualAssignments: store.manualCatalogAssignments,
+            exclusions: store.catalogExclusions
+        )
+
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                // Header bar (flat, no bubble)
                 HStack(spacing: 8) {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
@@ -174,60 +348,190 @@ private struct FlatReleaseDetailView: View {
                         .font(.headline)
                         .foregroundStyle(palette.text)
                     Spacer()
+                    Button {
+                        store.toggleFavoriteRelease(release.id)
+                    } label: {
+                        Image(systemName: isFav ? "heart.fill" : "heart")
+                            .font(.title3)
+                            .foregroundStyle(isFav ? palette.primary : palette.muted)
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
                 }
 
+                // Sharp square cover + metadata (flat layout, no card bubbles)
                 HStack(alignment: .top, spacing: 16) {
-                    SquareCoverImage(assetName: release.coverAssetName, size: 112)
-                    VStack(alignment: .leading, spacing: 4) {
+                    SquareCoverImage(assetName: release.coverAssetName, size: 118, coverUrl: release.coverUrl)
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(release.title)
                             .font(.title3.weight(.bold))
                             .foregroundStyle(palette.text)
-                        Text(release.romaji)
-                            .font(.caption)
-                            .foregroundStyle(palette.primary)
-                        Text("\(release.year) · \(release.kind)")
+                        if !release.romaji.isEmpty && release.romaji != release.title {
+                            Text(release.romaji)
+                                .font(.caption)
+                                .foregroundStyle(palette.primary)
+                        }
+                        Text("\(release.releaseDate) · \(release.kind)")
                             .font(.caption)
                             .foregroundStyle(palette.muted)
+                        Text("\(strings.matchedLocalPrefix)\(matchedCount)/\(release.tracks.count)\(strings.matchedLocalSuffix)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.primary)
                     }
+                }
+
+                if !release.credit.isEmpty {
+                    Text(release.credit)
+                        .font(.caption)
+                        .foregroundStyle(palette.primary)
                 }
 
                 Text(release.description)
                     .font(.subheadline)
                     .foregroundStyle(palette.muted)
 
-                Divider().overlay(palette.outline.opacity(0.6))
+                // C08 & C10: Play Album + Add Release to Playlist
+                HStack(spacing: 10) {
+                    Button {
+                        store.playCatalogRelease(release, startIndex: 0)
+                    } label: {
+                        Label(strings.playAlbum, systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .background(palette.primary)
+                            .foregroundStyle(palette.onPrimary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
 
-                VStack(spacing: 0) {
-                    ForEach(Array(release.tracks.enumerated()), id: \.offset) { idx, trackName in
-                        let matched = store.tracks.first { $0.title.lowercased().contains(trackName.lowercased()) }
+                    if !store.playlists.isEmpty && matchedCount > 0 {
                         Button {
-                            if let matched { store.playTrack(matched.id) }
+                            showPlaylistPicker = true
                         } label: {
-                            HStack(spacing: 12) {
-                                Text(String(format: "%02d", idx + 1))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(palette.muted)
-                                    .frame(width: 24, alignment: .leading)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(trackName)
-                                        .font(.subheadline)
-                                        .foregroundStyle(palette.text.opacity(0.86))
-                                    Text(matched != nil ? strings.importedTapPlay : strings.notImportedLocal)
-                                        .font(.caption2)
-                                        .foregroundStyle(matched != nil ? palette.primary : palette.muted)
-                                }
-                                Spacer()
-                                if matched != nil {
-                                    Image(systemName: "play.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(palette.primary)
-                                }
-                            }
-                            .padding(.vertical, 12)
-                            .contentShape(Rectangle())
+                            Label(strings.addAlbumToPlaylist, systemImage: "text.badge.plus")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                                .foregroundStyle(palette.text)
                         }
                         .buttonStyle(.plain)
-                        .disabled(matched == nil)
+                    }
+                }
+
+                Divider().overlay(palette.outline.opacity(0.6))
+
+                // Flat track list
+                VStack(spacing: 0) {
+                    ForEach(Array(release.tracks.enumerated()), id: \.offset) { idx, trackName in
+                        let displayTitle = CatalogData.displayCatalogTitle(trackName)
+                        let matchedList = CatalogData.matchingTracks(
+                            tracks: store.tracks,
+                            release: release,
+                            trackTitle: trackName,
+                            manualAssignments: store.manualCatalogAssignments,
+                            exclusions: store.catalogExclusions
+                        )
+                        let primaryMatch = matchedList.first
+                        let hasOfficialMv = CatalogData.hasVerifiedOfficialVideo(trackName)
+                        let slotKey = CatalogData.assignmentKey(releaseId: release.id, trackTitle: trackName)
+                        let boundMvId = store.catalogTrackMvLinks[slotKey]
+                        let linkedMv = boundMvId.flatMap { id in store.mvItems.first { $0.id == id } }
+                            ?? primaryMatch.flatMap { t in store.mvItems.first { $0.linkedTrackId == t.id } }
+
+                        HStack(spacing: 10) {
+                            Text(String(format: "%02d", idx + 1))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(palette.muted)
+                                .frame(width: 24, alignment: .leading)
+
+                            Button {
+                                if matchedList.count > 1 {
+                                    activeSlotForVersions = trackName
+                                } else {
+                                    store.playCatalogRelease(release, startIndex: idx)
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(displayTitle)
+                                            .font(.subheadline)
+                                            .foregroundStyle(palette.text.opacity(0.88))
+                                            .lineLimit(1)
+                                        if hasOfficialMv {
+                                            Text(strings.officialMvBadge)
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 2)
+                                                .background(palette.primaryContainer)
+                                                .foregroundStyle(palette.primary)
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                    if matchedList.count > 1 {
+                                        Text("\(matchedList.count)\(strings.localVersionsSuffix)")
+                                            .font(.caption2)
+                                            .foregroundStyle(palette.primary)
+                                    } else if primaryMatch != nil {
+                                        Text(strings.importedTapPlay)
+                                            .font(.caption2)
+                                            .foregroundStyle(palette.primary)
+                                    } else {
+                                        Text("\(strings.notImportedLocal) · \(strings.listenOnline)")
+                                            .font(.caption2)
+                                            .foregroundStyle(palette.muted)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if let mv = linkedMv {
+                                Button {
+                                    store.activeMvId = mv.id
+                                    store.secondaryDestination = .mv
+                                } label: {
+                                    Image(systemName: "film")
+                                        .font(.caption)
+                                        .foregroundStyle(palette.primary)
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Menu {
+                                if matchedList.count > 1 {
+                                    Button(strings.chooseLocalVersion) {
+                                        activeSlotForVersions = trackName
+                                    }
+                                }
+                                Button(strings.listenOnline) {
+                                    Task { await store.playCatalogTrackOnline(release: release, trackTitle: trackName) }
+                                }
+                                if let first = primaryMatch {
+                                    Button(strings.excludeMatchAction, role: .destructive) {
+                                        store.excludeTrackFromCatalogSlot(trackId: first.id, releaseId: release.id, slotTitle: trackName)
+                                    }
+                                }
+                                if !store.mvItems.isEmpty {
+                                    Button(boundMvId != nil ? strings.unbindCustomMvAction : strings.bindCustomMvAction) {
+                                        if boundMvId != nil {
+                                            store.bindCatalogTrackMv(releaseId: release.id, slotTitle: trackName, mvId: nil)
+                                        } else {
+                                            activeSlotForMvBind = trackName
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                                    .frame(width: 28, height: 28)
+                            }
+                        }
+                        .padding(.vertical, 11)
 
                         if idx < release.tracks.count - 1 {
                             Divider().overlay(palette.outline.opacity(0.35))
@@ -236,6 +540,135 @@ private struct FlatReleaseDetailView: View {
                 }
             }
             .padding(18)
+        }
+        .confirmationDialog(strings.addAlbumToPlaylist, isPresented: $showPlaylistPicker, titleVisibility: .visible) {
+            ForEach(store.playlists) { pl in
+                Button(pl.name) {
+                    store.addReleaseMatchedTracksToPlaylist(releaseId: release.id, playlistId: pl.id)
+                }
+            }
+            Button(strings.cancel, role: .cancel) {}
+        }
+        .sheet(isPresented: Binding(
+            get: { activeSlotForVersions != nil },
+            set: { if !$0 { activeSlotForVersions = nil } }
+        )) {
+            if let slot = activeSlotForVersions {
+                let versions = CatalogData.matchingTracks(
+                    tracks: store.tracks,
+                    release: release,
+                    trackTitle: slot,
+                    manualAssignments: store.manualCatalogAssignments,
+                    exclusions: store.catalogExclusions
+                )
+                NavigationStack {
+                    List(versions) { tr in
+                        HStack {
+                            Button {
+                                store.playTrack(tr.id)
+                                activeSlotForVersions = nil
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tr.title).font(.subheadline.weight(.medium))
+                                    Text("\(tr.artist) · \(tr.album)").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button(strings.excludeMatchAction, role: .destructive) {
+                                store.excludeTrackFromCatalogSlot(trackId: tr.id, releaseId: release.id, slotTitle: slot)
+                                if versions.count <= 2 { activeSlotForVersions = nil }
+                            }
+                            .font(.caption)
+                        }
+                    }
+                    .navigationTitle(strings.chooseLocalVersion)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(strings.doneAction) { activeSlotForVersions = nil }
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { activeSlotForMvBind != nil },
+            set: { if !$0 { activeSlotForMvBind = nil } }
+        )) {
+            if let slot = activeSlotForMvBind {
+                NavigationStack {
+                    List(store.mvItems) { mv in
+                        Button(mv.title) {
+                            store.bindCatalogTrackMv(releaseId: release.id, slotTitle: slot, mvId: mv.id)
+                            activeSlotForMvBind = nil
+                        }
+                    }
+                    .navigationTitle(strings.bindCustomMvAction)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(strings.cancel) { activeSlotForMvBind = nil }
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
+            }
+        }
+    }
+}
+
+private struct ManualAssignTrackSheet: View {
+    @Environment(\.yorushikaStrings) private var strings
+    let track: MediaTrack
+    let store: YorushikaAppStore
+    let onDone: () -> Void
+    @State private var query = ""
+    @State private var chosenRelease: YorushikaRelease?
+
+    var body: some View {
+        NavigationStack {
+            if let rel = chosenRelease {
+                List(rel.tracks, id: \.self) { slot in
+                    Button(CatalogData.displayCatalogTitle(slot)) {
+                        store.assignTrackToCatalogSlot(trackId: track.id, releaseId: rel.id, slotTitle: slot)
+                        onDone()
+                    }
+                }
+                .navigationTitle(rel.title)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(strings.cancel) { chosenRelease = nil }
+                    }
+                }
+            } else {
+                let filtered = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? CatalogData.releases
+                    : CatalogData.releases.filter {
+                        $0.title.localizedCaseInsensitiveContains(query) ||
+                        $0.romaji.localizedCaseInsensitiveContains(query)
+                    }
+                List(filtered) { rel in
+                    Button {
+                        chosenRelease = rel
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rel.title).font(.subheadline.weight(.medium))
+                            Text("\(rel.year) · \(rel.kind) · \(rel.tracks.count) \(strings.unitTracks)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .searchable(text: $query)
+                .navigationTitle(strings.assignToCatalogAction)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(strings.cancel) { onDone() }
+                    }
+                }
+            }
         }
     }
 }

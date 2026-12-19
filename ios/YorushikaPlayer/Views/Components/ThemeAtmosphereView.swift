@@ -18,12 +18,18 @@ public struct ThemeAtmosphereView: View {
                 Canvas { context, size in
                     switch preset {
                     case .rainCappuccino:
-                        drawRain(context: context, size: size, phase: phase, color: Color(hex: 0x7B4B2A), intensity: 1.0)
+                        drawRain(context: context, size: size, phase: phase, color: Color(hex: 0x86563B), intensity: 1.0)
                     case .sakuraSpring:
                         drawSakura(context: context, size: size, phase: phase, color: Color(hex: 0xE795AA), intensity: 1.0)
                     case .moonlightDark:
-                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xB7DCF0), intensity: 1.0)
-                    case .paperLight:
+                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0x97C8CF), intensity: 1.0)
+                    case .tsuki:
+                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xF3E4A2), intensity: 1.0)
+                    case .charcoalDark:
+                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xC9B18B), intensity: 0.9)
+                    case .fire451:
+                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xE64A4F), intensity: 1.1)
+                    case .paperLight, .makeinu, .manuscript:
                         drawInkMotes(context: context, size: size, phase: phase, color: Color(hex: 0x356D8B))
                     }
                 }

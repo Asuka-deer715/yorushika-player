@@ -25,10 +25,15 @@ object LyricCardRenderer {
         val canvas = Canvas(bitmap)
 
         val (bgHex, cardHex, accentHex, textHex, mutedHex) = when (preset) {
-            ThemePreset.RAIN_CAPPUCCINO -> listOf("#F4EFE6", "#E3ECEB", "#7B4B2A", "#2C3437", "#5D6A6D")
-            ThemePreset.PAPER_LIGHT -> listOf("#F5F5F1", "#FFFFFF", "#356D8B", "#202C35", "#606D77")
-            ThemePreset.MOONLIGHT_DARK -> listOf("#121A21", "#1A252F", "#7FB7D4", "#EDF2F4", "#9AAAB6")
-            ThemePreset.SAKURA_SPRING -> listOf("#FBF5F6", "#FFFFFF", "#C86D84", "#332429", "#7C666E")
+            ThemePreset.RAIN_CAPPUCCINO -> listOf("#F7F0E5", "#E5EEED", "#86563B", "#3E494B", "#646F6D")
+            ThemePreset.PAPER_LIGHT -> listOf("#F5F5F1", "#FFFFFF", "#356D8B", "#202C35", "#65717B")
+            ThemePreset.CHARCOAL_DARK -> listOf("#1C1D20", "#26282C", "#C9B18B", "#EEEAE3", "#B1B0AD")
+            ThemePreset.SAKURA_SPRING -> listOf("#E9DED8", "#D8C5C2", "#873B53", "#302D34", "#5F5558")
+            ThemePreset.MOONLIGHT_DARK -> listOf("#192630", "#233540", "#97C8CF", "#E5ECEB", "#A8BBC3")
+            ThemePreset.MAKEINU -> listOf("#F2ECE2", "#E8DFD1", "#A66336", "#231C17", "#6E6054")
+            ThemePreset.MANUSCRIPT -> listOf("#DFD7D2", "#EBE4E0", "#8E4C5C", "#24272C", "#665C5D")
+            ThemePreset.TSUKI -> listOf("#0E1D42", "#152857", "#F3E4A2", "#F4ECD4", "#9AB2DB")
+            ThemePreset.FIRE_451 -> listOf("#120E0F", "#1D1618", "#E64A4F", "#ECE7DF", "#A39390")
         }
 
         // Background

@@ -11,6 +11,7 @@ struct RootShellView: View {
     @State private var pendingLyricTrackType: LyricTrackType = .original
     @State private var pendingMvLyricsId: String?
     @State private var importingMv = false
+    @State private var importingGalleryImages = false
 
     private var palette: YorushikaPalette {
         .forPreset(store.themePreset)
@@ -146,6 +147,15 @@ struct RootShellView: View {
                 store.importMvURLs(urls)
             }
         }
+        .fileImporter(
+            isPresented: $importingGalleryImages,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                store.importGalleryImageURLs(urls)
+            }
+        }
     }
 
     @ViewBuilder
@@ -166,6 +176,7 @@ struct RootShellView: View {
                 GalleryView(
                     store: store,
                     onBack: { store.secondaryDestination = nil },
+                    onImportImages: { importingGalleryImages = true },
                     onOpenRelease: { releaseId in
                         store.secondaryDestination = nil
                         selectedRelease = CatalogData.release(for: releaseId)

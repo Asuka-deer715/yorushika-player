@@ -69,7 +69,7 @@ struct HomeView: View {
 
                 // 2x2 Quick Access Grid (Story / Gallery / Local MV / Online 3-Platform)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    quickCard(title: strings.storyTimeline, subtitle: "\(store.unlockedChapterIds.count) \(strings.unitChapters)", icon: "book") {
+                    quickCard(title: strings.storyTimeline, subtitle: "\(store.unlockedChapterIds.count)/\(StoryData.chapters.count) \(strings.unitChapters)", icon: "book") {
                         store.secondaryDestination = .story
                     }
                     quickCard(title: strings.galleryTitle, subtitle: "\(store.galleryItems.count) \(strings.unitImages)", icon: "photo.on.rectangle") {
@@ -122,12 +122,12 @@ struct HomeView: View {
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
-                            ForEach(CatalogData.releases) { release in
+                            ForEach(CatalogData.releases.prefix(15)) { release in
                                 Button {
                                     onOpenRelease(release)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        SquareCoverImage(assetName: release.coverAssetName, size: 128)
+                                        SquareCoverImage(assetName: release.coverAssetName, size: 128, coverUrl: release.coverUrl)
                                         Text(release.title)
                                             .font(.system(.subheadline).weight(.medium))
                                             .foregroundStyle(palette.text.opacity(0.80))
@@ -160,7 +160,11 @@ struct HomeView: View {
                             } label: {
                                 HStack(spacing: 12) {
                                     let rel = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
-                                    SquareCoverImage(assetName: rel?.coverAssetName, size: 44, coverUrl: track.coverUrl)
+                                    SquareCoverImage(
+                                        assetName: rel?.coverAssetName,
+                                        size: 44,
+                                        coverUrl: track.coverUrl.isEmpty ? rel?.coverUrl : track.coverUrl
+                                    )
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(track.title)
                                             .font(.system(.subheadline).weight(.medium))
