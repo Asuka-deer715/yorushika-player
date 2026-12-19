@@ -22,7 +22,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Share
+import com.yorushika.player.core.CatalogData
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -41,6 +43,8 @@ fun BookmarksScreen(
     onDeleteBookmark: (String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    var card by remember { mutableStateOf<CardInput?>(null) }
+    card?.let { CardStudio(it) { card = null } }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -108,6 +112,12 @@ fun BookmarksScreen(
                         IconButton(onClick = { onPlayBookmark(bookmark) }) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = strings.jumpToLinePlay, tint = MaterialTheme.colorScheme.primary)
                         }
+                        IconButton(onClick = {
+                            val track=state.tracks.find{it.id==bookmark.trackId}
+                            val release=CatalogData.releases.find{it.id==track?.releaseId}
+                            card=CardInput(bookmark.trackId,bookmark.trackTitle,bookmark.artist,bookmark.lineText,
+                                coverUrl=track?.coverUrl.orEmpty(),coverKey=release?.coverKey)
+                        }) { Icon(Icons.Rounded.Share,strings.shareLyricCard) }
                         IconButton(onClick = { onDeleteBookmark(bookmark.id) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.deleteBookmark)
                         }

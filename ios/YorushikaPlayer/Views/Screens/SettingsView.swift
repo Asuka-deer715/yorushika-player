@@ -24,6 +24,11 @@ struct SettingsView: View {
                     .foregroundStyle(palette.text)
                     .padding(.horizontal, 4)
 
+                HStack {
+                    Button(strings.studio.advanced){store.secondaryDestination = .advanced}
+                    Button(strings.studio.together){store.secondaryDestination = .together}
+                    Button(strings.studio.scene){store.secondaryDestination = .immersive}
+                }.buttonStyle(.bordered)
                 settingsGroup(title: strings.groupPlayback) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {

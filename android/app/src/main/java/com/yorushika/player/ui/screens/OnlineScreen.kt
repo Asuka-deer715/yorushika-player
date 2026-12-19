@@ -113,10 +113,14 @@ fun OnlineScreen(
     onRemoveOnlineLink: (String) -> Unit = {},
     onPlayOnlineLink: (SavedOnlineLink) -> Unit = {},
     onApplyLyricsFromLink: (SavedOnlineLink) -> Unit = {},
+    onPauseForVideo: () -> Unit = {},
+    onVideoUpdate: (com.yorushika.player.core.VideoNowPlaying?) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     var playlistIdInput by remember { mutableStateOf("") }
+    var biliLink by remember { mutableStateOf<SavedOnlineLink?>(null) }
+    biliLink?.let{link->BilibiliViewer(state,onPauseForVideo,onVideoUpdate,link.url){biliLink=null}}
     var onlineLinkInput by remember { mutableStateOf("") }
     var onlineLinkTitleInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
@@ -627,12 +631,10 @@ fun OnlineScreen(
                                     if (link.platform == OnlineLinkPlatform.BILIBILI) {
                                         IconButton(
                                             onClick = {
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
-                                                }
+                                                biliLink=link
                                             },
                                         ) {
-                                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = strings.openExternalLinkAction, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = strings.studio.openVideo, modifier = Modifier.size(18.dp))
                                         }
                                     } else {
                                         IconButton(

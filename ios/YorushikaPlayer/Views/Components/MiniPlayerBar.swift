@@ -9,7 +9,8 @@ struct MiniPlayerBar: View {
     var body: some View {
         let track = store.currentTrack
         let release = track?.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
-        let progress = store.durationSeconds > 0 ? min(max(store.positionSeconds / store.durationSeconds, 0), 1) : 0
+        let video=store.videoNowPlaying
+        let progress = video.map{ $0.duration>0 ? min(max($0.position/$0.duration,0),1):0 } ?? (store.durationSeconds > 0 ? min(max(store.positionSeconds / store.durationSeconds, 0), 1) : 0)
 
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -20,11 +21,11 @@ struct MiniPlayerBar: View {
                 )
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.title ?? strings.miniPlayerEmptyTitle)
+                    Text(video?.title ?? track.map{CatalogData.localizedSongTitle($0.title,setting:store.creative.titleLanguage,language:store.appLanguage)} ?? strings.miniPlayerEmptyTitle)
                         .font(.system(.subheadline).weight(.medium))
                         .foregroundStyle(palette.text.opacity(0.88))
                         .lineLimit(1)
-                    Text(track?.artist ?? strings.miniPlayerEmptySubtitle)
+                    Text(video != nil ? strings.mvLibrary : track?.artist ?? strings.miniPlayerEmptySubtitle)
                         .font(.caption)
                         .foregroundStyle(palette.muted)
                         .lineLimit(1)
@@ -32,9 +33,9 @@ struct MiniPlayerBar: View {
                 Spacer(minLength: 8)
 
                 Button {
-                    store.togglePlayPause()
+                    if video != nil {store.videoCommand+=1}else{store.togglePlayPause()}
                 } label: {
-                    Image(systemName: store.isPlaying ? "pause.fill" : "play.fill")
+                    Image(systemName: (video?.playing ?? store.isPlaying) ? "pause.fill" : "play.fill")
                         .font(.title3)
                         .foregroundStyle(palette.primary)
                         .frame(width: 36, height: 36)
@@ -42,7 +43,7 @@ struct MiniPlayerBar: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    store.skipNext()
+                    if video==nil {store.skipNext()}
                 } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.body)
@@ -74,7 +75,7 @@ struct MiniPlayerBar: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture {
-            store.nowPlayingPresented = true
+            if video==nil{store.nowPlayingPresented=true}else{store.secondaryDestination = .mv}
         }
     }
 }

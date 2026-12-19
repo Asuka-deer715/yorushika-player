@@ -39,6 +39,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import com.yorushika.player.online.ReleaseChecker
 import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.AppTab
 import com.yorushika.player.core.LocalAppStrings
@@ -47,7 +49,7 @@ import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.ui.components.MiniPlayerBar
 import com.yorushika.player.ui.components.ThemeAtmosphereOverlay
-import com.yorushika.player.ui.screens.BookmarksScreen
+import com.yorushika.player.ui.screens.*
 import com.yorushika.player.ui.screens.CatalogScreen
 import com.yorushika.player.ui.screens.GalleryScreen
 import com.yorushika.player.ui.screens.GlobalSearchScreen
@@ -77,7 +79,27 @@ fun YorushikaApp(
     asyncNetwork: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
+    LaunchedEffect(controller) {
+        while (true) {
+            kotlinx.coroutines.delay(2500)
+            kotlinx.coroutines.withContext(Dispatchers.IO) { controller.pollRoom() }
+        }
+    }
+    val context=LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(asyncNetwork){
+        if(!asyncNetwork)return@LaunchedEffect
+        val prefs=context.getSharedPreferences("release-check",android.content.Context.MODE_PRIVATE)
+        val now=System.currentTimeMillis()
+        if(now-prefs.getLong("last",0)<86400000)return@LaunchedEffect
+        val latest=kotlinx.coroutines.withContext(Dispatchers.IO){ReleaseChecker.latestTag()}
+        prefs.edit().putLong("last",now).apply()
+        val current=runCatching{context.packageManager.getPackageInfo(context.packageName,0).versionName}.getOrNull()?:"0.1.7"
+        if(latest!=null&&ReleaseChecker.isNewer(latest,current)){
+            val labels=com.yorushika.player.core.AppStringsCatalog.forLanguage(controller.state.value.appLanguage).studio
+            controller.notifyStatus(labels.latest+" · "+latest)
+        }
+    }
     val ioScope = rememberCoroutineScope()
 
     fun runNetwork(block: () -> Unit) {
@@ -113,12 +135,12 @@ fun YorushikaApp(
 
     val strings = AppStringsCatalog.forLanguage(state.appLanguage)
 
-    YorushikaTheme(preset = state.themePreset) {
+    YorushikaTheme(preset = state.themePreset, custom = state.creative.colors) {
         CompositionLocalProvider(LocalAppStrings provides strings) {
             Box(modifier = Modifier.fillMaxSize()) {
                 ThemeAtmosphereOverlay(
                     preset = state.themePreset,
-                    enabled = state.themeEffectsEnabled,
+                    enabled = state.themeEffectsEnabled && !state.creative.reduceMotion && android.animation.ValueAnimator.areAnimatorsEnabled(),
                 )
                 Scaffold(
                     containerColor = Color.Transparent,
@@ -127,8 +149,8 @@ fun YorushikaApp(
                         Column {
                             MiniPlayerBar(
                                 state = state,
-                                onOpenNowPlaying = { controller.openNowPlaying(true) },
-                                onTogglePlayPause = controller::togglePlayPause,
+                                onOpenNowPlaying = { if(state.videoNowPlaying==null)controller.openNowPlaying(true) else controller.openSecondary(SecondaryDestination.MV) },
+                                onTogglePlayPause = {if(state.videoNowPlaying!=null)controller.toggleVideoFromMiniPlayer() else controller.togglePlayPause()},
                                 onSkipNext = { runNetwork { controller.skipNext() } },
                             )
                             NavigationBar {
@@ -180,6 +202,11 @@ fun YorushikaApp(
                             .padding(innerPadding),
                     ) { (secondary, tab, _) ->
                         when (secondary) {
+                            SecondaryDestination.PERSONAL_STORIES -> PersonalStories(state,controller,::runNetwork)
+                            SecondaryDestination.INTERVIEWS -> InterviewScreen { controller.openSecondary(SecondaryDestination.STORY) }
+                            SecondaryDestination.ADVANCED -> AdvancedSettings(state,controller)
+                            SecondaryDestination.TOGETHER -> TogetherScreen(state,controller)
+                            SecondaryDestination.IMMERSIVE -> ImmersiveScreen(state,controller)
                             SecondaryDestination.SEARCH -> GlobalSearchScreen(state, controller, ::runNetwork)
                             SecondaryDestination.PROFILE -> ProfileScreen(
                                 state = state,
@@ -199,6 +226,8 @@ fun YorushikaApp(
                                 state = state,
                                 onBack = { controller.openSecondary(null) },
                                 onToggleSkipLock = controller::toggleSkipStoryLock,
+                                onPersonalStories = { controller.openSecondary(SecondaryDestination.PERSONAL_STORIES) },
+                                onInterviews = { controller.openSecondary(SecondaryDestination.INTERVIEWS) },
                                 onResetProgress = controller::resetStoryProgress,
                                 onOpenRelease = { releaseId ->
                                     controller.openSecondary(null)
@@ -231,6 +260,7 @@ fun YorushikaApp(
                             )
                             SecondaryDestination.MV -> MvScreen(
                                 state = state,
+                                controller = controller,
                                 onBack = { controller.openSecondary(null) },
                                 onImportMv = onRequestImportMv,
                                 onSelectMv = controller::selectActiveMv,
@@ -244,6 +274,8 @@ fun YorushikaApp(
                             )
                             SecondaryDestination.ONLINE -> OnlineScreen(
                                 state = state,
+                                onPauseForVideo=controller::pauseForVideo,
+                                onVideoUpdate=controller::updateVideoNowPlaying,
                                 onBack = { controller.openSecondary(null) },
                                 onSelectPlatform = controller::selectOnlinePlatform,
                                 onQueryChange = controller::updateOnlineQuery,
@@ -311,6 +343,7 @@ fun YorushikaApp(
                                 )
                                 AppTab.PLAYLISTS -> PlaylistsScreen(
                                     state = state,
+                                    controller = controller,
                                     onSelectPlaylist = controller::selectPlaylist,
                                     onPlaylistQueryChange = controller::updatePlaylistQuery,
                                     onCreatePlaylist = controller::createPlaylist,
@@ -341,6 +374,9 @@ fun YorushikaApp(
                                     onResetSeekCustomColors = controller::resetSeekCustomColors,
                                     onSetDefaultArtistPrefix = controller::setDefaultArtistPrefix,
                                     onClearAudioCache = controller::clearAudioCache,
+                                    onAdvanced = { controller.openSecondary(SecondaryDestination.ADVANCED) },
+                                    onTogether = { controller.openSecondary(SecondaryDestination.TOGETHER) },
+                                    onImmersive = { controller.openSecondary(SecondaryDestination.IMMERSIVE) },
                                     onOpenHomeCarouselManager = { controller.openSecondary(SecondaryDestination.PROFILE) },
                                 )
                             }
@@ -382,6 +418,7 @@ fun YorushikaApp(
                         onApplyOnlineLyric = { c, applyLrc, applyCover -> controller.applyOnlineLyricCandidate(c, applyLrc, applyCover) },
                         onExportLyricCard = onExportLyricCard,
                         onCyclePlaybackScene = controller::cyclePlaybackScene,
+                        onOpenImmersive = {controller.openNowPlaying(false);controller.openSecondary(SecondaryDestination.IMMERSIVE)},
                         onOpenLinkedMv = { mvId ->
                             controller.openNowPlaying(false)
                             controller.selectActiveMv(mvId)

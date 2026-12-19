@@ -68,6 +68,8 @@ fun StoryScreen(
     onBack: () -> Unit,
     onToggleSkipLock: () -> Unit,
     onResetProgress: () -> Unit = {},
+    onPersonalStories: () -> Unit = {},
+    onInterviews: () -> Unit = {},
     onOpenRelease: (String) -> Unit,
     onPlaySong: (String, String?) -> Unit = { _, _ -> },
 ) {
@@ -151,6 +153,10 @@ fun StoryScreen(
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("story_tab_bookshelf"),
                 )
+            }
+            Row {
+                TextButton(onPersonalStories) { Text(strings.studio.story) }
+                TextButton(onInterviews) { Text(strings.studio.interviews) }
             }
             Spacer(Modifier.height(8.dp))
             if (activeSection == 0) {

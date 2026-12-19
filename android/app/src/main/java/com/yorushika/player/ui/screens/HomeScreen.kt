@@ -64,6 +64,7 @@ import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.SecondaryDestination
+import com.yorushika.player.core.ThemePreset
 import com.yorushika.player.core.YorushikaRelease
 import com.yorushika.player.ui.components.SquareCoverArtwork
 import androidx.compose.ui.layout.ContentScale
@@ -192,6 +193,27 @@ fun HomeScreen(
                 }
                 IconButton({ onOpenSecondary(SecondaryDestination.SEARCH) }, Modifier.testTag("home_search")) {
                     Icon(Icons.Rounded.Search, strings.homeSearchLabel)
+                }
+            }
+        }
+
+        item {
+            if (state.themePreset == ThemePreset.TSUKI) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenSecondary(SecondaryDestination.IMMERSIVE) },
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(painterResource(R.drawable.scene_moon_title), strings.studio.moon,
+                            Modifier.fillMaxWidth().height(72.dp), contentScale = ContentScale.Fit)
+                        Image(painterResource(R.drawable.scene_moon_girl), null,
+                            Modifier.fillMaxWidth().height(145.dp), contentScale = ContentScale.Fit)
+                        Text(strings.studio.scene + " · ${state.creative.moonWalked.size}/15", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            } else {
+                OutlinedButton({ onOpenSecondary(SecondaryDestination.IMMERSIVE) }, Modifier.fillMaxWidth()) {
+                    Text(strings.studio.scene)
                 }
             }
         }

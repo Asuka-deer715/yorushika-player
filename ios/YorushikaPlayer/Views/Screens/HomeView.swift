@@ -124,6 +124,22 @@ struct HomeView: View {
                     .accessibilityLabel(strings.homeSearchLabel).tint(palette.primary)
                 }
 
+                Button { store.secondaryDestination = .immersive } label: {
+                    if store.themePreset == .tsuki {
+                        VStack(spacing: 8) {
+                            Image("scene_moon_title").resizable().scaledToFit().frame(maxHeight: 72)
+                                .accessibilityLabel(strings.studio.moon)
+                            Image("scene_moon_girl").resizable().scaledToFit().frame(maxHeight: 145)
+                                .accessibilityHidden(true)
+                            Text(strings.studio.scene + " · \((store.creative.moonWalked ?? []).count)/15")
+                        }.padding(18).frame(maxWidth: .infinity).background(palette.surface)
+                    } else {
+                        Label(strings.studio.scene, systemImage: "sparkles")
+                            .frame(maxWidth: .infinity).padding(10)
+                            .overlay(Rectangle().strokeBorder(palette.outline, lineWidth: 1))
+                    }
+                }.buttonStyle(.plain).foregroundStyle(palette.primary)
+
                 // Wave 3B-2: Custom / Official Home Cover Carousel
                 let slides = HomeCarouselTools.buildSlides(
                     hiddenIds: store.hiddenHomeCoverIds,

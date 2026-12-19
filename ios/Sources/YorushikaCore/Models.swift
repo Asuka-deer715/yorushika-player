@@ -215,6 +215,11 @@ public enum SecondaryDestination: String, Identifiable, Hashable, Sendable {
     case online
     case search
     case profile
+    case personalStories
+    case interviews
+    case advanced
+    case together
+    case immersive
 
     public var id: String { rawValue }
 }
@@ -1115,6 +1120,7 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
     public var userAvatarPath: String
     public var userDisplayName: String
     public var savedOnlineLinks: [SavedOnlineLink]
+    public var creative: CreativeState
 
     public init(
         tracks: [MediaTrack] = [],
@@ -1160,7 +1166,8 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         customHomeCovers: [CustomHomeCover] = [],
         userAvatarPath: String = "",
         userDisplayName: String = "Yorushika",
-        savedOnlineLinks: [SavedOnlineLink] = []
+        savedOnlineLinks: [SavedOnlineLink] = [],
+        creative: CreativeState = CreativeState()
     ) {
         self.tracks = tracks
         self.playlists = playlists
@@ -1206,6 +1213,7 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         self.userAvatarPath = userAvatarPath
         self.userDisplayName = userDisplayName
         self.savedOnlineLinks = savedOnlineLinks
+        self.creative = creative
     }
 
     public init(from decoder: Decoder) throws {
@@ -1254,5 +1262,6 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         userAvatarPath = try c.decodeIfPresent(String.self, forKey: .userAvatarPath) ?? ""
         userDisplayName = try c.decodeIfPresent(String.self, forKey: .userDisplayName) ?? "Yorushika"
         savedOnlineLinks = try c.decodeIfPresent([SavedOnlineLink].self, forKey: .savedOnlineLinks) ?? []
+        creative = try c.decodeIfPresent(CreativeState.self, forKey: .creative) ?? CreativeState()
     }
 }

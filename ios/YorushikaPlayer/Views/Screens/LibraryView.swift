@@ -214,7 +214,7 @@ struct LibraryView: View {
                     if managing { Image(systemName: selected.contains(track.id) ? "checkmark.square.fill" : "square") }
                     SquareCoverImage(assetName: release?.coverAssetName, size: 46, coverUrl: track.coverUrl.isEmpty ? release?.coverUrl : track.coverUrl)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text(CatalogData.localizedSongTitle(track.title,setting:store.creative.titleLanguage,language:store.appLanguage)).font(.subheadline.weight(.medium)).lineLimit(1)
                             .foregroundStyle(store.currentTrackId == track.id ? palette.primary : palette.text)
                         Text(missing ? strings.searchMissingFile : track.artist)
                             .font(.caption).foregroundStyle(palette.muted).lineLimit(1)

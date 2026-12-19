@@ -41,6 +41,10 @@ struct StoryView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
 
+            HStack {
+                Button(strings.studio.story){store.secondaryDestination = .personalStories}
+                Button(strings.studio.interviews){store.secondaryDestination = .interviews}
+            }.buttonStyle(.bordered).tint(palette.primary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if subTab == .timeline {

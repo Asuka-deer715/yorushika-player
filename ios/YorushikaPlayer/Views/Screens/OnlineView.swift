@@ -11,6 +11,7 @@ struct OnlineView: View {
     let onBack: () -> Void
 
     @State private var playlistIdInput = ""
+    @State private var biliLink:SavedOnlineLink?
     @State private var onlineLinkInput = ""
     @State private var onlineLinkTitleInput = ""
     @State private var showRoutingPanel = false
@@ -384,9 +385,7 @@ struct OnlineView: View {
                                 Spacer()
                                 if link.platform == .bilibili {
                                     Button {
-                                        if let url = URL(string: link.url) {
-                                            UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                                        }
+                                        biliLink=link
                                     } label: {
                                         Image(systemName: "arrow.up.right.square")
                                             .foregroundStyle(palette.primary)
@@ -427,6 +426,7 @@ struct OnlineView: View {
             }
             .padding(18)
         }
+        .sheet(item:$biliLink){BilibiliView(store:store,initialUrl:$0.url)}
         .sheet(item: $editingPlatform) { platform in
             NavigationStack {
                 Form {

@@ -79,6 +79,9 @@ fun SettingsScreen(
     onSetDefaultArtistPrefix: (String) -> Unit = {},
     onClearAudioCache: () -> Unit = {},
     onOpenHomeCarouselManager: () -> Unit = {},
+    onAdvanced: () -> Unit = {},
+    onTogether: () -> Unit = {},
+    onImmersive: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -107,6 +110,9 @@ fun SettingsScreen(
         }
 
         item {
+            TextButton(onAdvanced) { Text(strings.studio.advanced) }
+            TextButton(onTogether) { Text(strings.studio.together) }
+            TextButton(onImmersive) { Text(strings.studio.scene) }
             SettingsGroup(title = strings.groupPlayback) {
                 Row(
                     modifier = Modifier

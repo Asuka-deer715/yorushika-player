@@ -124,6 +124,11 @@ enum class SecondaryDestination {
     ONLINE,
     SEARCH,
     PROFILE,
+    PERSONAL_STORIES,
+    INTERVIEWS,
+    ADVANCED,
+    TOGETHER,
+    IMMERSIVE,
 }
 
 enum class QrLoginMode {
@@ -430,6 +435,8 @@ data class YorushikaRelease(
     val tracks: List<String>,
 )
 
+data class VideoNowPlaying(val title:String,val positionMs:Long,val durationMs:Long,val playing:Boolean)
+
 data class PlayerUiState(
     val activeTab: AppTab = AppTab.HOME,
     val secondaryDestination: SecondaryDestination? = null,
@@ -508,6 +515,9 @@ data class PlayerUiState(
     val currentLyrics: LyricsData? = null,
     val onlineLyricResults: List<OnlineLyricCandidate> = emptyList(),
     val onlineLyricLoading: Boolean = false,
+    val creative: CreativeState = CreativeState(),
+    val videoNowPlaying: VideoNowPlaying? = null,
+    val videoCommand: Long = 0,
     val statusMessage: String? = null,
 ) {
     val currentTrack: MediaTrack?
@@ -528,9 +538,11 @@ data class PlayerUiState(
     val filteredPlaylists: List<Playlist>
         get() {
             val q = playlistQuery.trim().lowercase()
-            if (q.isEmpty()) return playlists
+            val order = creative.playlistOrder.withIndex().associate { it.value to it.index }
+            val ordered = playlists.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+            if (q.isEmpty()) return ordered
             val trackMap = tracks.associateBy { it.id }
-            return playlists.filter { pl ->
+            return ordered.filter { pl ->
                 pl.name.lowercase().contains(q) ||
                     pl.description.lowercase().contains(q) ||
                     pl.trackIds.any { id ->

@@ -64,6 +64,9 @@ interface OnlineMusicService {
     fun resolveStreamUrl(track: OnlineTrack): String?
     fun fetchTrackLyrics(track: OnlineTrack): OnlineTrackLyrics? = null
     fun fetchSingleTrack(platform: OnlinePlatform, remoteId: String): OnlineTrack? = null
+    fun searchVideos(platform:OnlinePlatform,query:String):List<OnlineVideo> = emptyList()
+    fun resolveVideo(video:OnlineVideo):String? = null
+    fun togetherRequest(action:String, data:JSONObject): JSONObject? = null
     fun verifyNeteaseAccount(): NeteaseAccountProfile? = null
     fun verifyAccountStatus(platform: OnlinePlatform): AccountVerificationResult? = null
     fun fetchNeteaseUserPlaylists(userId: Long): List<OnlinePlaylistSummary> = emptyList()
@@ -339,6 +342,56 @@ class MultiPlatformOnlineMusicService(
                 parseKugouUserPlaylistsJson(body, myUid)
             }
         }
+    }
+
+    override fun searchVideos(platform:OnlinePlatform,query:String):List<OnlineVideo> {
+        val cookie=credentialStore.loadCookie(platform)
+        val base=credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
+        val q=URLEncoder.encode(query,"UTF-8")
+        val headers=mapOf("Cookie" to cookie,"User-Agent" to DESKTOP_UA)
+        val body=when(platform){
+            OnlinePlatform.NETEASE -> if(base.isNotBlank())httpGet("$base/cloudsearch?keywords=$q&type=1004&limit=20",headers)
+                else eapiPost("/api/search/get",JSONObject().put("s",query).put("type",1004).put("limit",20).put("offset",0),cookie)
+            OnlinePlatform.QQ -> if(base.isNotBlank())httpGet("$base/search?key=$q&type=12&pageSize=20",headers)else {
+                val request=JSONObject().put("comm",JSONObject().put("ct",19).put("cv",1859)).put("req",
+                    JSONObject().put("module","music.search.SearchCgiService").put("method","DoSearchForQQMusicDesktop")
+                        .put("param",JSONObject().put("grp",1).put("num_per_page",20).put("page_num",1).put("query",query).put("search_type",4)))
+                httpGet("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+URLEncoder.encode(request.toString(),"UTF-8"),headers+("Referer" to "https://y.qq.com/"))
+            }
+            OnlinePlatform.KUGOU -> if(base.isNotBlank())httpGet("$base/search?keywords=$q&type=mv&pagesize=20",headers)else null
+        } ?: return emptyList()
+        return VideoWire.parse(platform,body)
+    }
+    override fun resolveVideo(video:OnlineVideo):String? {
+        val cookie=credentialStore.loadCookie(video.platform)
+        val base=credentialStore.loadAccountStates()[video.platform]?.customApiBaseUrl.orEmpty()
+        val id=video.remoteId
+        if(!VideoWire.validId(video.platform,id))return null
+        val headers=mapOf("Cookie" to cookie,"User-Agent" to DESKTOP_UA)
+        return when(video.platform){
+            OnlinePlatform.NETEASE -> {
+                val raw=if(base.isNotBlank())httpGet("$base/mv/url?id=$id&r=720",headers)
+                    else eapiPost("/api/song/enhance/play/mv/url",JSONObject().put("id",id).put("r",720),cookie)
+                VideoWire.stream(video.platform,raw,id)
+            }
+            OnlinePlatform.QQ -> if(base.isNotBlank())VideoWire.stream(video.platform,httpGet("$base/mv/url?vid=$id",headers),id)else{
+                val req=JSONObject().put("comm",JSONObject().put("ct",19).put("cv",1859).put("uin",extractCookieValue(cookie,"uin").removePrefix("o")))
+                    .put("req",JSONObject().put("module","music.stream.MvUrlProxy").put("method","GetMvUrls")
+                        .put("param",JSONObject().put("vids",JSONArray().put(id)).put("request_type",10003).put("guid",System.currentTimeMillis().toString())))
+                VideoWire.stream(video.platform,httpGet("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+URLEncoder.encode(req.toString(),"UTF-8"),headers+("Referer" to "https://y.qq.com/")),id)
+            }
+            OnlinePlatform.KUGOU -> {
+                if(base.isBlank()||!VideoWire.kugouPermitted(httpGet("$base/video_privilege?hash=$id",headers),id))null
+                else VideoWire.stream(video.platform,httpGet("$base/video_url?hash=$id",headers),id)
+            }
+        }
+    }
+    override fun togetherRequest(action:String,data:JSONObject):JSONObject? {
+        val path=TogetherWire.paths[action] ?: return null
+        val cookie=credentialStore.loadCookie(OnlinePlatform.NETEASE)
+        if(cookie.isBlank())return null
+        val response=eapiPost(path,data,cookie) ?: return null
+        return runCatching{JSONObject(response)}.getOrNull()
     }
 
     override fun fetchSingleTrack(platform: OnlinePlatform, remoteId: String): OnlineTrack? {

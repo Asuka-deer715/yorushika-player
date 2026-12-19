@@ -3,6 +3,7 @@ package com.yorushika.player.playback
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.AppTab
+import com.yorushika.player.core.CreativeState
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.CatalogViewMode
 import com.yorushika.player.core.CustomHomeCover
@@ -57,6 +58,13 @@ import com.yorushika.player.online.MultiPlatformOnlineMusicService
 import com.yorushika.player.online.OnlineLyricsService
 import com.yorushika.player.online.OnlineMusicService
 import com.yorushika.player.online.SourceRouting
+import com.yorushika.player.online.RoomState
+import com.yorushika.player.online.RoomPlayback
+import com.yorushika.player.online.RoomOperationGate
+import java.util.concurrent.atomic.AtomicReference
+import com.yorushika.player.online.TogetherWire
+import org.json.JSONObject
+import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -173,6 +181,7 @@ class PlayerController(
             durationMs = restoredTrack?.durationMs?.takeIf { it > 0L } ?: 0L,
             currentLyrics = restoredTrack?.let { loadLyricsWithFallback(it) },
             themePreset = effectiveTheme,
+            creative = repository.loadCreativeState(),
             seekThumbPreset = repository.loadSeekThumbPreset(),
             seekPlayedColorHex = seekPlayedHex,
             seekRemainingColorHex = seekRemainingHex,
@@ -438,6 +447,210 @@ class PlayerController(
         _state.update { it.copy(globalOnlineResults = emptyList(), globalOnlineLoading = false) }
     }
 
+    fun searchVideos(platform:OnlinePlatform,query:String)=onlineMusicService.searchVideos(platform,query)
+    fun resolveVideo(video:com.yorushika.player.online.OnlineVideo)=onlineMusicService.resolveVideo(video)
+    private val _room = MutableStateFlow(RoomState())
+    val room = _room.asStateFlow()
+    private var roomUserId = ""
+    private var roomSequence = 0L
+    private var roomVersion = 0L
+    private data class LocalRoomCommand(val roomId:String,val trackId:String,val type:String,val positionMs:Long,val playing:Boolean)
+    private val pendingRoomCommand=AtomicReference<LocalRoomCommand?>(null)
+    private val roomGate=RoomOperationGate()
+    private val applyingRoom=ThreadLocal.withInitial{false}
+    private val roomSongIds=java.util.concurrent.ConcurrentHashMap<String,String>()
+    private var projectedRoomSong=""
+    private var projectedRoomPlaying:Boolean?=null
+    private var lastRoomRefresh=0L
+    private var localBarrier=0L
+    private var roomCredentialHash=0
+
+    private fun roomCall(action:String,data:JSONObject=JSONObject()):JSONObject? {
+        if(roomCredentialHash!=credentialStore.loadCookie(OnlinePlatform.NETEASE).hashCode())return null
+        return runCatching{onlineMusicService.togetherRequest(action,data)}.getOrNull()
+    }
+    private fun roomPayload() = JSONObject().put("roomId",_room.value.id)
+    private fun resetRoom(error:Boolean=false){
+        _room.value=RoomState(error=error)
+        pendingRoomCommand.set(null)
+        roomGate.reset();roomSongIds.clear();projectedRoomSong="";projectedRoomPlaying=null
+        localBarrier=0;lastRoomRefresh=0;roomSequence=0;roomVersion=0;roomUserId=""
+    }
+    private fun reportRoomOperation(type:String){
+        val roomId=_room.value.id
+        val state=_state.value
+        val track=state.currentTrackId ?: return
+        if(roomId.isBlank()||applyingRoom.get()==true)return
+        pendingRoomCommand.set(LocalRoomCommand(roomId,track,type,state.positionMs,state.isPlaying))
+    }
+    @Synchronized fun enterRoom(mode:String,invite:String="") {
+        if (_room.value.id.isNotBlank()) return
+        val profile=onlineMusicService.verifyNeteaseAccount()
+        if(profile==null){resetRoom(true);return}
+        roomCredentialHash=credentialStore.loadCookie(OnlinePlatform.NETEASE).hashCode()
+        roomUserId=profile.userId.toString()
+        val status=roomCall("status")
+        if(status==null || status.optInt("code") in listOf(301,401)){resetRoom(true);return}
+        val existing=status.let(TogetherWire::room).takeUnless{TogetherWire.data(status).optBoolean("inRoom",true)==false}.orEmpty()
+        val input=if(mode=="join")TogetherWire.resolveInvite(invite) else null
+        if(mode=="join" && existing.isNotBlank() && input?.first!=existing){resetRoom(true);return}
+        val result=when {
+            existing.isNotBlank() -> status
+            mode=="attach" -> null
+            mode=="create" -> roomCall("create",JSONObject().put("refer","songplay_more"))
+            input!=null -> {
+                val check=roomCall("check",JSONObject().put("roomId",input.first))
+                if(!TogetherWire.ok(check)) null else roomCall("join",JSONObject().put("roomId",input.first).put("inviterId",input.second).put("refer","inbox_invite"))
+            }
+            else -> null
+        }
+        if(!TogetherWire.ok(result)){resetRoom(true);return}
+        val id=TogetherWire.room(result!!).ifBlank{if(mode=="join")input?.first.orEmpty() else ""}
+        if(id.isBlank()){resetRoom(true);return}
+        val inviter=input?.second ?: TogetherWire.data(result).optJSONObject("roomInfo")?.optString("inviterId")?.ifBlank{roomUserId} ?: roomUserId
+        _room.value=TogetherWire.apply(RoomState(id=id,invite="https://st.music.163.com/listen-together/share/?roomId=$id&inviterId=$inviter"),result,roomUserId)
+        roomGate.reset();pendingRoomCommand.set(null);projectedRoomSong="";projectedRoomPlaying=null
+        val check=roomCall("check",roomPayload())
+        val list=roomCall("playlist",roomPayload())
+        if(!TogetherWire.ok(check)||!TogetherWire.ok(list)){roomCall("end",roomPayload());resetRoom(true);return}
+        _room.value=TogetherWire.apply(TogetherWire.apply(_room.value,check!!,roomUserId),list!!,roomUserId)
+        roomVersion=_room.value.playlistVersion
+        if(mode=="create" && existing.isBlank()){
+            syncRoomQueue()
+            reportRoomOperation("GOTO")
+        }
+    }
+    @Synchronized fun leaveRoom() {
+        if(_room.value.id.isBlank())return
+        val response=roomCall("end",roomPayload())
+        resetRoom(!TogetherWire.ok(response))
+    }
+    private fun neteaseIdentity(track:MediaTrack):String?{
+        roomSongIds[track.id]?.let{return it}
+        val result=if(track.uri.startsWith("online://netease/"))track.uri.substringAfterLast("/").takeIf{it.matches(Regex("[1-9][0-9]*"))}
+        else onlineMusicService.searchTracks(OnlinePlatform.NETEASE,track.title+" "+track.artist).firstOrNull{candidate->
+            OnlineTrackMatcher.editionTitleMatches(candidate.title,candidate.album,track.title)&&
+                OnlineTrackMatcher.splitArtists(candidate.artist).toSet()==OnlineTrackMatcher.splitArtists(track.artist).toSet()&&
+                !OnlineTrackMatcher.isUnwantedEdition(candidate.title,candidate.album,track.title,track.album)&&
+                OnlineTrackMatcher.isDurationCompatible(candidate.durationMs,track.durationMs)
+        }?.remoteId
+        result?.let{roomSongIds[track.id]=it}
+        return result
+    }
+    @Synchronized fun syncRoomQueue(){
+        if(_room.value.id.isBlank())return
+        val state=_state.value
+        val source=state.queueIds.ifEmpty{listOfNotNull(state.currentTrackId)}
+        val ids=source.take(80).mapNotNull{id->state.tracks.find{it.id==id}?.let(::neteaseIdentity)}.distinct()
+        if(ids.isEmpty())return
+        val list=JSONArray(ids)
+        val version=JSONArray().put(JSONObject().put("userId",roomUserId).put("version",++roomVersion))
+        val params=JSONObject().put("commandType","REPLACE").put("version",version).put("anchorSongId","").put("anchorPosition",-1).put("randomList",list).put("displayList",list)
+        val response=roomCall("replace",roomPayload().put("playlistParam",params.toString()))
+        if(TogetherWire.ok(response))_room.value=TogetherWire.apply(_room.value.copy(songs=ids),response!!,roomUserId) else _room.value=_room.value.copy(error=true)
+    }
+
+    /** Resolve a room song to a compatible local file, then use the standard source fallback. */
+    private fun playRoomSong(songId:String,position:Long,playing:Boolean,remote:Boolean):Boolean{
+        val before=loadGeneration.get()
+        val exact=onlineMusicService.fetchSingleTrack(OnlinePlatform.NETEASE,songId)?:return false
+        if(remote && (pendingRoomCommand.get()!=null || loadGeneration.get()!=before))return false
+        val state=_state.value
+        val target=state.tracks.firstOrNull{t->!t.uri.startsWith("online://")&&t.id !in state.missingTrackIds&&
+            OnlineTrackMatcher.editionTitleMatches(t.title,t.album,exact.title)&&
+            OnlineTrackMatcher.splitArtists(t.artist).toSet()==OnlineTrackMatcher.splitArtists(exact.artist).toSet()&&
+            !OnlineTrackMatcher.isUnwantedEdition(t.title,t.album,exact.title,exact.album)&&
+            OnlineTrackMatcher.isDurationCompatible(t.durationMs,exact.durationMs)}
+        val same=state.currentTrackId?.let{roomSongIds[it]==songId || target?.id==it || state.currentTrack?.uri=="online://netease/$songId"}==true
+        applyingRoom.set(true)
+        try{
+            if(!same){
+                if(target!=null)playTrack(target.id,listOf(target.id),position)
+                else playOnlineTrackWithFailover(exact,startPositionMs=position,singleTrack=true)
+            }else if(kotlin.math.abs(_state.value.positionMs-position)>350)seekTo(position)
+            val active=_state.value.currentTrack ?: return false
+            if(!same && target?.id!=active.id && !OnlineTrackMatcher.editionTitleMatches(active.title,active.album,exact.title))return false
+            roomSongIds[active.id]=songId
+            if(!playing)pauseForVideo()else if(!_state.value.isPlaying)togglePlayPause()
+        }finally{applyingRoom.remove()}
+        if(!remote) reportRoomOperation("GOTO")
+        return true
+    }
+    @Synchronized fun playRoomTrack(songId:String){
+        if(songId !in _room.value.songs)return
+        if(!playRoomSong(songId,0,true,false))_room.value=_room.value.copy(error=true)
+    }
+    private fun roomStep(delta:Int):Boolean{
+        val list=_room.value.songs
+        if(_room.value.id.isBlank()||list.isEmpty()||applyingRoom.get()==true)return false
+        val id=_state.value.currentTrackId?.let{roomSongIds[it]}?:_room.value.playback?.songId
+        val index=list.indexOf(id)
+        playRoomTrack(list[(index+delta).mod(list.size)])
+        return true
+    }
+    @Synchronized fun pollRoom(){
+        val old=_room.value
+        if(old.id.isBlank())return
+        if(roomCredentialHash!=credentialStore.loadCookie(OnlinePlatform.NETEASE).hashCode()){resetRoom(true);return}
+        val local=pendingRoomCommand.get()
+        if(local!=null&&local.roomId==old.id){
+            val current=_state.value.tracks.find{it.id==local.trackId}
+            val song=current?.let(::neteaseIdentity)
+            if(song==null){pendingRoomCommand.compareAndSet(local,null);_room.value=_room.value.copy(error=true)}
+            else {
+                val sequence=++roomSequence
+                val info=JSONObject().put("commandType",local.type).put("progress",local.positionMs).put("playStatus",if(local.playing)"PLAY" else "PAUSE")
+                    .put("formerSongId",old.playback?.songId?:"-1").put("targetSongId",song).put("clientSeq",sequence)
+                val response=roomCall("command",roomPayload().put("commandInfo",info.toString()))
+                if(TogetherWire.ok(response)){
+                    pendingRoomCommand.compareAndSet(local,null)
+                    projectedRoomSong=song;projectedRoomPlaying=local.playing;localBarrier=System.currentTimeMillis()+10_000
+                    _room.value=TogetherWire.apply(old.copy(playback=RoomPlayback(song,local.positionMs,local.playing)),response!!,roomUserId)
+                    _room.value.playback?.let{roomGate.accept(it,roomUserId)}
+                }else if(response?.optInt("code") in listOf(488,301,401)){resetRoom(true);return}
+                else {_room.value=_room.value.copy(reconnecting=true);return}
+            }
+        }
+        val state=_state.value
+        val song=state.currentTrackId?.let{roomSongIds[it]}?:_room.value.playback?.songId?:"0"
+        val heartbeat=roomCall("heartbeat",roomPayload().put("songId",song)
+            .put("playStatus",if(state.isPlaying)"PLAY" else "PAUSE").put("progress",state.positionMs))
+        if(!TogetherWire.ok(heartbeat)){
+            if(heartbeat?.optInt("code") in listOf(488,301,401)){resetRoom();return}
+            _room.value=_room.value.copy(reconnecting=true);return
+        }
+        var room=TogetherWire.apply(_room.value,heartbeat!!,roomUserId)
+        var incoming=room.playback?.takeIf{roomGate.accept(it,roomUserId)}
+        val status=roomCall("status")
+        if(status!=null&&(status.optInt("code") in listOf(488,301,401)||TogetherWire.data(status).has("inRoom")&&!TogetherWire.data(status).optBoolean("inRoom"))){resetRoom();return}
+        if(TogetherWire.ok(status)){
+            room=TogetherWire.apply(room,status!!,roomUserId)
+            room.playback?.takeIf{roomGate.accept(it,roomUserId)}?.let{incoming=it}
+        }
+        val now=System.currentTimeMillis()
+        if(now-lastRoomRefresh>=12000){
+            roomCall("playlist",roomPayload())?.takeIf(TogetherWire::ok)?.let{room=TogetherWire.apply(room,it,roomUserId)}
+            lastRoomRefresh=now;roomVersion=maxOf(roomVersion,room.playlistVersion)
+        }
+        if(room.id!=old.id){resetRoom(true);return}
+        _room.value=room
+        val boundary=room.playback?.takeIf{now>=localBarrier&&(projectedRoomSong!=it.songId||projectedRoomPlaying!=it.playing)}
+        val remote=incoming?:boundary
+        if(remote!=null&&pendingRoomCommand.get()==null&&playRoomSong(remote.songId,remote.position,remote.playing,true)){
+            projectedRoomSong=remote.songId;projectedRoomPlaying=remote.playing
+        }
+    }
+
+    fun updateVideoNowPlaying(value:com.yorushika.player.core.VideoNowPlaying?) {
+        _state.update { it.copy(videoNowPlaying=value) }
+    }
+    fun toggleVideoFromMiniPlayer(){_state.update{it.copy(videoCommand=it.videoCommand+1)}}
+    fun updateCreative(transform: (CreativeState) -> CreativeState) {
+        val creative = transform(_state.value.creative)
+        repository.saveCreativeState(creative)
+        _state.update { it.copy(creative = creative) }
+    }
+
     fun clearStatusMessage() {
         _state.update { it.copy(statusMessage = null) }
     }
@@ -689,10 +902,38 @@ class PlayerController(
         _state.update { it.copy(tracks = repository.loadTracks()) }
     }
 
-    fun playTrack(trackId: String, queue: List<String>? = null, startPositionMs: Long = 0L) {
+    @Volatile private var storyExcerptEnd: Pair<String,Long>? = null
+    @Volatile private var pendingStoryExcerpt: Pair<Long,Long>? = null
+
+    fun playStoryExcerpt(trackId: String, startMs: Long) {
+        val track = _state.value.tracks.find { it.id == trackId } ?: return
+        val start = startMs.coerceIn(0, (track.durationMs - 1).coerceAtLeast(0))
+        playTrack(trackId, listOf(trackId), start, excerptEndMs = start + 30_000)
+    }
+
+    fun stopStoryExcerpt() {
+        val pending = pendingStoryExcerpt
+        pendingStoryExcerpt = null
+        if (pending != null) loadGeneration.compareAndSet(pending.first, pending.first + 1)
+        val excerpt = storyExcerptEnd ?: return
+        storyExcerptEnd = null
+        if (_state.value.currentTrackId == excerpt.first) pauseForVideo()
+    }
+
+    private fun bindStoryExcerpt(generation: Long, trackId: String) {
+        val pending = pendingStoryExcerpt ?: return
+        if (pending.first != generation || loadGeneration.get() != generation) return
+        storyExcerptEnd = trackId to pending.second
+        pendingStoryExcerpt = null
+    }
+
+    fun playTrack(trackId: String, queue: List<String>? = null, startPositionMs: Long = 0L, excerptEndMs: Long? = null) {
+        storyExcerptEnd = null
+        pendingStoryExcerpt = null
         if (trackId in _state.value.missingTrackIds) return notifyStatus(strings.searchMissingFile)
         val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
         val gen = loadGeneration.incrementAndGet()
+        if (excerptEndMs != null) pendingStoryExcerpt = gen to excerptEndMs
         // Lazy online catalog placeholder queued by Play Album (C08/C09)
         if (track.uri.startsWith("online://catalog/")) {
             val rest = track.uri.removePrefix("online://catalog/")
@@ -701,7 +942,7 @@ class PlayerController(
             val decodedTitle = runCatching { URLDecoder.decode(encodedTitle, "UTF-8") }.getOrDefault(track.title)
             val release = CatalogData.releases.firstOrNull { it.id == releaseId }
             if (release != null) {
-                playCatalogTrackOnline(release, decodedTitle, queueOverride = queue, placeholderTrackId = track.id, generationOverride = gen)
+                playCatalogTrackOnline(release, decodedTitle, queueOverride = queue, placeholderTrackId = track.id, generationOverride = gen, startPositionMs = startPositionMs)
                 return
             }
         }
@@ -765,6 +1006,8 @@ class PlayerController(
                 audioPlayGeneration = it.audioPlayGeneration + 1L,
             )
         }
+        bindStoryExcerpt(gen, track.id)
+        reportRoomOperation("GOTO")
     }
 
     fun playFromQueue(trackId: String) {
@@ -795,13 +1038,16 @@ class PlayerController(
                 audioPlayGeneration = if (nextPlaying) it.audioPlayGeneration + 1L else it.audioPlayGeneration,
             )
         }
+        reportRoomOperation(if(nextPlaying)"PLAY" else "PAUSE")
     }
 
     fun onTrackEnded() {
+        if (storyExcerptEnd!=null) { stopStoryExcerpt(); return }
         skipNext(fromTrackEnd = true)
     }
 
     fun skipNext(fromTrackEnd: Boolean = false) {
+        if(roomStep(1))return
         val current = _state.value
         val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }.filterNot { it in current.missingTrackIds }
         if (queue.isEmpty()) return
@@ -825,6 +1071,7 @@ class PlayerController(
     }
 
     fun skipPrevious() {
+        if(roomStep(-1))return
         val current = _state.value
         val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }.filterNot { it in current.missingTrackIds }
         if (queue.isEmpty()) return
@@ -848,6 +1095,7 @@ class PlayerController(
             repository.saveLastPlayback(_state.value.currentTrackId, clamped)
         }
         _state.update { it.copy(positionMs = clamped) }
+        reportRoomOperation("seek")
     }
 
     fun onSleepTimerExpired() {
@@ -940,6 +1188,11 @@ class PlayerController(
     }
 
     fun syncPlaybackProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+        val excerpt = storyExcerptEnd
+        if (excerpt != null && _state.value.currentTrackId == excerpt.first && positionMs >= excerpt.second && isPlaying) {
+            stopStoryExcerpt()
+            return
+        }
         val safePos = positionMs.coerceAtLeast(0L)
         val currentTrackId = _state.value.currentTrackId
         if (isPlaying && currentTrackId != null) {
@@ -1176,6 +1429,7 @@ class PlayerController(
         queueOverride: List<String>? = null,
         placeholderTrackId: String? = null,
         generationOverride: Long? = null,
+        startPositionMs: Long = 0L,
     ) {
         val gen = generationOverride ?: loadGeneration.incrementAndGet()
         val displayTitle = CatalogData.displayCatalogTitle(trackTitle)
@@ -1221,6 +1475,7 @@ class PlayerController(
                 coverUrl = bestCandidate.coverUrl.ifBlank { release.coverUrl },
             ),
             queueOverride = resolvedQueue,
+            startPositionMs = startPositionMs,
             generationOverride = gen,
         )
     }
@@ -1324,6 +1579,12 @@ class PlayerController(
                 statusMessage = "已删除歌单",
             )
         }
+    }
+
+    fun setPlaylistCover(playlistId:String,uri:String){
+        val target=_state.value.playlists.firstOrNull{it.id==playlistId}?:return
+        repository.upsertPlaylist(target.copy(coverUrl=uri))
+        _state.update { it.copy(playlists=repository.loadPlaylists()) }
     }
 
     fun updatePlaylistMetadata(playlistId: String, name: String, description: String) {
@@ -2081,6 +2342,7 @@ class PlayerController(
         generationOverride: Long? = null,
         singleTrack: Boolean = false,
     ) {
+        if (generationOverride == null) { storyExcerptEnd = null; pendingStoryExcerpt = null }
         val gen = generationOverride ?: loadGeneration.incrementAndGet()
         val current = _state.value
         val resolution = MultiPlatformOnlineMusicService.resolveWithFailover(
@@ -2165,6 +2427,8 @@ class PlayerController(
                 statusMessage = notice,
             )
         }
+        bindStoryExcerpt(gen, mediaTrack.id)
+        reportRoomOperation("GOTO")
     }
 
     private fun parseOnlineTrackStub(track: MediaTrack): OnlineTrack? {

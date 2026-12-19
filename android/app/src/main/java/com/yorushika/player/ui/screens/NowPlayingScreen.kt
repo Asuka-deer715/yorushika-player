@@ -118,10 +118,12 @@ fun NowPlayingScreen(
     onApplyOnlineLyric: (OnlineLyricCandidate, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onExportLyricCard: (List<String>) -> Unit = {},
     onCyclePlaybackScene: () -> Unit = {},
+    onOpenImmersive: () -> Unit = {},
     onOpenLinkedMv: (String) -> Unit = {},
     onSwitchOnlineSource: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
+    var card by remember { mutableStateOf<CardInput?>(null) }
     val track = state.currentTrack
     val linkedMv = track?.let { t -> state.mvItems.firstOrNull { it.linkedTrackId == t.id } }
     val release = track?.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
@@ -140,6 +142,7 @@ fun NowPlayingScreen(
     var isSeeking by remember(track?.id) { mutableStateOf(false) }
     var dragPositionMs by remember(track?.id) { mutableLongStateOf(state.positionMs) }
 
+    card?.let { CardStudio(it) { card = null } }
     val fullLyricsListState = rememberLazyListState()
     val previewLyricsListState = rememberLazyListState()
     var fullUserScrolling by remember { mutableStateOf(false) }
@@ -182,17 +185,17 @@ fun NowPlayingScreen(
     BackHandler(enabled = fullScreenLyrics) {
         fullScreenLyrics = false
     }
-    val previewLyricSize = when (state.lyricFontScale) {
+    val previewLyricSize = state.creative.lyricSizes.getOrNull(0)?.sp ?: when (state.lyricFontScale) {
         "紧凑" -> 13.sp
         "较大" -> 17.sp
         else -> 15.sp
     }
-    val fullActiveLyricSize = when (state.lyricFontScale) {
+    val fullActiveLyricSize = state.creative.lyricSizes.getOrNull(0)?.sp ?: when (state.lyricFontScale) {
         "紧凑" -> 20.sp
         "较大" -> 27.sp
         else -> 23.sp
     }
-    val fullIdleLyricSize = when (state.lyricFontScale) {
+    val fullIdleLyricSize = state.creative.lyricSizes.getOrNull(0)?.let{(it-4).coerceAtLeast(12).sp} ?: when (state.lyricFontScale) {
         "紧凑" -> 16.sp
         "较大" -> 21.sp
         else -> 18.sp
@@ -205,7 +208,7 @@ fun NowPlayingScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (state.themeEffectsEnabled) {
+            if (state.themeEffectsEnabled && !state.creative.reduceMotion) {
                 PlaybackSceneBackdrop(
                     scene = state.playbackScene,
                     isPlaying = state.isPlaying,
@@ -280,6 +283,9 @@ fun NowPlayingScreen(
                                 contentDescription = "${strings.switchSceneAction} (${strings.playbackSceneLabel(state.playbackScene)})",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
+                        }
+                        androidx.compose.material3.IconButton(onClick=onOpenImmersive){
+                            Icon(Icons.Rounded.AutoAwesome,contentDescription=strings.studio.scene)
                         }
                         IconButton(
                             onClick = { fullScreenLyrics = !fullScreenLyrics },
@@ -448,7 +454,17 @@ fun NowPlayingScreen(
                                         onClick = {
                                             val start = activeLineIndex.coerceAtLeast(0)
                                             val snippet = lyrics.lines.drop(start).take(3).map { it.text }
-                                            onExportLyricCard(snippet)
+                                            track?.let { song ->
+                                                card = CardInput(song.id,song.title,song.artist,snippet.joinToString("\n"),
+                                                    lyrics.lines.joinToString("\n"){it.text}, song.coverUrl,release?.coverKey,
+                                                    if(state.durationMs>0)state.positionMs.toFloat()/state.durationMs else null,
+                                                    translatedExcerpt=lyrics.lines.drop(start).take(5).mapIndexed{offset,line->
+                                                        listOfNotNull(line.text,LyricsParser.findMatchedText(lyrics.translationLines,line.timeMs,start+offset)).joinToString("  /  ")
+                                                    }.joinToString("\n"),
+                                                    translatedFull=lyrics.lines.mapIndexed{index,line->
+                                                        listOfNotNull(line.text,LyricsParser.findMatchedText(lyrics.translationLines,line.timeMs,index)).joinToString("  /  ")
+                                                    }.joinToString("\n"))
+                                            }
                                         },
                                         modifier = Modifier.testTag("now_playing_share_card"),
                                     ) {
@@ -519,27 +535,27 @@ fun NowPlayingScreen(
                                         .padding(vertical = 4.dp),
                                 ) {
                                     Text(
-                                        text = line.text,
+                                        text = if(state.creative.vertical)line.text.toCharArray().joinToString("\n") else line.text,
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontFamily = FontFamily.Serif,
                                             fontSize = if (active) fullActiveLyricSize else fullIdleLyricSize,
                                             lineHeight = if (active) (fullActiveLyricSize.value + 11f).sp else (fullIdleLyricSize.value + 10f).sp,
                                         ),
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        color = if (active) (com.yorushika.player.ui.theme.parseHexColorOrNull(state.creative.highlight) ?: MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                         textAlign = TextAlign.Start,
                                     )
                                     if (!translation.isNullOrBlank()) {
                                         Text(
                                             text = translation,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = (state.creative.lyricSizes.getOrNull(1) ?: 14).sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (!romaji.isNullOrBlank()) {
                                         Text(
                                             text = romaji,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = (state.creative.lyricSizes.getOrNull(2) ?: 12).sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                         )
                                     }
@@ -569,7 +585,7 @@ fun NowPlayingScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = track?.title ?: strings.noTrackSelected,
+                            text = track?.let{CatalogData.localizedSongTitle(it.title,state.creative.titleLanguage,state.appLanguage)} ?: strings.noTrackSelected,
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -710,16 +726,16 @@ fun NowPlayingScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         Text(
-                                            text = line.text,
+                                            text = if(state.creative.vertical)line.text.toCharArray().joinToString("\n") else line.text,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = previewLyricSize),
                                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (active) (com.yorushika.player.ui.theme.parseHexColorOrNull(state.creative.highlight) ?: MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center,
                                         )
                                         if (!translation.isNullOrBlank()) {
                                             Text(
                                                 text = translation,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = (state.creative.lyricSizes.getOrNull(1) ?: 14).sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                                 textAlign = TextAlign.Center,
                                             )
@@ -727,7 +743,7 @@ fun NowPlayingScreen(
                                         if (!romaji.isNullOrBlank()) {
                                             Text(
                                                 text = romaji,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (state.creative.lyricSizes.getOrNull(2) ?: 12).sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                                 textAlign = TextAlign.Center,
                                             )

@@ -1,6 +1,7 @@
 import Foundation
 
 public struct AppStrings: Sendable {
+    public let studio: StudioStrings
     // Tabs
     public let tabHome: String
     public let tabLibrary: String
@@ -550,6 +551,7 @@ public struct AppStrings: Sendable {
         switch language {
         case .zhCN:
             return AppStrings(
+                studio: StudioStrings(.zhCN),
                 tabHome: "首页", tabLibrary: "曲库", tabCatalog: "作品", tabPlaylists: "歌单", tabSettings: "设置",
                 homeTagline: "为喜欢的声音留一个位置",
                 homeHeroTitle: "让故事，在旋律里继续",
@@ -772,6 +774,7 @@ public struct AppStrings: Sendable {
             )
         case .zhTW:
             return AppStrings(
+                studio: StudioStrings(.zhTW),
                 tabHome: "首頁", tabLibrary: "曲庫", tabCatalog: "作品", tabPlaylists: "歌單", tabSettings: "設定",
                 homeTagline: "為喜歡的聲音留一個位置",
                 homeHeroTitle: "讓故事，在旋律裡繼續",
@@ -994,6 +997,7 @@ public struct AppStrings: Sendable {
             )
         case .ja:
             return AppStrings(
+                studio: StudioStrings(.ja),
                 tabHome: "ホーム", tabLibrary: "ライブラリ", tabCatalog: "作品", tabPlaylists: "プレイリスト", tabSettings: "設定",
                 homeTagline: "好きな音のために、ひとつの場所を",
                 homeHeroTitle: "物語は、旋律の中で続く",
@@ -1216,6 +1220,7 @@ public struct AppStrings: Sendable {
             )
         case .en:
             return AppStrings(
+                studio: StudioStrings(.en),
                 tabHome: "Home", tabLibrary: "Library", tabCatalog: "Catalog", tabPlaylists: "Playlists", tabSettings: "Settings",
                 homeTagline: "A quiet place for the songs you keep",
                 homeHeroTitle: "Let the story live in melody",
@@ -1437,5 +1442,251 @@ public struct AppStrings: Sendable {
                 neteaseLabel: "NetEase Cloud", neteaseShort: "NetEase", qqLabel: "QQ Music", qqShort: "QQ", kugouLabel: "Kugou Music", kugouShort: "Kugou"
             )
         }
+    }
+}
+
+public struct StudioStrings: Sendable {
+    public let studio: String
+    public let layout: String
+    public let compact: String
+    public let classic: String
+    public let immersive: String
+    public let depth: String
+    public let space: String
+    public let aspect: String
+    public let wholeSong: String
+    public let snippet: String
+    public let ruby:String
+    public let bilingual:String
+    public let lyricsEdit: String
+    public let trackInfo: String
+    public let cover: String
+    public let coverColor: String
+    public let font: String
+    public let serif: String
+    public let sans: String
+    public let mono: String
+    public let hand: String
+    public let style: String
+    public let natural: String
+    public let light: String
+    public let dark: String
+    public let colorful: String
+    public let blur: String
+    public let focus: String
+    public let progress: String
+    public let date: String
+    public let qr: String
+    public let export: String
+    public let share: String
+    public let exportFailed: String
+    public let exportDone: String
+    public let story: String
+    public let newStory: String
+    public let storyTitle: String
+    public let storyBody: String
+    public let storyEmpty: String
+    public let storyDelete: String
+    public let illustration: String
+    public let clip: String
+    public let clipStart: String
+    public let addClip: String
+    public let stopClip: String
+    public let play: String
+    public let pause: String
+    public let interviews: String
+    public let interviewNote:String
+    public let source: String
+    public let advanced: String
+    public let customPalette: String
+    public let background: String
+    public let surface: String
+    public let text: String
+    public let muted: String
+    public let accent: String
+    public let outline: String
+    public let contrast: String
+    public let lyricsSize: String
+    public let original: String
+    public let translation: String
+    public let romaji: String
+    public let highlight: String
+    public let vertical: String
+    public let titleLanguage: String
+    public let follow: String
+    public let japanese: String
+    public let chinese: String
+    public let english: String
+    public let books: String
+    public let spines: String
+    public let list: String
+    public let checkUpdate: String
+    public let about: String
+    public let latest: String
+    public let updateFailed: String
+    public let repo: String
+    public let feedback: String
+    public let credentialNote: String
+    public let guide: String
+    public let guideText: String
+    public let officialMv: String
+    public let live: String
+    public let unclassified: String
+    public let category: String
+    public let rename: String
+    public let onlineMv: String
+    public let bilibili: String
+    public let videoLink: String
+    public let videoLogin:String
+    public let danmaku:String
+    public let videoPart: String
+    public let reload: String
+    public let openVideo: String
+    public let invalidLink: String
+    public let fullscreen: String
+    public let coverOnly: String
+    public let together: String
+    public let room: String
+    public let createRoom: String
+    public let joinRoom: String
+    public let attachRoom: String
+    public let leaveRoom: String
+    public let invite: String
+    public let members: String
+    public let syncPlaylist: String
+    public let connecting: String
+    public let reconnecting: String
+    public let togetherError: String
+    public let togetherReady: String
+    public let scene: String
+    public let window: String
+    public let film: String
+    public let ink: String
+    public let moon: String
+    public let fire: String
+    public let reduceMotion: String
+    public let next: String
+    public init(_ language: AppLanguage) {
+        let index = AppLanguage.allCases.firstIndex(of: language) ?? 0
+        studio = ["歌词分享卡工坊", "歌詞分享卡工坊", "歌詞カード工房", "Lyric card studio"][index]
+        layout = ["模板", "範本", "テンプレート", "Template"][index]
+        compact = ["紧凑", "緊湊", "コンパクト", "Compact"][index]
+        classic = ["经典", "經典", "クラシック", "Classic"][index]
+        immersive = ["沉浸", "沉浸", "没入", "Immersive"][index]
+        depth = ["景深", "景深", "奥行き", "Depth"][index]
+        space = ["留白", "留白", "余白", "Whitespace"][index]
+        aspect = ["画幅", "畫幅", "縦横比", "Aspect ratio"][index]
+        wholeSong = ["整首", "整首", "全曲", "Whole song"][index]
+        snippet = ["片段（最多5句）", "片段（最多5句）", "抜粋（最大5行）", "Excerpt (up to 5 lines)"][index]
+        ruby = ["日文振假名","日文振假名","ルビ","Furigana"][index]
+        bilingual = ["双语歌词","雙語歌詞","対訳","Bilingual lyrics"][index]
+        lyricsEdit = ["编辑歌词", "編輯歌詞", "歌詞を編集", "Edit lyrics"][index]
+        trackInfo = ["词曲信息", "詞曲資訊", "曲情報", "Track details"][index]
+        cover = ["更换封面", "更換封面", "カバーを変更", "Change cover"][index]
+        coverColor = ["封面取色", "封面取色", "カバーから配色", "Cover colors"][index]
+        font = ["字体", "字體", "書体", "Typeface"][index]
+        serif = ["衬线", "襯線", "明朝", "Serif"][index]
+        sans = ["无衬线", "無襯線", "ゴシック", "Sans serif"][index]
+        mono = ["等宽", "等寬", "等幅", "Monospace"][index]
+        hand = ["手写", "手寫", "手書き", "Handwritten"][index]
+        style = ["配色风格", "配色風格", "配色", "Color style"][index]
+        natural = ["自然", "自然", "ナチュラル", "Natural"][index]
+        light = ["暖白", "暖白", "明色", "Light"][index]
+        dark = ["深色", "深色", "暗色", "Dark"][index]
+        colorful = ["鲜艳", "鮮豔", "鮮やか", "Vivid"][index]
+        blur = ["背景虚化", "背景模糊", "背景ぼかし", "Background blur"][index]
+        focus = ["点击重点句", "點選重點句", "強調行を選択", "Select emphasis"][index]
+        progress = ["播放进度", "播放進度", "再生位置", "Playback progress"][index]
+        date = ["显示日期", "顯示日期", "日付を表示", "Show date"][index]
+        qr = ["网易云二维码", "網易雲二維碼", "NetEase QR", "NetEase QR"][index]
+        export = ["导出 PNG", "匯出 PNG", "PNGを書き出す", "Export PNG"][index]
+        share = ["系统分享", "系統分享", "共有", "Share"][index]
+        exportFailed = ["无法导出图片", "無法匯出圖片", "画像の書き出しに失敗", "Unable to export image"][index]
+        exportDone = ["图片已保存", "圖片已儲存", "画像を保存しました", "Image saved"][index]
+        story = ["个人故事", "個人故事", "私の物語", "Personal stories"][index]
+        newStory = ["新建故事", "新增故事", "物語を作成", "New story"][index]
+        storyTitle = ["标题", "標題", "題名", "Title"][index]
+        storyBody = ["正文", "內文", "本文", "Story text"][index]
+        storyEmpty = ["还没有个人故事", "還沒有個人故事", "物語はまだありません", "No personal stories yet"][index]
+        storyDelete = ["确认删除此故事？", "確認刪除此故事？", "この物語を削除しますか？", "Delete this story?"][index]
+        illustration = ["插图", "插圖", "挿絵", "Illustration"][index]
+        clip = ["音乐片段（30秒）", "音樂片段（30秒）", "音楽クリップ（30秒）", "Music excerpt (30 seconds)"][index]
+        clipStart = ["片段起点（秒）", "片段起點（秒）", "開始位置（秒）", "Excerpt start (seconds)"][index]
+        addClip = ["添加音乐片段", "新增音樂片段", "音楽クリップを追加", "Add music excerpt"][index]
+        stopClip = ["停止片段", "停止片段", "クリップを停止", "Stop excerpt"][index]
+        play = ["播放", "播放", "再生", "Play"][index]
+        pause = ["暂停", "暫停", "一時停止", "Pause"][index]
+        interviewNote = ["以下问答为粉丝根据公开资料整理，并非逐字实录。","以下問答為粉絲根據公開資料整理，並非逐字實錄。","以下は公開資料をもとにしたファンによる要約です。逐語録ではありません。","Fan summaries based on public sources. These are not verbatim interview transcripts."][index]
+        interviews = ["访谈阅读", "訪談閱讀", "インタビュー", "Interviews"][index]
+        source = ["来源", "來源", "出典", "Source"][index]
+        advanced = ["进阶外观与设置", "進階外觀與設定", "詳細設定と外観", "Advanced appearance"][index]
+        customPalette = ["六色自定义", "六色自訂", "6色カスタマイズ", "Custom palette"][index]
+        background = ["背景", "背景", "背景", "Background"][index]
+        surface = ["卡片", "卡片", "カード", "Surface"][index]
+        text = ["主文字", "主文字", "本文", "Text"][index]
+        muted = ["次要文字", "次要文字", "補助文字", "Secondary text"][index]
+        accent = ["强调色", "強調色", "アクセント", "Accent"][index]
+        outline = ["边框", "邊框", "境界線", "Outline"][index]
+        contrast = ["文字与背景对比度过低", "文字與背景對比度過低", "コントラスト不足", "Low text contrast"][index]
+        lyricsSize = ["歌词字号", "歌詞字級", "歌詞の文字サイズ", "Lyric font sizes"][index]
+        original = ["原文", "原文", "原文", "Original"][index]
+        translation = ["翻译", "翻譯", "翻訳", "Translation"][index]
+        romaji = ["罗马音", "羅馬音", "ローマ字", "Romanization"][index]
+        highlight = ["高亮色", "高亮色", "強調色", "Highlight color"][index]
+        vertical = ["竖排歌词", "直排歌詞", "縦書き歌詞", "Vertical lyrics"][index]
+        titleLanguage = ["歌曲标题语言", "歌曲標題語言", "曲名の言語", "Song title language"][index]
+        follow = ["跟随界面", "跟隨介面", "画面に合わせる", "Follow interface"][index]
+        japanese = ["日语", "日語", "日本語", "Japanese"][index]
+        chinese = ["中文", "中文", "中国語", "Chinese"][index]
+        english = ["英语", "英語", "英語", "English"][index]
+        books = ["书册", "書冊", "ブック", "Books"][index]
+        spines = ["书脊", "書脊", "背表紙", "Spines"][index]
+        list = ["列表", "清單", "リスト", "List"][index]
+        checkUpdate = ["检查更新", "檢查更新", "更新を確認", "Check for updates"][index]
+        about = ["关于与反馈", "關於與意見回饋", "情報とフィードバック", "About & feedback"][index]
+        latest = ["当前最新版本", "目前最新版本", "最新バージョン", "Latest release"][index]
+        updateFailed = ["无法检查更新", "無法檢查更新", "更新を確認できません", "Unable to check for updates"][index]
+        repo = ["项目仓库", "專案儲存庫", "リポジトリ", "Repository"][index]
+        feedback = ["问题反馈", "問題回報", "フィードバック", "Report an issue"][index]
+        credentialNote = ["账号凭据由设备安全存储管理。不要分享 Cookie。", "帳號憑證由裝置安全儲存管理。請勿分享 Cookie。", "認証情報は端末で管理されます。Cookieを共有しないでください。", "Credentials are managed on-device. Keep cookies private."][index]
+        guide = ["使用引导", "使用引導", "使い方", "Guide"][index]
+        guideText = ["导入音乐后，在作品目录浏览专辑。播放页可收藏歌词并制作分享卡，也可在曲库整理文件。", "匯入音樂後，在作品目錄瀏覽專輯。播放頁可收藏歌詞並製作分享卡，也可在曲庫整理檔案。", "音楽を読み込んで作品一覧を閲覧。再生画面で歌詞を保存・共有カードを作成でき、ライブラリで整理できます。", "Import music and browse releases. Save lyrics or make a share card from the player, and organize files in the library."][index]
+        officialMv = ["官方 MV", "官方 MV", "公式 MV", "Official MV"][index]
+        live = ["现场", "現場", "ライブ", "Live"][index]
+        unclassified = ["待分类", "待分類", "未分類", "Unclassified"][index]
+        category = ["分类", "分類", "分類", "Category"][index]
+        rename = ["重命名", "重新命名", "名前を変更", "Rename"][index]
+        onlineMv = ["在线 MV", "線上 MV", "オンライン MV", "Online MV"][index]
+        bilibili = ["B 站", "B 站", "Bilibili", "Bilibili"][index]
+        videoLink = ["视频链接或 BV 号", "影片連結或 BV 號", "動画URLまたはBV番号", "Video URL or BV ID"][index]
+        videoLogin = ["登录 B 站","登入 B 站","Bilibili ログイン","Sign in to Bilibili"][index]
+        danmaku = ["弹幕","彈幕","弾幕","Danmaku"][index]
+        videoPart = ["分 P", "分 P", "パート", "Part"][index]
+        reload = ["重载", "重新載入", "再読み込み", "Reload"][index]
+        openVideo = ["观看", "觀看", "視聴", "Watch"][index]
+        invalidLink = ["链接无效", "連結無效", "リンクが無効", "Invalid link"][index]
+        fullscreen = ["全屏", "全螢幕", "全画面", "Fullscreen"][index]
+        coverOnly = ["仅显示封面", "僅顯示封面", "カバー表示", "Cover only"][index]
+        together = ["网易云一起听", "網易雲一起聽", "NetEase 一緒に聴く", "NetEase Listen Together"][index]
+        room = ["房间", "房間", "ルーム", "Room"][index]
+        createRoom = ["创建房间", "建立房間", "ルームを作成", "Create room"][index]
+        joinRoom = ["加入房间", "加入房間", "ルームに参加", "Join room"][index]
+        attachRoom = ["同步已有房间", "同步既有房間", "既存ルームに接続", "Attach existing room"][index]
+        leaveRoom = ["退出房间", "離開房間", "ルームを退出", "Leave room"][index]
+        invite = ["邀请链接", "邀請連結", "招待リンク", "Invitation"][index]
+        members = ["房间成员", "房間成員", "参加者", "Members"][index]
+        syncPlaylist = ["同步播放队列", "同步播放佇列", "キューを同期", "Sync queue"][index]
+        connecting = ["连接中", "連線中", "接続中", "Connecting"][index]
+        reconnecting = ["重新连接中", "重新連線中", "再接続中", "Reconnecting"][index]
+        togetherError = ["房间操作失败，请检查网易云登录和网络。", "房間操作失敗，請檢查網易雲登入和網路。", "操作に失敗しました。NetEaseのログインと通信を確認してください。", "Room operation failed. Check NetEase login and network."][index]
+        togetherReady = ["已连接房间", "已連線房間", "ルームに接続済み", "Connected"][index]
+        scene = ["沉浸场景", "沉浸場景", "没入シーン", "Immersive scenes"][index]
+        window = ["蓝调夜色车窗", "藍調夜色車窗", "夜の車窓", "Night train window"][index]
+        film = ["負け犬胶片", "負け犬膠片", "フィルム上映", "Film room"][index]
+        ink = ["原稿墨流", "原稿墨流", "原稿のインク", "Ink manuscript"][index]
+        moon = ["月步绘本", "月步繪本", "月夜の絵本", "Moonlit picture book"][index]
+        fire = ["451 燃烧", "451 燃燒", "451 炎", "451 Fire"][index]
+        reduceMotion = ["减少动态效果", "減少動態效果", "視覚効果を減らす", "Reduce motion"][index]
+        next = ["下一张", "下一張", "次へ", "Next picture"][index]
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import YorushikaCore
 
 struct PlaylistsView: View {
@@ -7,11 +8,20 @@ struct PlaylistsView: View {
     @Bindable var store: YorushikaAppStore
     @State private var selectedPlaylistId: String?
     @State private var showCreateAlert = false
+    @State private var ordering = false
     @State private var draftName = ""
     @State private var editingPlaylist: Playlist?
     @State private var editName = ""
     @State private var editDesc = ""
+    @State private var selectedCover:PhotosPickerItem?
     @State private var pendingDeletePlaylist: Playlist?
+
+    private func movePlaylist(_ id: String, by delta: Int) {
+        guard let index = store.playlists.firstIndex(where: { $0.id == id }),
+              store.playlists.indices.contains(index + delta) else { return }
+        store.playlists.swapAt(index, index + delta)
+        store.persist()
+    }
 
     var body: some View {
         Group {
@@ -67,7 +77,24 @@ struct PlaylistsView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
 
-                        if visiblePlaylists.isEmpty {
+                        Picker("",selection:Binding(get:{store.creative.playlistView},set:{value in store.creative.playlistView=value;store.persist()})){
+                            Text(strings.studio.list).tag(0)
+                            Text(strings.studio.books).tag(1)
+                            Text(strings.studio.spines).tag(2)
+                        }.pickerStyle(.segmented)
+                        if store.playlists.count > 1 {
+                            Button(ordering ? strings.doneAction : strings.sortCustom) { ordering.toggle() }
+                        }
+                        if ordering {
+                            ForEach(visiblePlaylists) { playlist in
+                                HStack {
+                                    Text(playlist.name)
+                                    Spacer()
+                                    Button { movePlaylist(playlist.id, by: -1) } label: { Image(systemName: "arrow.up") }
+                                    Button { movePlaylist(playlist.id, by: 1) } label: { Image(systemName: "arrow.down") }
+                                }.foregroundStyle(palette.text)
+                            }
+                        } else if visiblePlaylists.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(store.playlists.isEmpty ? strings.playlistsEmptyTitle : strings.libraryNoMatchTitle)
                                     .font(.subheadline.weight(.semibold))
@@ -87,7 +114,11 @@ struct PlaylistsView: View {
                                     selectedPlaylistId = playlist.id
                                 } label: {
                                     HStack(spacing: 12) {
-                                        PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size: 56)
+                                        if store.creative.playlistView==2{
+                                            Rectangle().fill(palette.primary).frame(width:18,height:88)
+                                        }else{
+                                            PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size:store.creative.playlistView==1 ? 88:56)
+                                        }
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(playlist.name)
                                                 .font(.system(.subheadline).weight(.medium))
@@ -145,6 +176,18 @@ struct PlaylistsView: View {
                     Section {
                         TextField(strings.playlistNamePlaceholder, text: $editName)
                         TextField(strings.playlistDescPlaceholder, text: $editDesc)
+                        PhotosPicker(selection:$selectedCover,matching:.images){Text(strings.studio.cover)}
+                            .task(id:selectedCover){
+                                guard let data=try? await selectedCover?.loadTransferable(type:Data.self),let image=UIImage(data:data),let cg=image.cgImage else{return}
+                                let side=min(cg.width,cg.height)
+                                guard let cropped=cg.cropping(to:CGRect(x:(cg.width-side)/2,y:(cg.height-side)/2,width:side,height:side)),
+                                      let png=UIImage(cgImage:cropped).jpegData(compressionQuality:0.85) else{return}
+                                let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("playlist-covers",isDirectory:true)
+                                let url=folder.appendingPathComponent(UUID().uuidString+".jpg")
+                                do {try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true);try png.write(to:url,options:.atomic)
+                                    if let index=store.playlists.firstIndex(where:{$0.id==target.id}){store.playlists[index].coverUrl=url.path;store.persist()}
+                                }catch{}
+                            }
                     }
                 }
                 .navigationTitle(strings.editPlaylistTitle)
@@ -514,7 +557,9 @@ private struct PlaylistSquareMosaic: View {
     let size: CGFloat
 
     var body: some View {
-        if playlistCoverUrl.hasPrefix("http://") || playlistCoverUrl.hasPrefix("https://") {
+        if playlistCoverUrl.hasPrefix("/") || playlistCoverUrl.hasPrefix("file://"){
+            SquareCoverImage(assetName:nil,size:size,localImagePath:playlistCoverUrl)
+        }else if playlistCoverUrl.hasPrefix("http://") || playlistCoverUrl.hasPrefix("https://") {
             SquareCoverImage(assetName: nil, size: size, coverUrl: playlistCoverUrl)
         } else {
             let sources: [(asset: String?, remote: String?)] = {

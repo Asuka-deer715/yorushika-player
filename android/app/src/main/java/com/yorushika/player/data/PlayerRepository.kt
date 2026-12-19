@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.yorushika.player.core.CreativeState
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.CatalogViewMode
 import com.yorushika.player.core.CustomHomeCover
@@ -100,6 +101,8 @@ interface PlayerRepository {
     fun saveSeekCustomColors(playedHex: String, remainingHex: String) = Unit
 
     // Wave 3B persistence
+    fun loadCreativeState(): CreativeState = CreativeState()
+    fun saveCreativeState(value: CreativeState) = Unit
     fun loadDefaultArtistPrefix(): String = "ヨルシカ"
     fun saveDefaultArtistPrefix(prefix: String) = Unit
     fun loadHomeCoverCarouselEnabled(): Boolean = true
@@ -259,6 +262,10 @@ class InMemoryPlayerRepository(
     override fun saveSeekCustomColors(playedHex: String, remainingHex: String) {
         seekCustomColors = playedHex to remainingHex
     }
+    private var creativeState = CreativeState()
+    override fun loadCreativeState() = creativeState
+    override fun saveCreativeState(value: CreativeState) { creativeState = value }
+
     override fun loadDefaultArtistPrefix(): String = defaultArtistPrefix
     override fun saveDefaultArtistPrefix(prefix: String) { defaultArtistPrefix = prefix }
     override fun loadHomeCoverCarouselEnabled(): Boolean = homeCoverCarouselEnabled
@@ -927,6 +934,9 @@ class SqlitePlayerRepository(context: Context) :
         setPref("seek_played_color", playedHex.trim())
         setPref("seek_remaining_color", remainingHex.trim())
     }
+
+    override fun loadCreativeState() = CreativeState.decode(getPref("creative_state").orEmpty())
+    override fun saveCreativeState(value: CreativeState) = setPref("creative_state", value.encode())
 
     override fun loadDefaultArtistPrefix(): String =
         getPref("default_artist_prefix")?.takeIf { it.isNotBlank() } ?: "ヨルシカ"

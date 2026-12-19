@@ -58,6 +58,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.yorushika.player.playback.PlayerController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,9 +104,31 @@ fun PlaylistsScreen(
     onRemoveTracksFromPlaylist: (playlistId: String, trackIds: Set<String>) -> Unit = { _, _ -> },
     onMoveTrackInPlaylist: (playlistId: String, trackId: String, delta: Int) -> Unit = { _, _, _ -> },
     onSortPlaylistTracks: (playlistId: String, mode: PlaylistSortMode) -> Unit = { _, _ -> },
+    controller: PlayerController?=null,
 ) {
     val strings = LocalAppStrings.current
+    val context=LocalContext.current
+    var coverPlaylist by remember { mutableStateOf<String?>(null) }
+    val coverPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val id=coverPlaylist
+        if(uri!=null&&id!=null){
+            runCatching{context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+            controller?.setPlaylistCover(id,uri.toString())
+        }
+        coverPlaylist=null
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var ordering by remember { mutableStateOf(false) }
+    fun movePlaylist(id: String, delta: Int) {
+        controller?.updateCreative { creative ->
+            val ids = state.playlists.map { it.id }
+            val order = (creative.playlistOrder.filter { it in ids } + ids).distinct().toMutableList()
+            val from = order.indexOf(id)
+            val to = from + delta
+            if (from < 0 || to !in order.indices) creative
+            else { order.add(to, order.removeAt(from)); creative.copy(playlistOrder = order) }
+        }
+    }
     var editingPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
     val selected = state.selectedPlaylistId?.let { id -> state.playlists.firstOrNull { it.id == id } }
@@ -165,9 +191,23 @@ fun PlaylistsScreen(
                     )
                 }
 
+                if(controller!=null)CardChoices("",listOf(strings.studio.list,strings.studio.books,strings.studio.spines),state.creative.playlistView){value->controller.updateCreative{it.copy(playlistView=value)}}
+                if (controller != null && state.playlists.size > 1) {
+                    TextButton({ ordering = !ordering }) { Text(if (ordering) strings.doneAction else strings.sortCustom) }
+                }
                 Spacer(Modifier.height(14.dp))
 
-                if (visiblePlaylists.isEmpty()) {
+                if (ordering && controller != null) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(visiblePlaylists, key = { it.id }) { playlist ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(playlist.name, Modifier.weight(1f))
+                                IconButton({ movePlaylist(playlist.id, -1) }) { Icon(Icons.Rounded.ArrowUpward, strings.moveUp) }
+                                IconButton({ movePlaylist(playlist.id, 1) }) { Icon(Icons.Rounded.ArrowDownward, strings.moveDown) }
+                            }
+                        }
+                    }
+                } else if (visiblePlaylists.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -185,6 +225,20 @@ fun PlaylistsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                    }
+                } else if(state.creative.playlistView!=0) {
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        items(visiblePlaylists,key={it.id}){playlist->
+                            val songs=playlist.trackIds.mapNotNull{id->state.tracks.firstOrNull{it.id==id}}
+                            Surface(color=MaterialTheme.colorScheme.surface,modifier=Modifier.fillMaxWidth().clickable{onSelectPlaylist(playlist.id)}){
+                                Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                                    if(state.creative.playlistView==1)PlaylistCoverMosaic(playlist.coverUrl,songs,Modifier.size(88.dp))
+                                    else Box(Modifier.width(16.dp).height(80.dp).background(MaterialTheme.colorScheme.primary))
+                                    Column(Modifier.weight(1f).padding(10.dp)){Text(playlist.name,style=MaterialTheme.typography.titleMedium);Text(strings.formatTracksCount(songs.size))}
+                                    TextButton({coverPlaylist=playlist.id;coverPicker.launch(arrayOf("image/*"))}){Text(strings.studio.cover)}
+                                }
+                            }
                         }
                     }
                 } else {
@@ -390,6 +444,7 @@ fun PlaylistsScreen(
                                     .fillMaxWidth()
                                     .testTag("playlist_edit_desc_input"),
                             )
+                            if(controller!=null)TextButton({coverPlaylist=targetEdit.id;coverPicker.launch(arrayOf("image/*"))}){Text(strings.studio.cover)}
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
@@ -924,7 +979,7 @@ private fun PlaylistCoverMosaic(
     tracks: List<MediaTrack>,
     modifier: Modifier = Modifier,
 ) {
-    if (playlistCoverUrl.startsWith("http://") || playlistCoverUrl.startsWith("https://")) {
+    if (playlistCoverUrl.startsWith("http://") || playlistCoverUrl.startsWith("https://") || playlistCoverUrl.startsWith("content://") || playlistCoverUrl.startsWith("file://")) {
         SquareCoverArtwork(
             coverUrl = playlistCoverUrl,
             fallbackCoverKey = null,

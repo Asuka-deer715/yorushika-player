@@ -14,6 +14,16 @@ public struct YorushikaPalette: Sendable {
     public let outline: Color
     public let colorScheme: ColorScheme
 
+    public func withCustomColors(_ values:[String])->YorushikaPalette {
+        guard values.count==6 else{return self}
+        let data=values.compactMap{UInt64($0.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16)}
+        guard data.count==6 else{return self}
+        let c=data.map{Color(hex:UInt32($0 & 0xffffff))}
+        let rgb=data[4]
+        let bright=(Double((rgb>>16)&255)*0.299+Double((rgb>>8)&255)*0.587+Double(rgb&255)*0.114)>150
+        return YorushikaPalette(background:c[0],surface:c[1],surfaceVariant:c[1],primary:c[4],onPrimary:bright ? .black : .white,
+            primaryContainer:c[1],text:c[2],muted:c[3],outline:c[5],colorScheme:colorScheme)
+    }
     public static func forPreset(_ preset: ThemePreset) -> YorushikaPalette {
         switch preset {
         case .rainCappuccino:

@@ -6,6 +6,7 @@ struct BookmarksView: View {
     @Environment(\.yorushikaStrings) private var strings
     let store: YorushikaAppStore
     let onBack: () -> Void
+    @State private var cardInput: CardInput?
 
     var body: some View {
         ScrollView {
@@ -51,6 +52,14 @@ struct BookmarksView: View {
                             .buttonStyle(.plain)
 
                             Button {
+                                let track=store.tracks.first{$0.id==bookmark.trackId}
+                                let release=CatalogData.release(for:track?.releaseId)
+                                cardInput=CardInput(id:bookmark.trackId,title:bookmark.trackTitle,artist:bookmark.artist,
+                                    excerpt:bookmark.lineText,fullText:track.flatMap{store.loadLyrics(for:$0)}?.lines.map(\.text).joined(separator:"\n"),
+                                    coverURL:track?.coverUrl,coverAsset:release?.coverAssetName)
+                            } label:{Image(systemName:"square.and.arrow.up").foregroundStyle(palette.primary)}
+                            .accessibilityLabel(strings.studio.studio)
+                            Button {
                                 store.deleteBookmark(bookmark.id)
                             } label: {
                                 Image(systemName: "trash")
@@ -66,6 +75,6 @@ struct BookmarksView: View {
                 }
             }
             .padding(18)
-        }
+        }.sheet(item:$cardInput){CardStudio(input:$0)}
     }
 }

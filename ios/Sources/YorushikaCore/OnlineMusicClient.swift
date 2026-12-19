@@ -53,6 +53,9 @@ public protocol OnlineMusicServicing: Sendable {
     func resolveStreamUrl(track: OnlineTrack) async -> String?
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics?
     func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack?
+    func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo]
+    func resolveVideo(_ video:OnlineVideo) async -> String?
+    func togetherRequest(action:String, payload:String) async -> String?
     func verifyNeteaseAccount() async -> NeteaseAccountProfile?
     func verifyAccountStatus(platform: OnlinePlatform) async -> AccountVerificationResult?
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary]
@@ -63,6 +66,9 @@ public protocol OnlineMusicServicing: Sendable {
 }
 
 public extension OnlineMusicServicing {
+    func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo] {[]}
+    func resolveVideo(_ video:OnlineVideo) async -> String? {nil}
+    func togetherRequest(action:String,payload:String) async -> String? {nil}
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? { nil }
     func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack? { nil }
     func verifyNeteaseAccount() async -> NeteaseAccountProfile? { nil }
@@ -217,6 +223,57 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             guard let body = await fetchText(urlStr, referer: "https://www.kugou.com/", cookie: cookie) else { return [] }
             return Self.parseKugouSearchJson(body)
         }
+    }
+
+    public func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo]{
+        let cookie=credentialStore.loadCookie(platform:platform)
+        let base=credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
+        guard let q=query.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else{return []}
+        let raw:String?
+        switch platform{
+        case .netease:
+            if !base.isEmpty{raw=await fetchText(base+"/cloudsearch?keywords="+q+"&type=1004&limit=20",referer:"https://music.163.com/",cookie:cookie)}
+            else{let data=try? JSONSerialization.data(withJSONObject:["s":query,"type":1004,"limit":20,"offset":0]);raw=await eapiPost(apiPath:"/api/search/get",payloadJson:data.flatMap{String(data:$0,encoding:.utf8)} ?? "{}",cookie:cookie)}
+        case .qq:
+            if !base.isEmpty{raw=await fetchText(base+"/search?key="+q+"&type=12&pageSize=20",referer:"https://y.qq.com/",cookie:cookie)}
+            else {
+                let request:[String:Any]=["comm":["ct":19,"cv":1859],"req":["module":"music.search.SearchCgiService","method":"DoSearchForQQMusicDesktop","param":["grp":1,"num_per_page":20,"page_num":1,"query":query,"search_type":4]]]
+                if let data=try? JSONSerialization.data(withJSONObject:request),let value=String(data:data,encoding:.utf8)?.addingPercentEncoding(withAllowedCharacters:.alphanumerics){
+                    raw=await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+value,referer:"https://y.qq.com/",cookie:cookie)
+                }else{raw=nil}
+            }
+        case .kugou:raw=base.isEmpty ? nil : await fetchText(base+"/search?keywords="+q+"&type=mv&pagesize=20",referer:"https://www.kugou.com/",cookie:cookie)
+        }
+        return VideoWire.parse(platform:platform,raw:raw)
+    }
+    public func resolveVideo(_ video:OnlineVideo) async -> String?{
+        let cookie=credentialStore.loadCookie(platform:video.platform)
+        let base=credentialStore.loadAccountStates()[video.platform]?.customApiBaseUrl ?? ""
+        let id=video.remoteId
+        guard VideoWire.validId(video.platform,id)else{return nil}
+        let raw:String?
+        switch video.platform{
+        case .netease:
+            raw=base.isEmpty ? await eapiPost(apiPath:"/api/song/enhance/play/mv/url",payloadJson:"{\"id\":\(id),\"r\":720}",cookie:cookie) : await fetchText(base+"/mv/url?id="+id+"&r=720",referer:"https://music.163.com/",cookie:cookie)
+        case .qq:
+            if !base.isEmpty{raw=await fetchText(base+"/mv/url?vid="+id,referer:"https://y.qq.com/",cookie:cookie)}
+            else{
+                let req:[String:Any]=["comm":["ct":19,"cv":1859],"req":["module":"music.stream.MvUrlProxy","method":"GetMvUrls","param":["vids":[id],"request_type":10003,"guid":String(Int(Date().timeIntervalSince1970*1000))]]]
+                if let data=try? JSONSerialization.data(withJSONObject:req),let value=String(data:data,encoding:.utf8)?.addingPercentEncoding(withAllowedCharacters:.alphanumerics){
+                    raw=await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+value,referer:"https://y.qq.com/",cookie:cookie)
+                }else{raw=nil}
+            }
+        case .kugou:
+            guard !base.isEmpty,VideoWire.kugouPermitted(await fetchText(base+"/video_privilege?hash="+id,referer:"https://www.kugou.com/",cookie:cookie),id:id)else{return nil}
+            raw=await fetchText(base+"/video_url?hash="+id,referer:"https://www.kugou.com/",cookie:cookie)
+        }
+        return VideoWire.stream(video.platform,raw,id:id)
+    }
+    public func togetherRequest(action:String,payload:String) async -> String? {
+        guard let path=TogetherWire.paths[action] else{return nil}
+        let cookie=credentialStore.loadCookie(platform:.netease)
+        guard !cookie.isEmpty else{return nil}
+        return await eapiPost(apiPath:path,payloadJson:payload,cookie:cookie)
     }
 
     public func verifyNeteaseAccount() async -> NeteaseAccountProfile? {

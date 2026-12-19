@@ -1385,6 +1385,19 @@ public enum CatalogData {
         return lower.replacingOccurrences(of: #"[\s\p{P}\p{S}]+"#, with: "", options: .regularExpression)
     }
 
+    public static func localizedSongTitle(_ name:String,setting:Int,language:AppLanguage)->String{
+        let mode=setting==0 ? (language == .en ? 3:language == .ja ? 1:2):setting
+        guard let group=songAliasGroups.first(where:{$0.contains{normalizeKey($0)==normalizeKey(name)}}),let first=group.first else{return name}
+        let value:String?
+        switch mode{
+        case 1:value=displayCatalogTitle(first)
+        case 2:value=group.dropFirst().first{$0.range(of:#"^[\p{Han}\s]+$"#,options:.regularExpression) != nil}
+        case 3:value=group.dropFirst().first{$0.range(of:#"^[A-Za-z0-9 ,.'!?&:/–-]+$"#,options:.regularExpression) != nil}
+        default:value=nil
+        }
+        return value ?? displayCatalogTitle(first)
+    }
+
     static func titleKeys(_ title: String) -> Set<String> {
         let key = normalizeKey(stripTrackDecorations(title))
         guard !key.isEmpty else { return [] }

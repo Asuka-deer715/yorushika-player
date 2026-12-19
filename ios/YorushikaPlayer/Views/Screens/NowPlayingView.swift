@@ -8,6 +8,7 @@ struct NowPlayingView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     let store: YorushikaAppStore
     let onImportLyrics: (LyricTrackType) -> Void
+    @State private var cardInput: CardInput?
     @State private var fullScreenLyrics = false
     @State private var showQueueSheet = false
     @State private var showVolumeBar = false
@@ -28,6 +29,7 @@ struct NowPlayingView: View {
     }
 
     private var fullActiveFontSize: CGFloat {
+        if let size=store.creative.lyricSizes.first {return CGFloat(size)}
         switch store.lyricFontScale {
         case .compact: return 20
         case .standard: return 23
@@ -36,6 +38,7 @@ struct NowPlayingView: View {
     }
 
     private var fullIdleFontSize: CGFloat {
+        if let size=store.creative.lyricSizes.first {return CGFloat(max(12,size-4))}
         switch store.lyricFontScale {
         case .compact: return 16
         case .standard: return 18
@@ -54,7 +57,7 @@ struct NowPlayingView: View {
 
         ZStack {
             palette.background.ignoresSafeArea()
-            if store.themeEffectsEnabled {
+            if store.themeEffectsEnabled && !store.creative.reduceMotion {
                 PlaybackSceneBackdropView(
                     scene: store.playbackScene,
                     isPlaying: store.isPlaying,
@@ -94,6 +97,11 @@ struct NowPlayingView: View {
                     Spacer()
 
                     HStack(spacing: 4) {
+                        Button {
+                            store.nowPlayingPresented=false
+                            store.secondaryDestination = .immersive
+                        } label:{Image(systemName:"sparkles").foregroundStyle(palette.primary)}
+                        .accessibilityLabel(strings.studio.scene)
                         if store.activeOnlinePlatform != nil {
                             Button {
                                 Task { await store.switchCurrentTrackSource() }
@@ -294,6 +302,11 @@ struct NowPlayingView: View {
                                         }
                                         .buttonStyle(.plain)
                                     }
+                                    Button {
+                                        openCard(lyrics, index: activeIndex ?? 0)
+                                    } label: {
+                                        Image(systemName: "square.and.arrow.up")
+                                    } .accessibilityLabel(strings.studio.studio)
                                     compactOffsetButtons(offset: lyrics.offsetSeconds)
                                 }
                                 .padding(.horizontal, 14)
@@ -311,19 +324,19 @@ struct NowPlayingView: View {
                                                     ? LyricsParser.findMatchedText(in: lyrics.romajiLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
                                                     : nil
                                                 VStack(spacing: 3) {
-                                                    Text(line.text)
+                                                    Text(store.creative.vertical ? line.text.map(String.init).joined(separator:"\n") : line.text)
                                                         .font(.system(size: previewFontSize, weight: active ? .semibold : .regular))
-                                                        .foregroundStyle(active ? palette.primary : palette.muted)
+                                                        .foregroundStyle(active ? (UInt32(store.creative.highlight.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16).map{Color(hex:$0)} ?? palette.primary) : palette.muted)
                                                         .multilineTextAlignment(.center)
                                                     if let translation, !translation.isEmpty {
                                                         Text(translation)
-                                                            .font(.caption)
+                                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[1]:14)))
                                                             .foregroundStyle(palette.muted.opacity(0.75))
                                                             .multilineTextAlignment(.center)
                                                     }
                                                     if let romaji, !romaji.isEmpty {
                                                         Text(romaji)
-                                                            .font(.caption2)
+                                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[2]:12)))
                                                             .foregroundStyle(palette.muted.opacity(0.65))
                                                             .multilineTextAlignment(.center)
                                                     }
@@ -374,6 +387,7 @@ struct NowPlayingView: View {
                         }
                     }
 
+
                     volumeBarIfVisible()
                     transportBlock()
                 }
@@ -392,6 +406,7 @@ struct NowPlayingView: View {
             Button(strings.lyricTrackRomaji) { onImportLyrics(.romaji) }
             Button(strings.cancel, role: .cancel) {}
         }
+        .sheet(item: $cardInput) { CardStudio(input:$0) }
         .sheet(isPresented: $showQueueSheet) {
             playQueueSheet
         }
@@ -477,7 +492,7 @@ struct NowPlayingView: View {
     private func trackHeader(track: MediaTrack?) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(track?.title ?? strings.noTrackSelected)
+                Text(track.map{CatalogData.localizedSongTitle($0.title,setting:store.creative.titleLanguage,language:store.appLanguage)} ?? strings.noTrackSelected)
                     .font(.system(.title3, design: .serif).weight(.semibold))
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
@@ -572,6 +587,21 @@ struct NowPlayingView: View {
         .buttonStyle(.plain)
     }
 
+    private func openCard(_ lyrics: LyricsData,index:Int){
+        guard let track=store.currentTrack else{return}
+        let release=CatalogData.release(for:track.releaseId)
+        let slice=lyrics.lines.dropFirst(max(0,index)).prefix(5).map(\.text).joined(separator:"\n")
+        cardInput=CardInput(id:track.id,title:track.title,artist:track.artist,excerpt:slice,
+            fullText:lyrics.lines.map(\.text).joined(separator:"\n"),coverURL:track.coverUrl,coverAsset:release?.coverAssetName,
+            progress:store.durationSeconds>0 ? store.positionSeconds/store.durationSeconds : nil,
+            translatedExcerpt:lyrics.lines.dropFirst(max(0,index)).prefix(5).enumerated().map { offset,line in
+                [line.text,LyricsParser.findMatchedText(in:lyrics.translationLines,targetTimeSeconds:line.timeSeconds,fallbackIndex:index+offset)].compactMap{$0}.joined(separator:"  /  ")
+            }.joined(separator:"\n"),
+            translatedFull:lyrics.lines.enumerated().map { idx,line in
+                [line.text,LyricsParser.findMatchedText(in:lyrics.translationLines,targetTimeSeconds:line.timeSeconds,fallbackIndex:idx)].compactMap{$0}.joined(separator:"  /  ")
+            }.joined(separator:"\n"))
+    }
+
     @ViewBuilder
     private func fullScreenLyricsPanel(lyrics: LyricsData?, activeIndex: Int?, track: MediaTrack?) -> some View {
         if let lyrics, !lyrics.lines.isEmpty {
@@ -600,6 +630,8 @@ struct NowPlayingView: View {
                             .clipShape(Capsule())
                     }
                     Spacer()
+                    Button {openCard(lyrics,index:activeIndex ?? 0)} label:{Image(systemName:"square.and.arrow.up")}
+                        .accessibilityLabel(strings.studio.studio)
                     if let activeIdx = activeIndex, activeIdx < lyrics.lines.count {
                         Button {
                             let activeLine = lyrics.lines[activeIdx]
@@ -649,17 +681,17 @@ struct NowPlayingView: View {
                                     ? LyricsParser.findMatchedText(in: lyrics.romajiLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: index)
                                     : nil
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(line.text)
+                                    Text(store.creative.vertical ? line.text.map(String.init).joined(separator:"\n") : line.text)
                                         .font(.system(size: active ? fullActiveFontSize : fullIdleFontSize, weight: active ? .semibold : .regular, design: .serif))
-                                        .foregroundStyle(active ? palette.primary : palette.muted.opacity(0.75))
+                                        .foregroundStyle(active ? (UInt32(store.creative.highlight.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16).map{Color(hex:$0)} ?? palette.primary) : palette.muted.opacity(0.75))
                                     if let translation, !translation.isEmpty {
                                         Text(translation)
-                                            .font(.subheadline)
+                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[1]:14)))
                                             .foregroundStyle(palette.muted)
                                     }
                                     if let romaji, !romaji.isEmpty {
                                         Text(romaji)
-                                            .font(.caption)
+                                            .font(.system(size:CGFloat(store.creative.lyricSizes.count==3 ? store.creative.lyricSizes[2]:12)))
                                             .foregroundStyle(palette.muted.opacity(0.75))
                                     }
                                 }

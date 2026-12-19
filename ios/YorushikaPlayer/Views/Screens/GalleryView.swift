@@ -218,6 +218,7 @@ struct GalleryView: View {
 }
 
 private struct GazeLightboxView: View {
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.yorushikaStrings) private var strings
     let items: [GalleryItem]
     @Binding var currentItemId: String?
@@ -270,14 +271,21 @@ private struct GazeLightboxView: View {
 
                     // Artwork canvas with Prev / Next chevrons
                     ZStack {
-                        SquareCoverImage(
-                            assetName: item.coverAssetName,
-                            size: 0,
-                            coverUrl: item.remoteUrl,
-                            localImagePath: item.localImagePath,
-                            fitMode: true
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        let motion = item.room == .fanart && store.themeEffectsEnabled && !store.creative.reduceMotion && !reducedMotion
+                        TimelineView(.animation(minimumInterval: 0.1, paused: !motion)) { timeline in
+                            let drift = motion ? sin(timeline.date.timeIntervalSinceReferenceDate * .pi / 22) : 0
+                            SquareCoverImage(
+                                assetName: item.coverAssetName,
+                                size: 0,
+                                coverUrl: item.remoteUrl,
+                                localImagePath: item.localImagePath,
+                                fitMode: true
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .scaleEffect(motion ? 1.06 : 1)
+                            .offset(x: 12 * drift)
+                            .clipped()
+                        }
                         .padding(.horizontal, 16)
 
                         if items.count > 1 {

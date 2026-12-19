@@ -41,6 +41,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.verticalScroll
+import com.yorushika.player.playback.PlayerController
+import com.yorushika.player.online.OnlineVideo
+import com.yorushika.player.core.OnlinePlatform
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,15 +98,58 @@ fun MvScreen(
     onResetMvLyricsOffset: (mvId: String) -> Unit = {},
     onRequestImportMvLyrics: (mvId: String, LyricTrackType) -> Unit = { _, _ -> },
     loadLyricsForMv: (String) -> LyricsData?,
+    controller: PlayerController? = null,
 ) {
     val strings = LocalAppStrings.current
-    val activeMv = state.activeMvId?.let { id -> state.mvItems.firstOrNull { it.id == id } }
+    val scope=rememberCoroutineScope()
+    var online by remember { mutableStateOf(false) }
+    var bili by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var platform by remember { mutableStateOf(OnlinePlatform.NETEASE) }
+    var results by remember { mutableStateOf(emptyList<OnlineVideo>()) }
+    var busy by remember { mutableStateOf(false) }
+    var videoError by remember { mutableStateOf(false) }
+    var remote by remember { mutableStateOf<MvItem?>(null) }
+    var category by remember { mutableStateOf(-1) }
+    var filter by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<MvItem?>(null) }
+    var title by remember { mutableStateOf("") }
+    val s=strings.studio
+    val localMv = state.activeMvId?.let { id -> state.mvItems.firstOrNull { it.id == id } }
         ?: state.mvItems.firstOrNull()
+    val activeMv=remote ?: localMv
     val linkedLyrics = remember(activeMv?.id, activeMv?.linkedTrackId, activeMv?.lyricsOffsetMs, state.statusMessage) {
         activeMv?.let { loadLyricsForMv(it.id) }
     }
     var isFullscreen by remember { mutableStateOf(false) }
 
+    if(bili) BilibiliViewer(state,onPauseAudioForVideo,{controller?.updateVideoNowPlaying(it)}){bili=false}
+    if(online&&controller!=null) Dialog(onDismissRequest={online=false}){
+        Surface(Modifier.fillMaxWidth()){
+            Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState())){
+                Text(s.onlineMv,style=MaterialTheme.typography.titleMedium)
+                CardChoices("",OnlinePlatform.entries.map{strings.platformShortLabel(it)},platform.ordinal){platform=OnlinePlatform.entries[it];results=emptyList()}
+                OutlinedTextField(query,{query=it},singleLine=true)
+                Button({
+                    busy=true;videoError=false
+                    scope.launch{results=withContext(Dispatchers.IO){controller.searchVideos(platform,query)};busy=false;videoError=results.isEmpty()}
+                },enabled=query.isNotBlank()&&!busy){Text(strings.search)}
+                results.forEach{candidate->TextButton({
+                    busy=true;scope.launch{
+                        val url=withContext(Dispatchers.IO){controller.resolveVideo(candidate)}
+                        if(url!=null){remote=MvItem(candidate.platform.name+":"+candidate.remoteId,candidate.title,url);online=false;onPauseAudioForVideo()}
+                        else videoError=true
+                        busy=false
+                    }
+                },enabled=!busy){Text(candidate.title+" · "+candidate.artist)}}
+                if(videoError)Text(strings.searchNoResult)
+                TextButton({online=false}){Text(strings.close)}
+            }
+        }
+    }
+    editing?.let{mv->AlertDialog(onDismissRequest={editing=null},title={Text(s.rename)},text={
+        Column{OutlinedTextField(title,{title=it});CardChoices(s.category,listOf(s.officialMv,s.live,s.unclassified),state.creative.videoCategories[mv.id]?:2){value->controller?.updateCreative{it.copy(videoCategories=it.videoCategories+(mv.id to value))}}}
+    },confirmButton={TextButton({controller?.updateCreative{it.copy(videoTitles=it.videoTitles+(mv.id to title.trim()))};editing=null},enabled=title.isNotBlank()){Text(strings.saveAction)}},dismissButton={TextButton({editing=null}){Text(strings.cancel)}})}
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -124,7 +184,15 @@ fun MvScreen(
             }
         }
 
-        if (activeMv != null) {
+        if (!isFullscreen && controller != null) {
+            Row {
+                TextButton({online=true}){Text(s.onlineMv)}
+                TextButton({bili=true}){Text(s.bilibili)}
+            }
+            CardChoices("",listOf(strings.all,s.officialMv,s.live,s.unclassified),category+1){category=it-1}
+            OutlinedTextField(filter,{filter=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(strings.search)})
+        }
+        if (activeMv != null && !bili) {
             MvVideoStage(
                 mv = activeMv,
                 linkedLyrics = linkedLyrics,
@@ -134,6 +202,8 @@ fun MvScreen(
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = { isFullscreen = !isFullscreen },
                 onPauseAudioForVideo = onPauseAudioForVideo,
+                onVideoUpdate = {controller?.updateVideoNowPlaying(it)},
+                videoCommand=state.videoCommand,
                 onAdjustOffset = { delta -> onAdjustMvLyricsOffset(activeMv.id, delta) },
                 onResetOffset = { onResetMvLyricsOffset(activeMv.id) },
                 onImportMvLyrics = { onRequestImportMvLyrics(activeMv.id, LyricTrackType.ORIGINAL) },
@@ -188,7 +258,8 @@ fun MvScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(state.mvItems, key = { it.id }) { mv ->
+                items(state.mvItems.filter { mv -> (category<0||(state.creative.videoCategories[mv.id]?:2)==category) &&
+                    (state.creative.videoTitles[mv.id]?:mv.title).contains(filter,ignoreCase=true) }, key = { it.id }) { mv ->
                     val isCurrent = activeMv?.id == mv.id
                     val mvTrack = mv.linkedTrackId?.let { id -> state.tracks.firstOrNull { it.id == id } }
                     var linkMenuOpen by remember { mutableStateOf(false) }
@@ -197,7 +268,7 @@ fun MvScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectMv(mv.id) }
+                            .clickable { remote=null;onSelectMv(mv.id) }
                             .testTag("mv_item_${mv.id}"),
                         color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(14.dp),
@@ -206,6 +277,7 @@ fun MvScreen(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            VideoThumbnail(mv.uri)
                             Icon(
                                 Icons.Rounded.Movie,
                                 contentDescription = null,
@@ -214,7 +286,7 @@ fun MvScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = mv.title,
+                                    text = state.creative.videoTitles[mv.id]?:mv.title,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
                                     maxLines = 1,
@@ -228,6 +300,7 @@ fun MvScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if(controller!=null)TextButton({title=state.creative.videoTitles[mv.id]?:mv.title;editing=mv}){Text(s.rename)}
                             Box {
                                 IconButton(
                                     onClick = { linkMenuOpen = true },
@@ -239,6 +312,14 @@ fun MvScreen(
                                     expanded = linkMenuOpen,
                                     onDismissRequest = { linkMenuOpen = false },
                                 ) {
+                                    if (controller != null && mvTrack != null) {
+                                        state.playlists.forEach { playlist ->
+                                            DropdownMenuItem(
+                                                text = { Text(strings.addToPlaylist + " · " + playlist.name) },
+                                                onClick = { controller.addTrackToPlaylist(playlist.id, mvTrack.id); linkMenuOpen = false },
+                                            )
+                                        }
+                                    }
                                     DropdownMenuItem(
                                         text = { Text(strings.mvUnlinkAction) },
                                         onClick = {
@@ -284,6 +365,8 @@ private fun MvVideoStage(
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onImportMvLyrics: () -> Unit,
+    onVideoUpdate:(com.yorushika.player.core.VideoNowPlaying?)->Unit = {},
+    videoCommand:Long=0,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -294,12 +377,14 @@ private fun MvVideoStage(
     var isSeeking by remember(mv.id) { mutableStateOf(false) }
     var dragPosMs by remember(mv.id) { mutableLongStateOf(0L) }
 
+    var coverOnly by remember(mv.id){mutableStateOf(false)}
     val exoPlayer = remember(context) {
         runCatching { ExoPlayer.Builder(context).build() }.getOrNull()
     }
 
     DisposableEffect(exoPlayer) {
         onDispose {
+            onVideoUpdate(null)
             runCatching { exoPlayer?.release() }
         }
     }
@@ -326,6 +411,16 @@ private fun MvVideoStage(
         }
     }
 
+    var lastCommand by remember {mutableLongStateOf(videoCommand)}
+    LaunchedEffect(videoCommand){
+        if(videoCommand!=lastCommand){
+            lastCommand=videoCommand
+            if(!isPlaying)onPauseAudioForVideo()
+            isPlaying=!isPlaying
+            if(isPlaying)exoPlayer?.play()else exoPlayer?.pause()
+        }
+    }
+    LaunchedEffect(mv.id,isPlaying,positionMs,durationMs){onVideoUpdate(com.yorushika.player.core.VideoNowPlaying(mv.title,positionMs,durationMs,isPlaying))}
     LaunchedEffect(isPlaying, exoPlayer) {
         while (isPlaying && exoPlayer != null) {
             if (!isSeeking) {
@@ -352,7 +447,7 @@ private fun MvVideoStage(
             .background(Color(0xFF101519))
             .testTag("mv_player_stage"),
     ) {
-        if (exoPlayer != null) {
+        if (exoPlayer != null && !coverOnly) {
             AndroidView(
                 factory = { ctx ->
                     SurfaceView(ctx).also { surface ->
@@ -402,6 +497,7 @@ private fun MvVideoStage(
                     IconButton(onClick = onImportMvLyrics, modifier = Modifier.testTag("mv_import_lyrics")) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = strings.mvImportLyrics, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
+                    TextButton({coverOnly=!coverOnly}){Text(strings.studio.coverOnly,color=Color.White)}
                     IconButton(
                         onClick = onToggleFullscreen,
                         modifier = Modifier.testTag("mv_fullscreen_toggle"),
@@ -480,4 +576,20 @@ private fun MvVideoStage(
             }
         }
     }
+}
+
+private val thumbnailCache=android.util.LruCache<String,android.graphics.Bitmap>(36)
+@Composable
+private fun VideoThumbnail(uri:String){
+    val context=LocalContext.current
+    val image by produceState(thumbnailCache.get(uri),uri){
+        if(value==null)value=withContext(Dispatchers.IO){
+            val retriever=android.media.MediaMetadataRetriever()
+            try{
+                retriever.setDataSource(context,android.net.Uri.parse(uri))
+                (if(android.os.Build.VERSION.SDK_INT>=27)retriever.getScaledFrameAtTime(-1,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,144,81) else retriever.frameAtTime?.let{android.graphics.Bitmap.createScaledBitmap(it,144,81,true)})?.also{thumbnailCache.put(uri,it)}
+            }catch(_:Exception){null}finally{retriever.release()}
+        }
+    }
+    image?.let{Image(it.asImageBitmap(),null,Modifier.size(width=60.dp,height=38.dp))}
 }

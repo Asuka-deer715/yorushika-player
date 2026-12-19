@@ -3,6 +3,7 @@ package com.yorushika.player.core
 import androidx.compose.runtime.staticCompositionLocalOf
 
 interface AppStrings {
+    val studio: StudioStrings
 
     // Common
     val back: String
@@ -434,6 +435,7 @@ object AppStringsCatalog {
     }
 
     private open class ZhCnStrings : AppStrings {
+        override val studio = StudioStrings(AppLanguage.ZH_CN)
         override val back = "返回"
         override val cancel = "取消"
         override val confirm = "确认"
@@ -818,6 +820,7 @@ object AppStringsCatalog {
     private val zhCn: AppStrings = ZhCnStrings()
 
     private val zhTw: AppStrings = object : ZhCnStrings() {
+        override val studio = StudioStrings(AppLanguage.ZH_TW)
         override val cancel = "取消"
         override val confirm = "確認"
         override val close = "關閉"
@@ -1262,6 +1265,7 @@ object AppStringsCatalog {
     }
 
     private val ja: AppStrings = object : AppStrings {
+        override val studio = StudioStrings(AppLanguage.JA)
         override val back = "戻る"
         override val cancel = "キャンセル"
         override val confirm = "確認"
@@ -1718,6 +1722,7 @@ object AppStringsCatalog {
     }
 
     private val en: AppStrings = object : AppStrings {
+        override val studio = StudioStrings(AppLanguage.EN)
         override val back = "Back"
         override val cancel = "Cancel"
         override val confirm = "Confirm"
@@ -2175,3 +2180,125 @@ object AppStringsCatalog {
 }
 
 val LocalAppStrings = staticCompositionLocalOf { AppStringsCatalog.forLanguage(AppLanguage.ZH_CN) }
+
+class StudioStrings(language: AppLanguage) {
+    private val index = AppLanguage.entries.indexOf(language)
+    val studio = listOf("歌词分享卡工坊", "歌詞分享卡工坊", "歌詞カード工房", "Lyric card studio")[index]
+    val layout = listOf("模板", "範本", "テンプレート", "Template")[index]
+    val compact = listOf("紧凑", "緊湊", "コンパクト", "Compact")[index]
+    val classic = listOf("经典", "經典", "クラシック", "Classic")[index]
+    val immersive = listOf("沉浸", "沉浸", "没入", "Immersive")[index]
+    val depth = listOf("景深", "景深", "奥行き", "Depth")[index]
+    val space = listOf("留白", "留白", "余白", "Whitespace")[index]
+    val aspect = listOf("画幅", "畫幅", "縦横比", "Aspect ratio")[index]
+    val wholeSong = listOf("整首", "整首", "全曲", "Whole song")[index]
+    val snippet = listOf("片段（最多5句）", "片段（最多5句）", "抜粋（最大5行）", "Excerpt (up to 5 lines)")[index]
+    val ruby = listOf("日文振假名","日文振假名","ルビ","Furigana")[index]
+    val bilingual = listOf("双语歌词","雙語歌詞","対訳","Bilingual lyrics")[index]
+    val lyricsEdit = listOf("编辑歌词", "編輯歌詞", "歌詞を編集", "Edit lyrics")[index]
+    val trackInfo = listOf("词曲信息", "詞曲資訊", "曲情報", "Track details")[index]
+    val cover = listOf("更换封面", "更換封面", "カバーを変更", "Change cover")[index]
+    val coverColor = listOf("封面取色", "封面取色", "カバーから配色", "Cover colors")[index]
+    val font = listOf("字体", "字體", "書体", "Typeface")[index]
+    val serif = listOf("衬线", "襯線", "明朝", "Serif")[index]
+    val sans = listOf("无衬线", "無襯線", "ゴシック", "Sans serif")[index]
+    val mono = listOf("等宽", "等寬", "等幅", "Monospace")[index]
+    val hand = listOf("手写", "手寫", "手書き", "Handwritten")[index]
+    val style = listOf("配色风格", "配色風格", "配色", "Color style")[index]
+    val natural = listOf("自然", "自然", "ナチュラル", "Natural")[index]
+    val light = listOf("暖白", "暖白", "明色", "Light")[index]
+    val dark = listOf("深色", "深色", "暗色", "Dark")[index]
+    val colorful = listOf("鲜艳", "鮮豔", "鮮やか", "Vivid")[index]
+    val blur = listOf("背景虚化", "背景模糊", "背景ぼかし", "Background blur")[index]
+    val focus = listOf("点击重点句", "點選重點句", "強調行を選択", "Select emphasis")[index]
+    val progress = listOf("播放进度", "播放進度", "再生位置", "Playback progress")[index]
+    val date = listOf("显示日期", "顯示日期", "日付を表示", "Show date")[index]
+    val qr = listOf("网易云二维码", "網易雲二維碼", "NetEase QR", "NetEase QR")[index]
+    val export = listOf("导出 PNG", "匯出 PNG", "PNGを書き出す", "Export PNG")[index]
+    val share = listOf("系统分享", "系統分享", "共有", "Share")[index]
+    val exportFailed = listOf("无法导出图片", "無法匯出圖片", "画像の書き出しに失敗", "Unable to export image")[index]
+    val exportDone = listOf("图片已保存", "圖片已儲存", "画像を保存しました", "Image saved")[index]
+    val story = listOf("个人故事", "個人故事", "私の物語", "Personal stories")[index]
+    val newStory = listOf("新建故事", "新增故事", "物語を作成", "New story")[index]
+    val storyTitle = listOf("标题", "標題", "題名", "Title")[index]
+    val storyBody = listOf("正文", "內文", "本文", "Story text")[index]
+    val storyEmpty = listOf("还没有个人故事", "還沒有個人故事", "物語はまだありません", "No personal stories yet")[index]
+    val storyDelete = listOf("确认删除此故事？", "確認刪除此故事？", "この物語を削除しますか？", "Delete this story?")[index]
+    val illustration = listOf("插图", "插圖", "挿絵", "Illustration")[index]
+    val clip = listOf("音乐片段（30秒）", "音樂片段（30秒）", "音楽クリップ（30秒）", "Music excerpt (30 seconds)")[index]
+    val clipStart = listOf("片段起点（秒）", "片段起點（秒）", "開始位置（秒）", "Excerpt start (seconds)")[index]
+    val addClip = listOf("添加音乐片段", "新增音樂片段", "音楽クリップを追加", "Add music excerpt")[index]
+    val stopClip = listOf("停止片段", "停止片段", "クリップを停止", "Stop excerpt")[index]
+    val interviewNote = listOf("以下问答为粉丝根据公开资料整理，并非逐字实录。","以下問答為粉絲根據公開資料整理，並非逐字實錄。","以下は公開資料をもとにしたファンによる要約です。逐語録ではありません。","Fan summaries based on public sources. These are not verbatim interview transcripts.")[index]
+    val interviews = listOf("访谈阅读", "訪談閱讀", "インタビュー", "Interviews")[index]
+    val source = listOf("来源", "來源", "出典", "Source")[index]
+    val advanced = listOf("进阶外观与设置", "進階外觀與設定", "詳細設定と外観", "Advanced appearance")[index]
+    val customPalette = listOf("六色自定义", "六色自訂", "6色カスタマイズ", "Custom palette")[index]
+    val background = listOf("背景", "背景", "背景", "Background")[index]
+    val surface = listOf("卡片", "卡片", "カード", "Surface")[index]
+    val text = listOf("主文字", "主文字", "本文", "Text")[index]
+    val muted = listOf("次要文字", "次要文字", "補助文字", "Secondary text")[index]
+    val accent = listOf("强调色", "強調色", "アクセント", "Accent")[index]
+    val outline = listOf("边框", "邊框", "境界線", "Outline")[index]
+    val contrast = listOf("文字与背景对比度过低", "文字與背景對比度過低", "コントラスト不足", "Low text contrast")[index]
+    val lyricsSize = listOf("歌词字号", "歌詞字級", "歌詞の文字サイズ", "Lyric font sizes")[index]
+    val original = listOf("原文", "原文", "原文", "Original")[index]
+    val translation = listOf("翻译", "翻譯", "翻訳", "Translation")[index]
+    val romaji = listOf("罗马音", "羅馬音", "ローマ字", "Romanization")[index]
+    val highlight = listOf("高亮色", "高亮色", "強調色", "Highlight color")[index]
+    val vertical = listOf("竖排歌词", "直排歌詞", "縦書き歌詞", "Vertical lyrics")[index]
+    val titleLanguage = listOf("歌曲标题语言", "歌曲標題語言", "曲名の言語", "Song title language")[index]
+    val follow = listOf("跟随界面", "跟隨介面", "画面に合わせる", "Follow interface")[index]
+    val japanese = listOf("日语", "日語", "日本語", "Japanese")[index]
+    val chinese = listOf("中文", "中文", "中国語", "Chinese")[index]
+    val english = listOf("英语", "英語", "英語", "English")[index]
+    val books = listOf("书册", "書冊", "ブック", "Books")[index]
+    val spines = listOf("书脊", "書脊", "背表紙", "Spines")[index]
+    val list = listOf("列表", "清單", "リスト", "List")[index]
+    val checkUpdate = listOf("检查更新", "檢查更新", "更新を確認", "Check for updates")[index]
+    val about = listOf("关于与反馈", "關於與意見回饋", "情報とフィードバック", "About & feedback")[index]
+    val latest = listOf("当前最新版本", "目前最新版本", "最新バージョン", "Latest release")[index]
+    val updateFailed = listOf("无法检查更新", "無法檢查更新", "更新を確認できません", "Unable to check for updates")[index]
+    val repo = listOf("项目仓库", "專案儲存庫", "リポジトリ", "Repository")[index]
+    val feedback = listOf("问题反馈", "問題回報", "フィードバック", "Report an issue")[index]
+    val credentialNote = listOf("账号凭据由设备安全存储管理。不要分享 Cookie。", "帳號憑證由裝置安全儲存管理。請勿分享 Cookie。", "認証情報は端末で管理されます。Cookieを共有しないでください。", "Credentials are managed on-device. Keep cookies private.")[index]
+    val guide = listOf("使用引导", "使用引導", "使い方", "Guide")[index]
+    val guideText = listOf("导入音乐后，在作品目录浏览专辑。播放页可收藏歌词并制作分享卡，也可在曲库整理文件。", "匯入音樂後，在作品目錄瀏覽專輯。播放頁可收藏歌詞並製作分享卡，也可在曲庫整理檔案。", "音楽を読み込んで作品一覧を閲覧。再生画面で歌詞を保存・共有カードを作成でき、ライブラリで整理できます。", "Import music and browse releases. Save lyrics or make a share card from the player, and organize files in the library.")[index]
+    val officialMv = listOf("官方 MV", "官方 MV", "公式 MV", "Official MV")[index]
+    val live = listOf("现场", "現場", "ライブ", "Live")[index]
+    val unclassified = listOf("待分类", "待分類", "未分類", "Unclassified")[index]
+    val category = listOf("分类", "分類", "分類", "Category")[index]
+    val rename = listOf("重命名", "重新命名", "名前を変更", "Rename")[index]
+    val onlineMv = listOf("在线 MV", "線上 MV", "オンライン MV", "Online MV")[index]
+    val bilibili = listOf("B 站", "B 站", "Bilibili", "Bilibili")[index]
+    val videoLink = listOf("视频链接或 BV 号", "影片連結或 BV 號", "動画URLまたはBV番号", "Video URL or BV ID")[index]
+    val videoLogin = listOf("登录 B 站","登入 B 站","Bilibili ログイン","Sign in to Bilibili")[index]
+    val danmaku = listOf("弹幕","彈幕","弾幕","Danmaku")[index]
+    val videoPart = listOf("分 P", "分 P", "パート", "Part")[index]
+    val reload = listOf("重载", "重新載入", "再読み込み", "Reload")[index]
+    val openVideo = listOf("观看", "觀看", "視聴", "Watch")[index]
+    val invalidLink = listOf("链接无效", "連結無效", "リンクが無効", "Invalid link")[index]
+    val fullscreen = listOf("全屏", "全螢幕", "全画面", "Fullscreen")[index]
+    val coverOnly = listOf("仅显示封面", "僅顯示封面", "カバー表示", "Cover only")[index]
+    val together = listOf("网易云一起听", "網易雲一起聽", "NetEase 一緒に聴く", "NetEase Listen Together")[index]
+    val room = listOf("房间", "房間", "ルーム", "Room")[index]
+    val createRoom = listOf("创建房间", "建立房間", "ルームを作成", "Create room")[index]
+    val joinRoom = listOf("加入房间", "加入房間", "ルームに参加", "Join room")[index]
+    val attachRoom = listOf("同步已有房间", "同步既有房間", "既存ルームに接続", "Attach existing room")[index]
+    val leaveRoom = listOf("退出房间", "離開房間", "ルームを退出", "Leave room")[index]
+    val invite = listOf("邀请链接", "邀請連結", "招待リンク", "Invitation")[index]
+    val members = listOf("房间成员", "房間成員", "参加者", "Members")[index]
+    val syncPlaylist = listOf("同步播放队列", "同步播放佇列", "キューを同期", "Sync queue")[index]
+    val connecting = listOf("连接中", "連線中", "接続中", "Connecting")[index]
+    val reconnecting = listOf("重新连接中", "重新連線中", "再接続中", "Reconnecting")[index]
+    val togetherError = listOf("房间操作失败，请检查网易云登录和网络。", "房間操作失敗，請檢查網易雲登入和網路。", "操作に失敗しました。NetEaseのログインと通信を確認してください。", "Room operation failed. Check NetEase login and network.")[index]
+    val togetherReady = listOf("已连接房间", "已連線房間", "ルームに接続済み", "Connected")[index]
+    val scene = listOf("沉浸场景", "沉浸場景", "没入シーン", "Immersive scenes")[index]
+    val window = listOf("蓝调夜色车窗", "藍調夜色車窗", "夜の車窓", "Night train window")[index]
+    val film = listOf("負け犬胶片", "負け犬膠片", "フィルム上映", "Film room")[index]
+    val ink = listOf("原稿墨流", "原稿墨流", "原稿のインク", "Ink manuscript")[index]
+    val moon = listOf("月步绘本", "月步繪本", "月夜の絵本", "Moonlit picture book")[index]
+    val fire = listOf("451 燃烧", "451 燃燒", "451 炎", "451 Fire")[index]
+    val reduceMotion = listOf("减少动态效果", "減少動態效果", "視覚効果を減らす", "Reduce motion")[index]
+    val next = listOf("下一张", "下一張", "次へ", "Next picture")[index]
+}

@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -238,6 +239,7 @@ fun coverDrawableForKey(key: String?): Int = when (key) {
 @Composable
 fun YorushikaTheme(
     preset: ThemePreset,
+    custom: List<String> = emptyList(),
     content: @Composable () -> Unit,
 ) {
     val colors = when (preset) {
@@ -252,7 +254,13 @@ fun YorushikaTheme(
         ThemePreset.FIRE_451 -> Fire451Colors
     }
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = custom.mapNotNull(::parseHexColorOrNull).takeIf { it.size==6 }?.let { c ->
+            colors.copy(background=c[0],surface=c[1],surfaceVariant=c[1],onBackground=c[2],onSurface=c[2],
+                onSurfaceVariant=c[3],primary=c[4],secondary=c[4],outline=c[5],
+                primaryContainer=c[1],onPrimaryContainer=c[2],secondaryContainer=c[1],onSecondaryContainer=c[2],
+                onPrimary=if(c[4].luminance()>.45f)Color.Black else Color.White,
+                onSecondary=if(c[4].luminance()>.45f)Color.Black else Color.White)
+        } ?: colors,
         typography = YorushikaTypography,
         content = content,
     )

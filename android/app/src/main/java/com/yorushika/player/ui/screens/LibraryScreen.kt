@@ -180,7 +180,7 @@ fun LibraryScreen(
                     SquareCoverArtwork(t.coverUrl.ifBlank { release?.coverUrl.orEmpty() }, release?.coverKey,
                         null, Modifier.size(44.dp), maxSizePx = 192)
                     Column(Modifier.weight(1f).padding(start = 10.dp).alpha(if (missing) 0.6f else 1f)) {
-                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        Text(CatalogData.localizedSongTitle(t.title,state.creative.titleLanguage,state.appLanguage), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                             color = if (state.currentTrackId == t.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         Text(if (missing) s.searchMissingFile else t.artist, style = MaterialTheme.typography.labelMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)

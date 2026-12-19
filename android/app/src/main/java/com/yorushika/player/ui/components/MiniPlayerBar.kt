@@ -46,7 +46,8 @@ fun MiniPlayerBar(
     val strings = LocalAppStrings.current
     val track = state.currentTrack
     val release = track?.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
-    val progress = if (state.durationMs > 0L) {
+    val video=state.videoNowPlaying
+    val progress = if(video!=null&&video.durationMs>0) (video.positionMs.toFloat()/video.durationMs).coerceIn(0f,1f) else if (state.durationMs > 0L) {
         (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
@@ -81,14 +82,14 @@ fun MiniPlayerBar(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track?.title ?: strings.miniPlaceholderTitle,
+                        text = video?.title ?: track?.let { CatalogData.localizedSongTitle(it.title,state.creative.titleLanguage,state.appLanguage) } ?: strings.miniPlaceholderTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = track?.artist ?: strings.miniPlaceholderArtist,
+                        text = if(video!=null)strings.mvLibrary else track?.artist ?: strings.miniPlaceholderArtist,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -100,13 +101,14 @@ fun MiniPlayerBar(
                     modifier = Modifier.testTag("mini_play_pause"),
                 ) {
                     Icon(
-                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.isPlaying) strings.pause else strings.play,
+                        imageVector = if (video?.playing ?: state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (video?.playing ?: state.isPlaying) strings.pause else strings.play,
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
                 IconButton(
                     onClick = onSkipNext,
+                    enabled = video == null,
                     modifier = Modifier.testTag("mini_skip_next"),
                 ) {
                     Icon(

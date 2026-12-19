@@ -1400,6 +1400,18 @@ object CatalogData {
         return stripPunctRegex.replace(sb.toString().lowercase(), "")
     }
 
+    fun localizedSongTitle(name:String, setting:Int, language:AppLanguage):String {
+        val mode=if(setting==0) when(language){AppLanguage.EN->3;AppLanguage.JA->1;else->2} else setting
+        val group=songAliasGroups.firstOrNull{items->items.any{normalizeKey(it)==normalizeKey(name)}} ?: return name
+        val translated=when(mode){
+            1->displayCatalogTitle(group.first())
+            2->group.drop(1).firstOrNull{it.matches(Regex("[\\p{IsHan}\\s]+"))}
+            3->group.drop(1).firstOrNull{it.matches(Regex("[A-Za-z0-9 ,.'!?&:/–-]+"))}
+            else->null
+        }
+        return translated ?: displayCatalogTitle(group.first())
+    }
+
     internal fun titleKeys(title: String): Set<String> {
         val key = normalizeKey(stripTrackDecorations(title))
         if (key.isEmpty()) return emptySet()
