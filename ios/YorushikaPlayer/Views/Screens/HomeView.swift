@@ -148,11 +148,13 @@ struct HomeView: View {
                 }
 
                 if !store.tracks.isEmpty {
+                    let recentPlayed = store.recentPlayedTracks
+                    let recentList = recentPlayed.isEmpty ? Array(store.tracks.suffix(6).reversed()) : recentPlayed
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(strings.recentlyAdded)
+                        Text(recentPlayed.isEmpty ? strings.recentlyAdded : strings.recentlyPlayedTitle)
                             .font(.system(.title3).weight(.bold))
                             .foregroundStyle(palette.text)
-                        ForEach(store.tracks.suffix(5).reversed()) { track in
+                        ForEach(recentList) { track in
                             Button {
                                 store.playTrack(track.id)
                             } label: {
@@ -164,9 +166,10 @@ struct HomeView: View {
                                             .font(.system(.subheadline).weight(.medium))
                                             .foregroundStyle(palette.text.opacity(0.84))
                                             .lineLimit(1)
-                                        Text(track.artist)
+                                        Text(track.playCount > 0 ? "\(track.artist) · \(track.playCount)\(strings.playCountSuffix)" : track.artist)
                                             .font(.caption)
                                             .foregroundStyle(palette.muted)
+                                            .lineLimit(1)
                                     }
                                     Spacer()
                                     Image(systemName: "play.fill")

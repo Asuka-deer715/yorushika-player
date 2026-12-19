@@ -64,6 +64,20 @@ interface PlayerRepository {
     fun saveSourcePriority(order: List<OnlinePlatform>)
     fun loadRespectUserSourceOrder(): Boolean
     fun saveRespectUserSourceOrder(respect: Boolean)
+    fun loadCachedLyricsByTitle(artist: String, title: String): LyricsData? = null
+    fun saveCachedLyricsByTitle(artist: String, title: String, lyrics: LyricsData) = Unit
+    fun loadVolumeState(): Triple<Float, Boolean, Float> = Triple(0.75f, false, 0.75f)
+    fun saveVolumeState(volume: Float, muted: Boolean, lastPositive: Float) = Unit
+    fun loadLyricVisibility(): Triple<Boolean, Boolean, Boolean> = Triple(true, true, true)
+    fun saveLyricVisibility(showLyrics: Boolean, showTranslation: Boolean, showRomaji: Boolean) = Unit
+    fun loadLastQueueIds(): List<String> = emptyList()
+    fun saveLastQueueIds(ids: List<String>) = Unit
+}
+
+internal fun normalizeLyricsCacheKey(artist: String, title: String): String {
+    val cleanArtist = artist.trim().lowercase().replace(Regex("\\s+"), " ")
+    val cleanTitle = title.trim().lowercase().replace(Regex("\\s+"), " ")
+    return "$cleanArtist::$cleanTitle"
 }
 
 class InMemoryPlayerRepository(
@@ -76,6 +90,7 @@ class InMemoryPlayerRepository(
     private val tracks = initialTracks.associateBy { it.id }.toMutableMap()
     private val playlists = initialPlaylists.associateBy { it.id }.toMutableMap()
     private val lyrics = initialLyrics.toMutableMap()
+    private val lyricsByTitleCache = mutableMapOf<String, LyricsData>()
     private val bookmarks = initialBookmarks.associateBy { it.id }.toMutableMap()
     private val unlockedChapters = mutableSetOf<String>()
     private val gallery = initialGallery.associateBy { it.id }.toMutableMap()
@@ -93,6 +108,9 @@ class InMemoryPlayerRepository(
     private var lyricFontScale = "标准"
     private var lastTrackId: String? = null
     private var lastPositionMs: Long = 0L
+    private var lastQueueIds: List<String> = emptyList()
+    private var volumeState: Triple<Float, Boolean, Float> = Triple(0.75f, false, 0.75f)
+    private var lyricVisibility: Triple<Boolean, Boolean, Boolean> = Triple(true, true, true)
 
     override fun loadTracks(): List<MediaTrack> = tracks.values.sortedBy { it.addedAtMs }
     override fun upsertTrack(track: MediaTrack) { tracks[track.id] = track }
@@ -144,10 +162,25 @@ class InMemoryPlayerRepository(
     override fun saveSourcePriority(order: List<OnlinePlatform>) { sourcePriority = order }
     override fun loadRespectUserSourceOrder(): Boolean = respectUserSourceOrder
     override fun saveRespectUserSourceOrder(respect: Boolean) { respectUserSourceOrder = respect }
+    override fun loadCachedLyricsByTitle(artist: String, title: String): LyricsData? =
+        lyricsByTitleCache[normalizeLyricsCacheKey(artist, title)]
+    override fun saveCachedLyricsByTitle(artist: String, title: String, lyrics: LyricsData) {
+        lyricsByTitleCache[normalizeLyricsCacheKey(artist, title)] = lyrics.copy(offsetMs = 0L)
+    }
+    override fun loadVolumeState(): Triple<Float, Boolean, Float> = volumeState
+    override fun saveVolumeState(volume: Float, muted: Boolean, lastPositive: Float) {
+        volumeState = Triple(volume, muted, lastPositive)
+    }
+    override fun loadLyricVisibility(): Triple<Boolean, Boolean, Boolean> = lyricVisibility
+    override fun saveLyricVisibility(showLyrics: Boolean, showTranslation: Boolean, showRomaji: Boolean) {
+        lyricVisibility = Triple(showLyrics, showTranslation, showRomaji)
+    }
+    override fun loadLastQueueIds(): List<String> = lastQueueIds
+    override fun saveLastQueueIds(ids: List<String>) { lastQueueIds = ids.take(1000) }
 }
 
 class SqlitePlayerRepository(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "yorushika_android.db", null, 4),
+    SQLiteOpenHelper(context.applicationContext, "yorushika_android.db", null, 5),
     PlayerRepository {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -163,7 +196,9 @@ class SqlitePlayerRepository(context: Context) :
                 liked INTEGER NOT NULL DEFAULT 0,
                 release_id TEXT,
                 added_at_ms INTEGER NOT NULL,
-                cover_url TEXT NOT NULL DEFAULT ''
+                cover_url TEXT NOT NULL DEFAULT '',
+                play_count INTEGER NOT NULL DEFAULT 0,
+                last_played_at_ms INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -247,7 +282,22 @@ class SqlitePlayerRepository(context: Context) :
                 title TEXT NOT NULL,
                 uri TEXT NOT NULL,
                 linked_track_id TEXT,
-                added_at_ms INTEGER NOT NULL
+                added_at_ms INTEGER NOT NULL,
+                lyrics_offset_ms INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        createV5Tables(db)
+    }
+
+    private fun createV5Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                norm_key TEXT PRIMARY KEY,
+                raw_lrc TEXT NOT NULL,
+                raw_translation TEXT NOT NULL DEFAULT '',
+                raw_romaji TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent(),
         )
@@ -266,12 +316,18 @@ class SqlitePlayerRepository(context: Context) :
             runCatching { db.execSQL("ALTER TABLE tracks ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''") }
             runCatching { db.execSQL("ALTER TABLE playlists ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''") }
         }
+        if (oldVersion < 5) {
+            runCatching { db.execSQL("ALTER TABLE tracks ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE tracks ADD COLUMN last_played_at_ms INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE mv_items ADD COLUMN lyrics_offset_ms INTEGER NOT NULL DEFAULT 0") }
+            createV5Tables(db)
+        }
     }
 
     override fun loadTracks(): List<MediaTrack> {
         val list = mutableListOf<MediaTrack>()
         readableDatabase.rawQuery(
-            "SELECT id, title, artist, album, uri, duration_ms, liked, release_id, added_at_ms, cover_url FROM tracks ORDER BY added_at_ms ASC",
+            "SELECT id, title, artist, album, uri, duration_ms, liked, release_id, added_at_ms, cover_url, play_count, last_played_at_ms FROM tracks ORDER BY added_at_ms ASC",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -286,6 +342,8 @@ class SqlitePlayerRepository(context: Context) :
                     releaseId = c.getString(7),
                     addedAtMs = c.getLong(8),
                     coverUrl = c.getString(9).orEmpty(),
+                    playCount = c.getInt(10),
+                    lastPlayedAtMs = c.getLong(11),
                 )
             }
         }
@@ -322,6 +380,8 @@ class SqlitePlayerRepository(context: Context) :
         put("release_id", track.releaseId)
         put("added_at_ms", track.addedAtMs)
         put("cover_url", track.coverUrl)
+        put("play_count", track.playCount)
+        put("last_played_at_ms", track.lastPlayedAtMs)
     }
 
     override fun deleteTrack(trackId: String) {
@@ -541,7 +601,7 @@ class SqlitePlayerRepository(context: Context) :
 
     override fun loadMvItems(): List<MvItem> {
         val list = mutableListOf<MvItem>()
-        readableDatabase.rawQuery("SELECT * FROM mv_items ORDER BY added_at_ms DESC", null).use { c ->
+        readableDatabase.rawQuery("SELECT id, title, uri, linked_track_id, added_at_ms, lyrics_offset_ms FROM mv_items ORDER BY added_at_ms DESC", null).use { c ->
             while (c.moveToNext()) {
                 list += MvItem(
                     id = c.getString(0),
@@ -549,6 +609,7 @@ class SqlitePlayerRepository(context: Context) :
                     uri = c.getString(2),
                     linkedTrackId = c.getString(3),
                     addedAtMs = c.getLong(4),
+                    lyricsOffsetMs = c.getLong(5),
                 )
             }
         }
@@ -562,6 +623,7 @@ class SqlitePlayerRepository(context: Context) :
             put("uri", item.uri)
             put("linked_track_id", item.linkedTrackId)
             put("added_at_ms", item.addedAtMs)
+            put("lyrics_offset_ms", item.lyricsOffsetMs)
         }
         writableDatabase.insertWithOnConflict("mv_items", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -608,4 +670,73 @@ class SqlitePlayerRepository(context: Context) :
 
     override fun saveRespectUserSourceOrder(respect: Boolean) =
         setPref("respect_user_source_order", respect.toString())
+
+    override fun loadCachedLyricsByTitle(artist: String, title: String): LyricsData? {
+        val key = normalizeLyricsCacheKey(artist, title)
+        readableDatabase.rawQuery(
+            "SELECT raw_lrc, raw_translation, raw_romaji FROM lyrics_cache WHERE norm_key = ?",
+            arrayOf(key),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val raw = c.getString(0)
+            val rawTrans = c.getString(1)
+            val rawRomaji = c.getString(2)
+            return LyricsData(
+                trackId = key,
+                offsetMs = 0L,
+                rawLrc = raw,
+                lines = LyricsParser.parse(raw),
+                rawTranslation = rawTrans,
+                translationLines = LyricsParser.parse(rawTrans),
+                rawRomaji = rawRomaji,
+                romajiLines = LyricsParser.parse(rawRomaji),
+            )
+        }
+    }
+
+    override fun saveCachedLyricsByTitle(artist: String, title: String, lyrics: LyricsData) {
+        if (lyrics.rawLrc.isBlank()) return
+        val values = ContentValues().apply {
+            put("norm_key", normalizeLyricsCacheKey(artist, title))
+            put("raw_lrc", lyrics.rawLrc)
+            put("raw_translation", lyrics.rawTranslation)
+            put("raw_romaji", lyrics.rawRomaji)
+        }
+        writableDatabase.insertWithOnConflict("lyrics_cache", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun loadVolumeState(): Triple<Float, Boolean, Float> {
+        val volume = getPref("volume_level")?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.75f
+        val muted = getPref("volume_muted")?.toBooleanStrictOrNull() ?: false
+        val lastPos = getPref("volume_last_positive")?.toFloatOrNull()?.coerceIn(0.05f, 1f) ?: 0.75f
+        return Triple(volume, muted, lastPos)
+    }
+
+    override fun saveVolumeState(volume: Float, muted: Boolean, lastPositive: Float) {
+        setPref("volume_level", volume.coerceIn(0f, 1f).toString())
+        setPref("volume_muted", muted.toString())
+        setPref("volume_last_positive", lastPositive.coerceIn(0.05f, 1f).toString())
+    }
+
+    override fun loadLyricVisibility(): Triple<Boolean, Boolean, Boolean> {
+        val showLyrics = getPref("show_lyrics")?.toBooleanStrictOrNull() ?: true
+        val showTrans = getPref("show_translation")?.toBooleanStrictOrNull() ?: true
+        val showRomaji = getPref("show_romaji")?.toBooleanStrictOrNull() ?: true
+        return Triple(showLyrics, showTrans, showRomaji)
+    }
+
+    override fun saveLyricVisibility(showLyrics: Boolean, showTranslation: Boolean, showRomaji: Boolean) {
+        setPref("show_lyrics", showLyrics.toString())
+        setPref("show_translation", showTranslation.toString())
+        setPref("show_romaji", showRomaji.toString())
+    }
+
+    override fun loadLastQueueIds(): List<String> {
+        val raw = getPref("last_queue_ids") ?: return emptyList()
+        return raw.split(",").filter { it.isNotBlank() }.take(1000)
+    }
+
+    override fun saveLastQueueIds(ids: List<String>) {
+        setPref("last_queue_ids", ids.take(1000).joinToString(","))
+    }
 }

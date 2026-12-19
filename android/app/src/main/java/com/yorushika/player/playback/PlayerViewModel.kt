@@ -19,6 +19,7 @@ import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlaybackScene
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.Playlist
+import com.yorushika.player.core.PlaylistSortMode
 import com.yorushika.player.core.QrLoginSession
 import com.yorushika.player.core.QrLoginStatus
 import com.yorushika.player.core.ReleaseCategory
@@ -38,11 +39,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.min
 
 interface PlaybackEngine {
     fun loadAndPlay(track: MediaTrack)
+    fun loadAndPlay(track: MediaTrack, streamUrlOverride: String?, startPositionMs: Long) {
+        loadAndPlay(if (streamUrlOverride != null) track.copy(uri = streamUrlOverride) else track)
+        if (startPositionMs > 0L) seekTo(startPositionMs)
+    }
     fun setPlaying(playing: Boolean)
     fun seekTo(positionMs: Long)
+    fun setVolume(volume: Float) = Unit
 }
 
 object NoOpPlaybackEngine : PlaybackEngine {
@@ -58,14 +67,46 @@ class PlayerController(
     private val credentialStore: SecureCredentialStore = InMemoryCredentialStore(),
     private val onlineMusicService: OnlineMusicService = MultiPlatformOnlineMusicService(credentialStore),
 ) {
+    private val loadGeneration = AtomicLong(0L)
+    private val resolvedStreamUrls = ConcurrentHashMap<String, String>()
+    private var activeSessionTrackId: String? = null
+    private var lastSyncPositionMs: Long = 0L
+    private var accumulatedPlayMs: Long = 0L
+    private var countedThisSession: Boolean = false
+
     private val _state = MutableStateFlow(buildInitialState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    init {
+        engine.setVolume(_state.value.effectiveVolume)
+    }
+
+    fun currentLoadGeneration(): Long = loadGeneration.get()
+
     private fun buildInitialState(): PlayerUiState {
         val tracks = repository.loadTracks()
+        val validIds = tracks.map { it.id }.toSet()
         val rememberProgress = repository.loadRememberProgress()
         val (savedTrackId, savedPos) = if (rememberProgress) repository.loadLastPlayback() else (null to 0L)
         val restoredTrack = savedTrackId?.let { id -> tracks.firstOrNull { it.id == id } }
+        val savedQueue = if (rememberProgress) {
+            repository.loadLastQueueIds().filter { it in validIds }.take(1000)
+        } else {
+            emptyList()
+        }
+        val restoredQueue = when {
+            savedQueue.isNotEmpty() -> {
+                if (restoredTrack != null && restoredTrack.id !in savedQueue) {
+                    (listOf(restoredTrack.id) + savedQueue).take(1000)
+                } else {
+                    savedQueue
+                }
+            }
+            restoredTrack != null -> tracks.map { it.id }.take(1000)
+            else -> emptyList()
+        }
+        val (volume, muted, lastPositive) = repository.loadVolumeState()
+        val (showLyrics, showTranslation, showRomaji) = repository.loadLyricVisibility()
         return PlayerUiState(
             tracks = tracks,
             playlists = repository.loadPlaylists(),
@@ -73,11 +114,11 @@ class PlayerController(
             unlockedChapterIds = repository.loadUnlockedChapters(),
             galleryItems = repository.loadGalleryItems(),
             currentTrackId = restoredTrack?.id,
-            queueIds = if (restoredTrack != null) tracks.map { it.id } else emptyList(),
+            queueIds = restoredQueue,
             isPlaying = false,
             positionMs = if (restoredTrack != null) savedPos else 0L,
             durationMs = restoredTrack?.durationMs?.takeIf { it > 0L } ?: 0L,
-            currentLyrics = restoredTrack?.let { repository.loadLyrics(it.id) },
+            currentLyrics = restoredTrack?.let { loadLyricsWithFallback(it) },
             themePreset = repository.loadThemePreset(),
             appLanguage = repository.loadAppLanguage(),
             themeEffectsEnabled = repository.loadThemeEffectsEnabled(),
@@ -91,6 +132,12 @@ class PlayerController(
             rememberProgress = rememberProgress,
             portraitDefaultPage = repository.loadPortraitDefaultPage(),
             lyricFontScale = repository.loadLyricFontScale(),
+            showLyrics = showLyrics,
+            showTranslation = showTranslation,
+            showRomaji = showRomaji,
+            volume = volume,
+            muted = muted,
+            lastPositiveVolume = lastPositive,
         )
     }
 
@@ -117,12 +164,60 @@ class PlayerController(
         _state.update { it.copy(skipStoryLock = !it.skipStoryLock) }
     }
 
+    fun toggleShowLyrics() {
+        _state.update {
+            val next = !it.showLyrics
+            repository.saveLyricVisibility(next, it.showTranslation, it.showRomaji)
+            it.copy(showLyrics = next)
+        }
+    }
+
     fun toggleShowTranslation() {
-        _state.update { it.copy(showTranslation = !it.showTranslation) }
+        _state.update {
+            val next = !it.showTranslation
+            repository.saveLyricVisibility(it.showLyrics, next, it.showRomaji)
+            it.copy(showTranslation = next)
+        }
     }
 
     fun toggleShowRomaji() {
-        _state.update { it.copy(showRomaji = !it.showRomaji) }
+        _state.update {
+            val next = !it.showRomaji
+            repository.saveLyricVisibility(it.showLyrics, it.showTranslation, next)
+            it.copy(showRomaji = next)
+        }
+    }
+
+    fun setVolume(level: Float) {
+        val clamped = level.coerceIn(0f, 1f)
+        _state.update { current ->
+            val muted = clamped <= 0.001f
+            val nextLastPositive = if (muted) current.lastPositiveVolume else clamped
+            repository.saveVolumeState(clamped, muted, nextLastPositive)
+            engine.setVolume(if (muted) 0f else clamped)
+            current.copy(volume = clamped, muted = muted, lastPositiveVolume = nextLastPositive)
+        }
+    }
+
+    fun toggleMute() {
+        _state.update { current ->
+            val nextMuted = !(current.muted || current.volume <= 0.001f)
+            val nextVolume = if (nextMuted) current.volume else current.lastPositiveVolume.coerceIn(0.05f, 1f)
+            repository.saveVolumeState(nextVolume, nextMuted, current.lastPositiveVolume)
+            engine.setVolume(if (nextMuted) 0f else nextVolume)
+            current.copy(volume = nextVolume, muted = nextMuted)
+        }
+    }
+
+    fun pauseForVideo() {
+        if (_state.value.isPlaying) {
+            engine.setPlaying(false)
+            _state.update { it.copy(isPlaying = false) }
+        }
+    }
+
+    fun updatePlaylistQuery(query: String) {
+        _state.update { it.copy(playlistQuery = query) }
     }
 
     fun openNowPlaying(open: Boolean) {
@@ -201,9 +296,11 @@ class PlayerController(
         _state.update { it.copy(tracks = repository.loadTracks()) }
     }
 
-    fun playTrack(trackId: String, queue: List<String>? = null) {
+    fun playTrack(trackId: String, queue: List<String>? = null, startPositionMs: Long = 0L) {
         val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
-        // If this is an imported online track with a placeholder online:// URI, resolve its real playable stream URL first!
+        val gen = loadGeneration.incrementAndGet()
+        // If this is an online track (canonical online:// URI or legacy online track ID without cached stream),
+        // dynamically resolve a fresh playable stream URL so expired URLs always recover cleanly.
         if (track.uri.startsWith("online://")) {
             val platformName = track.uri.removePrefix("online://").substringBefore("/")
             val remoteId = track.uri.substringAfterLast("/")
@@ -218,22 +315,32 @@ class PlayerController(
                     artist = track.artist,
                     album = track.album,
                     durationMs = track.durationMs,
+                    streamUrl = resolvedStreamUrls[track.id].orEmpty(),
                     coverUrl = track.coverUrl,
                 ),
                 queueOverride = queue,
+                startPositionMs = startPositionMs,
+                generationOverride = gen,
             )
             return
         }
-        val nextQueue = queue ?: _state.value.tracks.map { it.id }
-        var lyrics = repository.loadLyrics(track.id)
+        val nextQueue = (queue ?: _state.value.tracks.map { it.id }).take(1000)
+        var lyrics = loadLyricsWithFallback(track)
         if (lyrics == null || lyrics.lines.isEmpty()) {
             parseOnlineTrackStub(track)?.let { stub ->
                 lyrics = fetchAndSaveOfficialLyrics(track.id, stub) ?: lyrics
             }
         }
-        engine.loadAndPlay(track)
+        if (loadGeneration.get() != gen) return
+        val now = System.currentTimeMillis()
+        val updatedTrack = track.copy(lastPlayedAtMs = now)
+        repository.upsertTrack(updatedTrack)
+        resetPlayCountSession(track.id, startPositionMs)
+        engine.setVolume(_state.value.effectiveVolume)
+        engine.loadAndPlay(updatedTrack, streamUrlOverride = null, startPositionMs = startPositionMs)
         if (_state.value.rememberProgress) {
-            repository.saveLastPlayback(track.id, 0L)
+            repository.saveLastPlayback(track.id, startPositionMs)
+            repository.saveLastQueueIds(nextQueue)
         }
         // Playing a track belonging to a story chapter unlocks that chapter automatically.
         val matchingChapters = StoryData.chapters.filter { ch ->
@@ -241,18 +348,27 @@ class PlayerController(
         }
         matchingChapters.forEach { repository.unlockChapter(it.id) }
         val updatedUnlocked = if (matchingChapters.isNotEmpty()) repository.loadUnlockedChapters() else _state.value.unlockedChapterIds
+        val refreshedTracks = repository.loadTracks()
         _state.update {
             it.copy(
+                tracks = refreshedTracks,
                 currentTrackId = track.id,
                 queueIds = nextQueue,
                 isPlaying = true,
-                positionMs = 0L,
+                positionMs = startPositionMs,
                 durationMs = if (track.durationMs > 0L) track.durationMs else 240_000L,
                 currentLyrics = lyrics,
                 unlockedChapterIds = updatedUnlocked,
                 onlineLyricResults = emptyList(),
+                activeOnlinePlatform = parseOnlineTrackStub(track)?.platform,
+                audioPlayGeneration = it.audioPlayGeneration + 1L,
             )
         }
+    }
+
+    fun playFromQueue(trackId: String) {
+        val currentQueue = _state.value.queueIds.ifEmpty { _state.value.tracks.map { it.id } }
+        playTrack(trackId, queue = currentQueue)
     }
 
     fun togglePlayPause() {
@@ -263,17 +379,32 @@ class PlayerController(
             return
         }
         val nextPlaying = !current.isPlaying
+        if (nextPlaying) {
+            engine.setVolume(current.effectiveVolume)
+        }
         engine.setPlaying(nextPlaying)
-        _state.update { it.copy(isPlaying = nextPlaying) }
+        _state.update {
+            it.copy(
+                isPlaying = nextPlaying,
+                audioPlayGeneration = if (nextPlaying) it.audioPlayGeneration + 1L else it.audioPlayGeneration,
+            )
+        }
     }
 
-    fun skipNext() {
+    fun onTrackEnded() {
+        skipNext(fromTrackEnd = true)
+    }
+
+    fun skipNext(fromTrackEnd: Boolean = false) {
         val current = _state.value
         val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }
         if (queue.isEmpty()) return
         val currentIndex = queue.indexOf(current.currentTrackId)
         val nextId = when (current.playbackMode) {
-            PlaybackMode.REPEAT_ONE -> current.currentTrackId ?: queue.first()
+            PlaybackMode.REPEAT_ONE -> {
+                if (fromTrackEnd) current.currentTrackId ?: queue.first()
+                else queue[(currentIndex + 1).mod(queue.size)]
+            }
             PlaybackMode.SHUFFLE -> queue.filterNot { it == current.currentTrackId }.randomOrNull() ?: queue.first()
             PlaybackMode.REPEAT_ALL -> queue[(currentIndex + 1).mod(queue.size)]
             PlaybackMode.SEQUENTIAL -> {
@@ -292,12 +423,20 @@ class PlayerController(
         val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }
         if (queue.isEmpty()) return
         val currentIndex = queue.indexOf(current.currentTrackId).coerceAtLeast(0)
-        val prevId = queue[(currentIndex - 1 + queue.size) % queue.size]
+        val prevId = when (current.playbackMode) {
+            PlaybackMode.SHUFFLE -> queue.filterNot { it == current.currentTrackId }.randomOrNull() ?: queue.first()
+            PlaybackMode.SEQUENTIAL -> {
+                if (currentIndex > 0) queue[currentIndex - 1] else return
+            }
+            PlaybackMode.REPEAT_ALL, PlaybackMode.REPEAT_ONE -> queue[(currentIndex - 1 + queue.size) % queue.size]
+        }
         playTrack(prevId, queue)
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceIn(0L, _state.value.durationMs.coerceAtLeast(1L))
+        val dur = _state.value.durationMs
+        val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        lastSyncPositionMs = clamped
         engine.seekTo(clamped)
         if (_state.value.rememberProgress) {
             repository.saveLastPlayback(_state.value.currentTrackId, clamped)
@@ -316,14 +455,68 @@ class PlayerController(
         }
     }
 
+    private fun resetPlayCountSession(trackId: String, startPositionMs: Long) {
+        activeSessionTrackId = trackId
+        lastSyncPositionMs = startPositionMs
+        accumulatedPlayMs = 0L
+        countedThisSession = false
+    }
+
+    fun recordPlaybackTick(elapsedMs: Long, durationMs: Long) {
+        val trackId = _state.value.currentTrackId ?: return
+        if (activeSessionTrackId != trackId) {
+            resetPlayCountSession(trackId, _state.value.positionMs)
+        }
+        if (countedThisSession || elapsedMs <= 0L) return
+        accumulatedPlayMs += elapsedMs
+        val effectiveDuration = if (durationMs > 0L) durationMs else _state.value.durationMs
+        if (effectiveDuration <= 0L) return
+        val thresholdMs = min(30_000L, (effectiveDuration / 2L).coerceAtLeast(1_000L))
+        if (accumulatedPlayMs >= thresholdMs) {
+            countedThisSession = true
+            val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
+            val updated = track.copy(playCount = track.playCount + 1)
+            repository.upsertTrack(updated)
+            _state.update { it.copy(tracks = repository.loadTracks()) }
+        }
+    }
+
     fun syncPlaybackProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+        val safePos = positionMs.coerceAtLeast(0L)
+        val currentTrackId = _state.value.currentTrackId
+        if (isPlaying && currentTrackId != null) {
+            if (activeSessionTrackId != currentTrackId) {
+                resetPlayCountSession(currentTrackId, safePos)
+            } else {
+                val delta = safePos - lastSyncPositionMs
+                // Count only genuine contiguous playback ticks (ignore seeks/jumps)
+                if (delta in 1L..2_500L) {
+                    recordPlaybackTick(delta, durationMs)
+                }
+            }
+        }
+        lastSyncPositionMs = safePos
         _state.update {
             it.copy(
-                positionMs = positionMs.coerceAtLeast(0L),
+                positionMs = safePos,
                 durationMs = if (durationMs > 0L) durationMs else it.durationMs,
                 isPlaying = isPlaying,
             )
         }
+    }
+
+    fun reloadCurrentOnlineTrackAt(targetPositionMs: Long): Boolean {
+        val track = _state.value.currentTrack ?: return false
+        val stub = parseOnlineTrackStub(track) ?: return false
+        resolvedStreamUrls.remove(track.id)
+        val gen = loadGeneration.incrementAndGet()
+        playOnlineTrackWithFailover(
+            track = stub,
+            queueOverride = _state.value.queueIds.ifEmpty { null },
+            startPositionMs = targetPositionMs.coerceAtLeast(0L),
+            generationOverride = gen,
+        )
+        return true
     }
 
     fun cyclePlaybackMode() {
@@ -415,6 +608,19 @@ class PlayerController(
         }
     }
 
+    fun updatePlaylistMetadata(playlistId: String, name: String, description: String) {
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        repository.upsertPlaylist(target.copy(name = cleanName, description = description.trim()))
+        _state.update {
+            it.copy(
+                playlists = repository.loadPlaylists(),
+                statusMessage = "已更新歌单「$cleanName」",
+            )
+        }
+    }
+
     fun addTrackToPlaylist(playlistId: String, trackId: String) {
         val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
         if (trackId in target.trackIds) return
@@ -433,8 +639,47 @@ class PlayerController(
         _state.update { it.copy(playlists = repository.loadPlaylists()) }
     }
 
+    fun removeTracksFromPlaylist(playlistId: String, trackIds: Set<String>) {
+        if (trackIds.isEmpty()) return
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val remaining = target.trackIds.filterNot { it in trackIds }
+        repository.upsertPlaylist(target.copy(trackIds = remaining))
+        _state.update {
+            it.copy(
+                playlists = repository.loadPlaylists(),
+                statusMessage = "已从歌单移出 ${target.trackIds.size - remaining.size} 首歌曲",
+            )
+        }
+    }
+
+    fun moveTrackInPlaylist(playlistId: String, trackId: String, delta: Int) {
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val mutable = target.trackIds.toMutableList()
+        val idx = mutable.indexOf(trackId)
+        val dest = (idx + delta).coerceIn(0, mutable.lastIndex)
+        if (idx < 0 || idx == dest) return
+        val item = mutable.removeAt(idx)
+        mutable.add(dest, item)
+        repository.upsertPlaylist(target.copy(trackIds = mutable))
+        _state.update { it.copy(playlists = repository.loadPlaylists()) }
+    }
+
+    fun sortPlaylistTracks(playlistId: String, sortMode: PlaylistSortMode) {
+        if (sortMode == PlaylistSortMode.CUSTOM) return
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val trackMap = _state.value.tracks.associateBy { it.id }
+        val sorted = when (sortMode) {
+            PlaylistSortMode.ADDED_ASC -> target.trackIds.sortedBy { trackMap[it]?.addedAtMs ?: Long.MAX_VALUE }
+            PlaylistSortMode.ADDED_DESC -> target.trackIds.sortedByDescending { trackMap[it]?.addedAtMs ?: 0L }
+            PlaylistSortMode.CUSTOM -> target.trackIds
+        }
+        repository.upsertPlaylist(target.copy(trackIds = sorted))
+        _state.update { it.copy(playlists = repository.loadPlaylists()) }
+    }
+
     fun importLyricsForCurrent(rawLrc: String, trackType: LyricTrackType = LyricTrackType.ORIGINAL) {
-        val trackId = _state.value.currentTrackId ?: return
+        val track = _state.value.currentTrack ?: return
+        val trackId = track.id
         val existing = repository.loadLyrics(trackId) ?: LyricsData(trackId = trackId)
         val parsed = LyricsParser.parse(rawLrc)
         val updated = when (trackType) {
@@ -443,6 +688,7 @@ class PlayerController(
             LyricTrackType.ROMAJI -> existing.copy(rawRomaji = rawLrc, romajiLines = parsed)
         }
         repository.saveLyrics(updated)
+        repository.saveCachedLyricsByTitle(track.artist, track.title, updated)
         _state.update { it.copy(currentLyrics = updated, statusMessage = "已导入${trackType.label}歌词（${parsed.size} 行）") }
     }
 
@@ -477,8 +723,7 @@ class PlayerController(
             _state.update { it.copy(statusMessage = "未在本地曲库中找到该书签对应的歌曲") }
             return
         }
-        playTrack(bookmark.trackId)
-        seekTo(bookmark.timeMs)
+        playTrack(bookmark.trackId, startPositionMs = bookmark.timeMs)
         openNowPlaying(true)
     }
 
@@ -549,6 +794,9 @@ class PlayerController(
             romajiLines = parsedRomaji,
         )
         repository.saveLyrics(updated)
+        _state.value.currentTrack?.let { t ->
+            repository.saveCachedLyricsByTitle(t.artist, t.title, updated)
+        }
         _state.update {
             it.copy(
                 currentLyrics = updated,
@@ -560,9 +808,43 @@ class PlayerController(
 
     fun adjustLyricsOffset(deltaMs: Long) {
         val current = _state.value.currentLyrics ?: return
-        val updated = current.copy(offsetMs = current.offsetMs + deltaMs)
+        val clamped = (current.offsetMs + deltaMs).coerceIn(-600_000L, 600_000L)
+        val updated = current.copy(offsetMs = clamped)
         repository.saveLyrics(updated)
         _state.update { it.copy(currentLyrics = updated) }
+    }
+
+    fun resetLyricsOffset() {
+        val current = _state.value.currentLyrics ?: return
+        val updated = current.copy(offsetMs = 0L)
+        repository.saveLyrics(updated)
+        _state.update { it.copy(currentLyrics = updated) }
+    }
+
+    fun adjustMvLyricsOffset(mvId: String, deltaMs: Long) {
+        val target = _state.value.mvItems.firstOrNull { it.id == mvId } ?: return
+        val clamped = (target.lyricsOffsetMs + deltaMs).coerceIn(-600_000L, 600_000L)
+        repository.upsertMvItem(target.copy(lyricsOffsetMs = clamped))
+        _state.update { it.copy(mvItems = repository.loadMvItems()) }
+    }
+
+    fun resetMvLyricsOffset(mvId: String) {
+        val target = _state.value.mvItems.firstOrNull { it.id == mvId } ?: return
+        repository.upsertMvItem(target.copy(lyricsOffsetMs = 0L))
+        _state.update { it.copy(mvItems = repository.loadMvItems()) }
+    }
+
+    fun importLyricsForMv(mvId: String, rawLrc: String, trackType: LyricTrackType = LyricTrackType.ORIGINAL) {
+        val mvKey = "mv:$mvId"
+        val existing = repository.loadLyrics(mvKey) ?: LyricsData(trackId = mvKey)
+        val parsed = LyricsParser.parse(rawLrc)
+        val updated = when (trackType) {
+            LyricTrackType.ORIGINAL -> existing.copy(rawLrc = rawLrc, lines = parsed)
+            LyricTrackType.TRANSLATION -> existing.copy(rawTranslation = rawLrc, translationLines = parsed)
+            LyricTrackType.ROMAJI -> existing.copy(rawRomaji = rawLrc, romajiLines = parsed)
+        }
+        repository.saveLyrics(updated)
+        _state.update { it.copy(statusMessage = "已为 MV 导入${trackType.label}歌词（${parsed.size} 行）") }
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -647,7 +929,33 @@ class PlayerController(
         _state.update { it.copy(activeMvId = mvId) }
     }
 
-    fun loadLyricsForTrack(trackId: String): LyricsData? = repository.loadLyrics(trackId)
+    fun loadLyricsForTrack(trackId: String): LyricsData? {
+        val direct = repository.loadLyrics(trackId)
+        if (direct != null && direct.lines.isNotEmpty()) return direct
+        val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return direct
+        return loadLyricsWithFallback(track)
+    }
+
+    fun loadLyricsForMv(mvId: String): LyricsData? {
+        val mv = _state.value.mvItems.firstOrNull { it.id == mvId } ?: return null
+        val override = repository.loadLyrics("mv:$mvId")
+        if (override != null && override.lines.isNotEmpty()) {
+            return override.copy(offsetMs = mv.lyricsOffsetMs)
+        }
+        val inherited = mv.linkedTrackId?.let { loadLyricsForTrack(it) }
+            ?: repository.loadCachedLyricsByTitle("ヨルシカ", mv.title)
+        return inherited?.copy(offsetMs = mv.lyricsOffsetMs)
+    }
+
+    private fun loadLyricsWithFallback(track: MediaTrack): LyricsData? {
+        val byId = repository.loadLyrics(track.id)
+        if (byId != null && byId.lines.isNotEmpty()) return byId
+        val cached = repository.loadCachedLyricsByTitle(track.artist, track.title)
+        if (cached != null && cached.lines.isNotEmpty()) {
+            return cached.copy(trackId = track.id, offsetMs = byId?.offsetMs ?: 0L)
+        }
+        return byId
+    }
 
     // --- Batch 3: 3-platform online search, playlists, credentials & multi-source failover ---
 
@@ -806,17 +1114,22 @@ class PlayerController(
         val addedTrackIds = mutableListOf<String>()
         resolvedSummary.tracks.forEachIndexed { index, online ->
             val prev = existingById[online.id]
+            if (online.streamUrl.isNotBlank()) {
+                resolvedStreamUrls[online.id] = online.streamUrl
+            }
             val localTrack = MediaTrack(
                 id = online.id,
                 title = online.title,
                 artist = online.artist,
                 album = online.album,
-                uri = online.streamUrl.ifBlank { "online://${online.platform.name.lowercase()}/${online.remoteId}" },
+                uri = "online://${online.platform.name.lowercase()}/${online.remoteId}",
                 durationMs = online.durationMs,
                 liked = prev?.liked ?: false,
                 releaseId = CatalogData.matchReleaseId(online.title, online.album),
                 coverUrl = online.coverUrl.ifBlank { prev?.coverUrl.orEmpty() },
                 addedAtMs = prev?.addedAtMs ?: (now + index),
+                playCount = prev?.playCount ?: 0,
+                lastPlayedAtMs = prev?.lastPlayedAtMs ?: 0L,
             )
             toUpsert += localTrack
             addedTrackIds += localTrack.id
@@ -846,7 +1159,10 @@ class PlayerController(
         track: OnlineTrack,
         excludePlatforms: Set<OnlinePlatform> = emptySet(),
         queueOverride: List<String>? = null,
+        startPositionMs: Long = 0L,
+        generationOverride: Long? = null,
     ) {
+        val gen = generationOverride ?: loadGeneration.incrementAndGet()
         val current = _state.value
         val resolution = MultiPlatformOnlineMusicService.resolveWithFailover(
             service = onlineMusicService,
@@ -856,51 +1172,67 @@ class PlayerController(
             respectUserOrder = current.respectUserSourceOrder,
             excludePlatforms = excludePlatforms,
         )
+        // Discard stale async resolution if user tapped another song meanwhile (D12)
+        if (loadGeneration.get() != gen) return
         if (resolution == null) {
             _state.update { it.copy(statusMessage = "三平台均暂不可播，请检查账号凭据或自定义 API") }
             return
         }
         val resolved = resolution.track
         val prev = current.tracks.firstOrNull { it.id == resolved.id }
+        val now = System.currentTimeMillis()
+        // Persist canonical online:// identity instead of temporary signed stream URL (D11)
+        val canonicalUri = "online://${resolution.resolvedPlatform.name.lowercase()}/${resolved.remoteId}"
+        resolvedStreamUrls[resolved.id] = resolution.streamUrl
         val mediaTrack = MediaTrack(
             id = resolved.id,
             title = resolved.title,
             artist = resolved.artist,
             album = resolved.album,
-            uri = resolution.streamUrl,
+            uri = canonicalUri,
             durationMs = resolved.durationMs,
             liked = prev?.liked ?: false,
             releaseId = CatalogData.matchReleaseId(resolved.title, resolved.album),
             coverUrl = resolved.coverUrl.ifBlank { track.coverUrl }.ifBlank { prev?.coverUrl.orEmpty() },
-            addedAtMs = prev?.addedAtMs ?: System.currentTimeMillis(),
+            addedAtMs = prev?.addedAtMs ?: now,
+            playCount = prev?.playCount ?: 0,
+            lastPlayedAtMs = now,
         )
         repository.upsertTrack(mediaTrack)
         val refreshed = repository.loadTracks()
 
-        // Auto-load official platform lyrics (original + translation + romaji), with LRCLIB fallback
-        var lyrics = repository.loadLyrics(mediaTrack.id)
+        // Auto-load official platform lyrics (original + translation + romaji), with title cache & LRCLIB fallback
+        var lyrics = loadLyricsWithFallback(mediaTrack)
         if (lyrics == null || lyrics.lines.isEmpty()) {
             lyrics = fetchAndSaveOfficialLyrics(mediaTrack.id, resolved) ?: lyrics
         }
+        if (loadGeneration.get() != gen) return
 
-        engine.loadAndPlay(mediaTrack)
+        val nextQueue = (queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }).take(1000)
+        resetPlayCountSession(mediaTrack.id, startPositionMs)
+        engine.setVolume(_state.value.effectiveVolume)
+        engine.loadAndPlay(mediaTrack, streamUrlOverride = resolution.streamUrl, startPositionMs = startPositionMs)
+        if (_state.value.rememberProgress) {
+            repository.saveLastPlayback(mediaTrack.id, startPositionMs)
+            repository.saveLastQueueIds(nextQueue)
+        }
         val notice = if (resolution.fallbackFrom != null) {
             "${resolution.fallbackFrom.shortLabel}受限，已自动切源至 ${resolution.resolvedPlatform.shortLabel}"
         } else {
             "正在通过 ${resolution.resolvedPlatform.shortLabel} 播放《${resolved.title}》"
         }
-        val nextQueue = queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }
         _state.update {
             it.copy(
                 tracks = refreshed,
                 currentTrackId = mediaTrack.id,
                 queueIds = nextQueue,
                 isPlaying = true,
-                positionMs = 0L,
+                positionMs = startPositionMs,
                 durationMs = mediaTrack.durationMs,
                 currentLyrics = lyrics,
                 onlineLyricResults = emptyList(),
                 activeOnlinePlatform = resolution.resolvedPlatform,
+                audioPlayGeneration = it.audioPlayGeneration + 1L,
                 statusMessage = notice,
             )
         }
@@ -941,6 +1273,7 @@ class PlayerController(
                     romajiLines = romajiLines,
                 )
                 repository.saveLyrics(data)
+                repository.saveCachedLyricsByTitle(onlineTrack.artist, onlineTrack.title, data)
                 return data
             }
         }
@@ -951,6 +1284,7 @@ class PlayerController(
             if (lines.isNotEmpty()) {
                 val data = LyricsData(trackId = trackId, offsetMs = 0L, rawLrc = rawFallback, lines = lines)
                 repository.saveLyrics(data)
+                repository.saveCachedLyricsByTitle(onlineTrack.artist, onlineTrack.title, data)
                 return data
             }
         }

@@ -132,20 +132,20 @@ class FullFeatureVerificationTest {
         controller.skipPrevious()
         assertEquals("b", controller.state.value.currentTrackId)
 
-        // REPEAT_ONE stays on current track
+        // REPEAT_ONE auto-repeats on track end, while manual skipNext still switches tracks (D06)
         controller.cyclePlaybackMode() // REPEAT_ONE
-        controller.skipNext()
+        controller.onTrackEnded()
         assertEquals("b", controller.state.value.currentTrackId)
+        controller.skipNext()
+        assertEquals("a", controller.state.value.currentTrackId)
 
         // SHUFFLE switches to another track when 2 tracks exist
         controller.cyclePlaybackMode() // SHUFFLE
         controller.skipNext()
-        assertEquals("a", controller.state.value.currentTrackId)
+        assertEquals("b", controller.state.value.currentTrackId)
 
         // SEQUENTIAL stops cleanly at end of queue
         controller.cyclePlaybackMode() // SEQUENTIAL
-        controller.skipNext()
-        assertEquals("b", controller.state.value.currentTrackId)
         controller.skipNext()
         assertFalse(controller.state.value.isPlaying)
 

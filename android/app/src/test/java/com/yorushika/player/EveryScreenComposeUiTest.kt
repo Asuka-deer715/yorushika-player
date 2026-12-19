@@ -238,8 +238,10 @@ class EveryScreenComposeUiTest {
         composeRule.onNodeWithTag("now_playing_next").performClick()
         assertEquals("t2", controller.state.value.currentTrackId)
 
-        // Import lyrics button
+        // Import lyrics button opens 3-track selector dialog (G01)
         composeRule.onNodeWithTag("now_playing_import_lyrics").performClick()
+        composeRule.onNodeWithTag("lyrics_import_track_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("import_lyric_track_ORIGINAL").performClick()
         assertEquals(1, lyricsImportCalls)
 
         // Collapse back to main scaffold

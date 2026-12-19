@@ -197,6 +197,14 @@ public enum CatalogViewMode: String, CaseIterable, Codable, Sendable {
     case bookshelf = "书架"
 }
 
+public enum PlaylistSortMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case custom
+    case addedAsc
+    case addedDesc
+
+    public var id: String { rawValue }
+}
+
 public enum OnlinePlatform: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
     case netease
     case qq
@@ -434,6 +442,8 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
     public var releaseId: String?
     public var coverUrl: String
     public var addedAt: Date
+    public var playCount: Int
+    public var lastPlayedAt: Date?
 
     public init(
         id: String = UUID().uuidString,
@@ -446,7 +456,9 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
         liked: Bool = false,
         releaseId: String? = nil,
         coverUrl: String = "",
-        addedAt: Date = Date()
+        addedAt: Date = Date(),
+        playCount: Int = 0,
+        lastPlayedAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -459,6 +471,8 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
         self.releaseId = releaseId
         self.coverUrl = coverUrl
         self.addedAt = addedAt
+        self.playCount = playCount
+        self.lastPlayedAt = lastPlayedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -474,6 +488,8 @@ public struct MediaTrack: Identifiable, Codable, Equatable, Sendable {
         releaseId = try c.decodeIfPresent(String.self, forKey: .releaseId)
         coverUrl = try c.decodeIfPresent(String.self, forKey: .coverUrl) ?? ""
         addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
+        playCount = try c.decodeIfPresent(Int.self, forKey: .playCount) ?? 0
+        lastPlayedAt = try c.decodeIfPresent(Date.self, forKey: .lastPlayedAt)
     }
 }
 
@@ -652,6 +668,7 @@ public struct MvItem: Identifiable, Codable, Equatable, Sendable {
     public var bookmarkData: Data?
     public var linkedTrackId: String?
     public let addedAt: Date
+    public var lyricsOffsetSeconds: Double
 
     public init(
         id: String = UUID().uuidString,
@@ -659,7 +676,8 @@ public struct MvItem: Identifiable, Codable, Equatable, Sendable {
         filePath: String,
         bookmarkData: Data? = nil,
         linkedTrackId: String? = nil,
-        addedAt: Date = Date()
+        addedAt: Date = Date(),
+        lyricsOffsetSeconds: Double = 0
     ) {
         self.id = id
         self.title = title
@@ -667,6 +685,18 @@ public struct MvItem: Identifiable, Codable, Equatable, Sendable {
         self.bookmarkData = bookmarkData
         self.linkedTrackId = linkedTrackId
         self.addedAt = addedAt
+        self.lyricsOffsetSeconds = lyricsOffsetSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        filePath = try c.decode(String.self, forKey: .filePath)
+        bookmarkData = try c.decodeIfPresent(Data.self, forKey: .bookmarkData)
+        linkedTrackId = try c.decodeIfPresent(String.self, forKey: .linkedTrackId)
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
+        lyricsOffsetSeconds = try c.decodeIfPresent(Double.self, forKey: .lyricsOffsetSeconds) ?? 0
     }
 }
 
@@ -742,6 +772,7 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
     public var tracks: [MediaTrack]
     public var playlists: [Playlist]
     public var lyricsByTrackId: [String: LyricsData]
+    public var lyricsByTitleCache: [String: LyricsData]
     public var bookmarks: [LyricBookmark]
     public var unlockedChapterIds: [String]
     public var galleryItems: [GalleryItem]
@@ -757,13 +788,21 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
     public var rememberProgress: Bool
     public var portraitDefaultPage: PortraitDefaultPage
     public var lyricFontScale: LyricFontScale
+    public var showLyrics: Bool
+    public var showTranslation: Bool
+    public var showRomaji: Bool
+    public var volume: Float
+    public var muted: Bool
+    public var lastPositiveVolume: Float
     public var lastTrackId: String?
     public var lastPositionSeconds: Double
+    public var lastQueueIds: [String]
 
     public init(
         tracks: [MediaTrack] = [],
         playlists: [Playlist] = [],
         lyricsByTrackId: [String: LyricsData] = [:],
+        lyricsByTitleCache: [String: LyricsData] = [:],
         bookmarks: [LyricBookmark] = [],
         unlockedChapterIds: [String] = [],
         galleryItems: [GalleryItem] = StoryData.defaultOfficialGallery,
@@ -779,12 +818,20 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         rememberProgress: Bool = true,
         portraitDefaultPage: PortraitDefaultPage = .auto,
         lyricFontScale: LyricFontScale = .standard,
+        showLyrics: Bool = true,
+        showTranslation: Bool = true,
+        showRomaji: Bool = true,
+        volume: Float = 0.75,
+        muted: Bool = false,
+        lastPositiveVolume: Float = 0.75,
         lastTrackId: String? = nil,
-        lastPositionSeconds: Double = 0
+        lastPositionSeconds: Double = 0,
+        lastQueueIds: [String] = []
     ) {
         self.tracks = tracks
         self.playlists = playlists
         self.lyricsByTrackId = lyricsByTrackId
+        self.lyricsByTitleCache = lyricsByTitleCache
         self.bookmarks = bookmarks
         self.unlockedChapterIds = unlockedChapterIds
         self.galleryItems = galleryItems
@@ -800,7 +847,46 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         self.rememberProgress = rememberProgress
         self.portraitDefaultPage = portraitDefaultPage
         self.lyricFontScale = lyricFontScale
+        self.showLyrics = showLyrics
+        self.showTranslation = showTranslation
+        self.showRomaji = showRomaji
+        self.volume = volume
+        self.muted = muted
+        self.lastPositiveVolume = lastPositiveVolume
         self.lastTrackId = lastTrackId
         self.lastPositionSeconds = lastPositionSeconds
+        self.lastQueueIds = lastQueueIds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tracks = try c.decodeIfPresent([MediaTrack].self, forKey: .tracks) ?? []
+        playlists = try c.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
+        lyricsByTrackId = try c.decodeIfPresent([String: LyricsData].self, forKey: .lyricsByTrackId) ?? [:]
+        lyricsByTitleCache = try c.decodeIfPresent([String: LyricsData].self, forKey: .lyricsByTitleCache) ?? [:]
+        bookmarks = try c.decodeIfPresent([LyricBookmark].self, forKey: .bookmarks) ?? []
+        unlockedChapterIds = try c.decodeIfPresent([String].self, forKey: .unlockedChapterIds) ?? []
+        galleryItems = try c.decodeIfPresent([GalleryItem].self, forKey: .galleryItems) ?? StoryData.defaultOfficialGallery
+        mvItems = try c.decodeIfPresent([MvItem].self, forKey: .mvItems) ?? []
+        themePreset = try c.decodeIfPresent(ThemePreset.self, forKey: .themePreset) ?? .rainCappuccino
+        appLanguage = try c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage) ?? .zhCN
+        themeEffectsEnabled = try c.decodeIfPresent(Bool.self, forKey: .themeEffectsEnabled) ?? true
+        playbackScene = try c.decodeIfPresent(PlaybackScene.self, forKey: .playbackScene) ?? .rain
+        catalogViewMode = try c.decodeIfPresent(CatalogViewMode.self, forKey: .catalogViewMode) ?? .list
+        sourcePriority = try c.decodeIfPresent([OnlinePlatform].self, forKey: .sourcePriority) ?? [.netease, .qq, .kugou]
+        respectUserSourceOrder = try c.decodeIfPresent(Bool.self, forKey: .respectUserSourceOrder) ?? true
+        playbackMode = try c.decodeIfPresent(PlaybackMode.self, forKey: .playbackMode) ?? .repeatAll
+        rememberProgress = try c.decodeIfPresent(Bool.self, forKey: .rememberProgress) ?? true
+        portraitDefaultPage = try c.decodeIfPresent(PortraitDefaultPage.self, forKey: .portraitDefaultPage) ?? .auto
+        lyricFontScale = try c.decodeIfPresent(LyricFontScale.self, forKey: .lyricFontScale) ?? .standard
+        showLyrics = try c.decodeIfPresent(Bool.self, forKey: .showLyrics) ?? true
+        showTranslation = try c.decodeIfPresent(Bool.self, forKey: .showTranslation) ?? true
+        showRomaji = try c.decodeIfPresent(Bool.self, forKey: .showRomaji) ?? true
+        volume = try c.decodeIfPresent(Float.self, forKey: .volume) ?? 0.75
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        lastPositiveVolume = try c.decodeIfPresent(Float.self, forKey: .lastPositiveVolume) ?? 0.75
+        lastTrackId = try c.decodeIfPresent(String.self, forKey: .lastTrackId)
+        lastPositionSeconds = try c.decodeIfPresent(Double.self, forKey: .lastPositionSeconds) ?? 0
+        lastQueueIds = try c.decodeIfPresent([String].self, forKey: .lastQueueIds) ?? []
     }
 }

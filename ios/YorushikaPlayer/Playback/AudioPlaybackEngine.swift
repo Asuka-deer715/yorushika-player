@@ -84,11 +84,19 @@ public final class AudioPlaybackEngine {
         }
     }
 
-    public func load(track: MediaTrack, startAt: Double = 0, autoPlay: Bool = true) {
+    public func load(track: MediaTrack, streamUrlOverride: String? = nil, startAt: Double = 0, autoPlay: Bool = true) {
         activeSecurityScopedURL?.stopAccessingSecurityScopedResource()
         activeSecurityScopedURL = nil
 
-        guard let resolvedURL = resolveTrackURL(track) else { return }
+        let effectiveTrack: MediaTrack
+        if let streamUrlOverride, !streamUrlOverride.isEmpty {
+            var copy = track
+            copy.filePath = streamUrlOverride
+            effectiveTrack = copy
+        } else {
+            effectiveTrack = track
+        }
+        guard let resolvedURL = resolveTrackURL(effectiveTrack) else { return }
         if resolvedURL.isFileURL, resolvedURL.startAccessingSecurityScopedResource() {
             activeSecurityScopedURL = resolvedURL
         }
@@ -133,6 +141,19 @@ public final class AudioPlaybackEngine {
             player.pause()
         }
         updateNowPlayingRate(isPlaying: playing)
+    }
+
+    public func setVolume(_ volume: Float) {
+        player.volume = min(max(0, volume), 1)
+    }
+
+    public var isWaitingToPlay: Bool {
+        player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+    }
+
+    public var currentPlaybackSeconds: Double {
+        let s = player.currentTime().seconds
+        return s.isFinite ? max(0, s) : 0
     }
 
     public func seek(to seconds: Double) {

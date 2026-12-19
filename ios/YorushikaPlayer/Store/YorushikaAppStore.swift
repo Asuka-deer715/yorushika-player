@@ -10,6 +10,7 @@ public final class YorushikaAppStore {
     public var tracks: [MediaTrack] = []
     public var playlists: [Playlist] = []
     public var lyricsByTrackId: [String: LyricsData] = [:]
+    public var lyricsByTitleCache: [String: LyricsData] = [:]
     public var bookmarks: [LyricBookmark] = []
     public var unlockedChapterIds: Set<String> = []
     public var skipStoryLock: Bool = false
@@ -22,6 +23,7 @@ public final class YorushikaAppStore {
     public var isPlaying: Bool = false
     public var positionSeconds: Double = 0
     public var durationSeconds: Double = 0
+    public var audioPlayGeneration: Int = 0
 
     public var playbackMode: PlaybackMode = .repeatAll
     public var themePreset: ThemePreset = .rainCappuccino
@@ -34,6 +36,12 @@ public final class YorushikaAppStore {
     public var sleepTimerMinutes: Int = 0
     public var portraitDefaultPage: PortraitDefaultPage = .auto
     public var lyricFontScale: LyricFontScale = .standard
+    public var showLyrics: Bool = true
+    public var showTranslation: Bool = true
+    public var showRomaji: Bool = true
+    public var volume: Float = 0.75
+    public var muted: Bool = false
+    public var lastPositiveVolume: Float = 0.75
 
     public var onlineLyricResults: [OnlineLyricCandidate] = []
     public var onlineLyricLoading: Bool = false
@@ -52,6 +60,7 @@ public final class YorushikaAppStore {
     public var nowPlayingPresented: Bool = false
     public var libraryQuery: String = ""
     public var libraryFavoritesOnly: Bool = false
+    public var playlistQuery: String = ""
     public var statusMessage: String?
 
     private let engine: AudioPlaybackEngine
@@ -61,6 +70,14 @@ public final class YorushikaAppStore {
     private let onlineMusicService: OnlineMusicServicing
     private var sleepTimerTask: Task<Void, Never>?
     private var qrPollTask: Task<Void, Never>?
+    private var seekStallTask: Task<Void, Never>?
+    private var seekStallRetriedTarget: Double = -1
+    private var loadGeneration: Int = 0
+    private var resolvedStreamUrls: [String: String] = [:]
+    private var activeSessionTrackId: String?
+    private var lastSyncPositionSeconds: Double = 0
+    private var accumulatedPlaySeconds: Double = 0
+    private var countedThisSession: Bool = false
 
     public init(
         engine: AudioPlaybackEngine? = nil,
@@ -98,8 +115,34 @@ public final class YorushikaAppStore {
     }
 
     public var currentLyrics: LyricsData? {
-        guard let currentTrackId else { return nil }
-        return lyricsByTrackId[currentTrackId]
+        guard let track = currentTrack else { return nil }
+        return loadLyrics(for: track)
+    }
+
+    public var effectiveVolume: Float {
+        muted ? 0 : min(max(0, volume), 1)
+    }
+
+    public var recentPlayedTracks: [MediaTrack] {
+        tracks
+            .filter { $0.lastPlayedAt != nil }
+            .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            .prefix(6)
+            .map { $0 }
+    }
+
+    public var filteredPlaylists: [Playlist] {
+        let q = playlistQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return playlists }
+        let trackMap = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
+        return playlists.filter { pl in
+            pl.name.lowercased().contains(q) ||
+            pl.description.lowercased().contains(q) ||
+            pl.trackIds.contains { id in
+                guard let t = trackMap[id] else { return false }
+                return t.title.lowercased().contains(q) || t.artist.lowercased().contains(q)
+            }
+        }
     }
 
     public var likedTracks: [MediaTrack] {
@@ -118,14 +161,13 @@ public final class YorushikaAppStore {
     }
 
     private func bindEngineCallbacks() {
+        engine.setVolume(effectiveVolume)
         engine.onProgress = { [weak self] pos, dur, playing in
             guard let self else { return }
-            self.positionSeconds = pos
-            if dur > 0 { self.durationSeconds = dur }
-            self.isPlaying = playing
+            self.handleProgressTick(position: pos, duration: dur, isPlaying: playing)
         }
         engine.onTrackEnded = { [weak self] in
-            self?.skipNext()
+            self?.onTrackEnded()
         }
         engine.onRemotePlayPause = { [weak self] in
             self?.togglePlayPause()
@@ -141,6 +183,49 @@ public final class YorushikaAppStore {
         }
     }
 
+    private func handleProgressTick(position: Double, duration: Double, isPlaying playing: Bool) {
+        let safePos = max(0, position)
+        if playing, let trackId = currentTrackId {
+            if activeSessionTrackId != trackId {
+                resetPlayCountSession(trackId: trackId, startAt: safePos)
+            } else {
+                let delta = safePos - lastSyncPositionSeconds
+                if delta > 0 && delta <= 2.5 {
+                    recordPlaybackTick(elapsedSeconds: delta, durationSeconds: duration)
+                }
+            }
+        }
+        lastSyncPositionSeconds = safePos
+        positionSeconds = safePos
+        if duration > 0 { durationSeconds = duration }
+        isPlaying = playing
+    }
+
+    private func resetPlayCountSession(trackId: String, startAt: Double) {
+        activeSessionTrackId = trackId
+        lastSyncPositionSeconds = startAt
+        accumulatedPlaySeconds = 0
+        countedThisSession = false
+    }
+
+    public func recordPlaybackTick(elapsedSeconds: Double, durationSeconds dur: Double) {
+        guard let trackId = currentTrackId, !countedThisSession, elapsedSeconds > 0 else { return }
+        if activeSessionTrackId != trackId {
+            resetPlayCountSession(trackId: trackId, startAt: positionSeconds)
+        }
+        accumulatedPlaySeconds += elapsedSeconds
+        let effectiveDur = dur > 0 ? dur : durationSeconds
+        guard effectiveDur > 0 else { return }
+        let threshold = min(30.0, max(1.0, effectiveDur / 2.0))
+        if accumulatedPlaySeconds >= threshold {
+            countedThisSession = true
+            if let idx = tracks.firstIndex(where: { $0.id == trackId }) {
+                tracks[idx].playCount += 1
+                persist()
+            }
+        }
+    }
+
     private func loadPersistedState() {
         guard let data = try? Data(contentsOf: stateFileURL),
               let saved = try? JSONDecoder().decode(PersistedAppState.self, from: data) else {
@@ -149,6 +234,7 @@ public final class YorushikaAppStore {
         tracks = saved.tracks
         playlists = saved.playlists
         lyricsByTrackId = saved.lyricsByTrackId
+        lyricsByTitleCache = saved.lyricsByTitleCache
         bookmarks = saved.bookmarks
         unlockedChapterIds = Set(saved.unlockedChapterIds)
         galleryItems = saved.galleryItems.isEmpty ? StoryData.defaultOfficialGallery : saved.galleryItems
@@ -164,17 +250,34 @@ public final class YorushikaAppStore {
         rememberProgress = saved.rememberProgress
         portraitDefaultPage = saved.portraitDefaultPage
         lyricFontScale = saved.lyricFontScale
+        showLyrics = saved.showLyrics
+        showTranslation = saved.showTranslation
+        showRomaji = saved.showRomaji
+        volume = saved.volume
+        muted = saved.muted
+        lastPositiveVolume = saved.lastPositiveVolume
+
+        let validIds = Set(tracks.map(\.id))
+        let restoredQueue = Array(saved.lastQueueIds.filter { validIds.contains($0) }.prefix(1000))
 
         if saved.rememberProgress,
            let lastId = saved.lastTrackId,
            let restored = tracks.first(where: { $0.id == lastId }) {
             currentTrackId = restored.id
-            queueIds = tracks.map(\.id)
+            if !restoredQueue.isEmpty {
+                queueIds = restoredQueue.contains(restored.id) ? restoredQueue : Array(([restored.id] + restoredQueue).prefix(1000))
+            } else {
+                queueIds = Array(tracks.map(\.id).prefix(1000))
+            }
             positionSeconds = saved.lastPositionSeconds
             durationSeconds = restored.durationSeconds
             isPlaying = false
-            engine.load(track: restored, startAt: saved.lastPositionSeconds, autoPlay: false)
+            activeOnlinePlatform = parseOnlineTrackStub(restored)?.platform
+            if !restored.filePath.hasPrefix("online://") {
+                engine.load(track: restored, startAt: saved.lastPositionSeconds, autoPlay: false)
+            }
         }
+        engine.setVolume(effectiveVolume)
     }
 
     public func persist() {
@@ -182,6 +285,7 @@ public final class YorushikaAppStore {
             tracks: tracks,
             playlists: playlists,
             lyricsByTrackId: lyricsByTrackId,
+            lyricsByTitleCache: lyricsByTitleCache,
             bookmarks: bookmarks,
             unlockedChapterIds: Array(unlockedChapterIds),
             galleryItems: galleryItems,
@@ -197,8 +301,15 @@ public final class YorushikaAppStore {
             rememberProgress: rememberProgress,
             portraitDefaultPage: portraitDefaultPage,
             lyricFontScale: lyricFontScale,
+            showLyrics: showLyrics,
+            showTranslation: showTranslation,
+            showRomaji: showRomaji,
+            volume: volume,
+            muted: muted,
+            lastPositiveVolume: lastPositiveVolume,
             lastTrackId: rememberProgress ? currentTrackId : nil,
-            lastPositionSeconds: rememberProgress ? positionSeconds : 0
+            lastPositionSeconds: rememberProgress ? positionSeconds : 0,
+            lastQueueIds: rememberProgress ? Array(queueIds.prefix(1000)) : []
         )
         if let encoded = try? JSONEncoder().encode(snapshot) {
             try? encoded.write(to: stateFileURL, options: [.atomic])
@@ -251,8 +362,13 @@ public final class YorushikaAppStore {
         persist()
     }
 
-    public func playTrack(_ trackId: String, queue: [String]? = nil) {
-        guard let track = tracks.first(where: { $0.id == trackId }) else { return }
+    public func playTrack(_ trackId: String, queue: [String]? = nil, startAt: Double = 0) {
+        guard let idx = tracks.firstIndex(where: { $0.id == trackId }) else { return }
+        let track = tracks[idx]
+        loadGeneration += 1
+        let gen = loadGeneration
+        seekStallTask?.cancel()
+
         if track.filePath.hasPrefix("online://") {
             let trimmed = String(track.filePath.dropFirst("online://".count))
             let parts = trimmed.split(separator: "/", maxSplits: 1).map(String.init)
@@ -266,28 +382,89 @@ public final class YorushikaAppStore {
                 artist: track.artist,
                 album: track.album,
                 durationSeconds: track.durationSeconds,
+                streamUrl: resolvedStreamUrls[track.id] ?? "",
                 coverUrl: track.coverUrl
             )
-            let preservedQueue = queue ?? tracks.map(\.id)
+            let preservedQueue = Array((queue ?? tracks.map(\.id)).prefix(1000))
             queueIds = preservedQueue
             Task { [weak self] in
-                await self?.playOnlineTrackWithFailover(stub, queueOverride: preservedQueue)
+                await self?.playOnlineTrackWithFailover(stub, queueOverride: preservedQueue, startAt: startAt, generationOverride: gen)
             }
             return
         }
-        currentTrackId = track.id
-        queueIds = queue ?? tracks.map(\.id)
-        positionSeconds = 0
-        durationSeconds = track.durationSeconds > 0 ? track.durationSeconds : 240
+
+        tracks[idx].lastPlayedAt = Date()
+        let updatedTrack = tracks[idx]
+        currentTrackId = updatedTrack.id
+        queueIds = Array((queue ?? tracks.map(\.id)).prefix(1000))
+        positionSeconds = startAt
+        durationSeconds = updatedTrack.durationSeconds > 0 ? updatedTrack.durationSeconds : 240
         isPlaying = true
-        engine.load(track: track, startAt: 0, autoPlay: true)
-        unlockStoryChapters(for: track)
-        if lyricsByTrackId[track.id]?.lines.isEmpty ?? true,
-           let stub = parseOnlineTrackStub(track) {
+        audioPlayGeneration += 1
+        activeOnlinePlatform = parseOnlineTrackStub(updatedTrack)?.platform
+        resetPlayCountSession(trackId: updatedTrack.id, startAt: startAt)
+        engine.setVolume(effectiveVolume)
+        engine.load(track: updatedTrack, streamUrlOverride: nil, startAt: startAt, autoPlay: true)
+        unlockStoryChapters(for: updatedTrack)
+        if loadLyrics(for: updatedTrack)?.lines.isEmpty ?? true,
+           let stub = parseOnlineTrackStub(updatedTrack) {
             Task { [weak self] in
-                await self?.fetchAndSaveOfficialLyrics(trackId: track.id, onlineTrack: stub)
+                await self?.fetchAndSaveOfficialLyrics(trackId: updatedTrack.id, onlineTrack: stub)
             }
         }
+        persist()
+    }
+
+    public func playFromQueue(_ trackId: String) {
+        let currentQueue = queueIds.isEmpty ? tracks.map(\.id) : queueIds
+        playTrack(trackId, queue: currentQueue)
+    }
+
+    public func pauseForVideo() {
+        if isPlaying {
+            isPlaying = false
+            seekStallTask?.cancel()
+            engine.setPlaying(false)
+            persist()
+        }
+    }
+
+    public func setVolume(_ level: Float) {
+        let clamped = min(max(0, level), 1)
+        volume = clamped
+        if clamped <= 0.001 {
+            muted = true
+        } else {
+            muted = false
+            lastPositiveVolume = clamped
+        }
+        engine.setVolume(effectiveVolume)
+        persist()
+    }
+
+    public func toggleMute() {
+        if muted || volume <= 0.001 {
+            muted = false
+            volume = min(max(0.05, lastPositiveVolume), 1)
+        } else {
+            muted = true
+        }
+        engine.setVolume(effectiveVolume)
+        persist()
+    }
+
+    public func toggleShowLyrics() {
+        showLyrics.toggle()
+        persist()
+    }
+
+    public func toggleShowTranslation() {
+        showTranslation.toggle()
+        persist()
+    }
+
+    public func toggleShowRomaji() {
+        showRomaji.toggle()
         persist()
     }
 
@@ -298,19 +475,38 @@ public final class YorushikaAppStore {
             }
             return
         }
+        // On cold start resume of an online track, re-resolve a fresh URL at saved position (D11)
+        if !isPlaying, let track = currentTrack, track.filePath.hasPrefix("online://"), resolvedStreamUrls[track.id] == nil {
+            playTrack(track.id, queue: queueIds.isEmpty ? nil : queueIds, startAt: positionSeconds)
+            return
+        }
         isPlaying.toggle()
+        if isPlaying {
+            audioPlayGeneration += 1
+            engine.setVolume(effectiveVolume)
+        } else {
+            seekStallTask?.cancel()
+        }
         engine.setPlaying(isPlaying)
         persist()
     }
 
-    public func skipNext() {
+    public func onTrackEnded() {
+        skipNext(fromTrackEnd: true)
+    }
+
+    public func skipNext(fromTrackEnd: Bool = false) {
         let queue = queueIds.isEmpty ? tracks.map(\.id) : queueIds
         guard !queue.isEmpty else { return }
         let idx = currentTrackId.flatMap { queue.firstIndex(of: $0) } ?? -1
         let nextId: String
         switch playbackMode {
         case .repeatOne:
-            nextId = currentTrackId ?? queue[0]
+            if fromTrackEnd {
+                nextId = currentTrackId ?? queue[0]
+            } else {
+                nextId = queue[(idx + 1) % queue.count]
+            }
         case .shuffle:
             nextId = queue.filter { $0 != currentTrackId }.randomElement() ?? queue[0]
         case .repeatAll:
@@ -331,15 +527,50 @@ public final class YorushikaAppStore {
         let queue = queueIds.isEmpty ? tracks.map(\.id) : queueIds
         guard !queue.isEmpty else { return }
         let idx = currentTrackId.flatMap { queue.firstIndex(of: $0) } ?? 0
-        let prevId = queue[(idx - 1 + queue.count) % queue.count]
+        let prevId: String
+        switch playbackMode {
+        case .shuffle:
+            prevId = queue.filter { $0 != currentTrackId }.randomElement() ?? queue[0]
+        case .sequential:
+            guard idx > 0 else { return }
+            prevId = queue[idx - 1]
+        case .repeatAll, .repeatOne:
+            prevId = queue[(idx - 1 + queue.count) % queue.count]
+        }
         playTrack(prevId, queue: queue)
     }
 
     public func seek(to seconds: Double) {
-        let clamped = min(max(0, seconds), max(1, durationSeconds))
+        let clamped = durationSeconds > 0 ? min(max(0, seconds), durationSeconds) : max(0, seconds)
         positionSeconds = clamped
+        lastSyncPositionSeconds = clamped
         engine.seek(to: clamped)
+        scheduleOnlineSeekStallWatchdog(targetSeconds: clamped)
         persist()
+    }
+
+    private func scheduleOnlineSeekStallWatchdog(targetSeconds: Double) {
+        seekStallTask?.cancel()
+        let isOnline = activeOnlinePlatform != nil || (currentTrack?.filePath.hasPrefix("online://") == true)
+        guard isOnline, isPlaying else { return }
+        let gen = loadGeneration
+        guard abs(seekStallRetriedTarget - targetSeconds) > 0.5 else { return }
+        let startPos = engine.currentPlaybackSeconds
+        seekStallTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self else { return }
+            guard self.loadGeneration == gen, self.isPlaying else { return }
+            let stalled = self.engine.isWaitingToPlay || abs(self.engine.currentPlaybackSeconds - startPos) < 0.25
+            if stalled, let track = self.currentTrack, let stub = self.parseOnlineTrackStub(track) {
+                self.seekStallRetriedTarget = targetSeconds
+                self.resolvedStreamUrls.removeValue(forKey: track.id)
+                await self.playOnlineTrackWithFailover(
+                    stub,
+                    queueOverride: self.queueIds.isEmpty ? nil : self.queueIds,
+                    startAt: targetSeconds
+                )
+            }
+        }
     }
 
     public func createPlaylist(name: String, description: String = "") {
@@ -347,6 +578,16 @@ public final class YorushikaAppStore {
         guard !clean.isEmpty else { return }
         playlists.append(Playlist(name: clean, description: description.trimmingCharacters(in: .whitespacesAndNewlines)))
         statusMessage = "已创建歌单「\(clean)」"
+        persist()
+    }
+
+    public func updatePlaylistMetadata(_ playlistId: String, name: String, description: String) {
+        guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else { return }
+        playlists[idx].name = cleanName
+        playlists[idx].description = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        statusMessage = "已更新歌单「\(cleanName)」"
         persist()
     }
 
@@ -371,22 +612,150 @@ public final class YorushikaAppStore {
         persist()
     }
 
-    public func importLyricsURL(_ url: URL) {
-        guard let currentTrackId else { return }
+    public func removeTracks(_ trackIds: Set<String>, from playlistId: String) {
+        guard !trackIds.isEmpty, let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
+        let before = playlists[idx].trackIds.count
+        playlists[idx].trackIds.removeAll { trackIds.contains($0) }
+        let removed = before - playlists[idx].trackIds.count
+        if removed > 0 {
+            statusMessage = "已从歌单移出 \(removed) 首歌曲"
+            persist()
+        }
+    }
+
+    public func moveTrack(_ trackId: String, in playlistId: String, delta: Int) {
+        guard let pIdx = playlists.firstIndex(where: { $0.id == playlistId }),
+              let fromIdx = playlists[pIdx].trackIds.firstIndex(of: trackId) else { return }
+        let toIdx = min(max(0, fromIdx + delta), playlists[pIdx].trackIds.count - 1)
+        guard fromIdx != toIdx else { return }
+        let moved = playlists[pIdx].trackIds.remove(at: fromIdx)
+        playlists[pIdx].trackIds.insert(moved, at: toIdx)
+        persist()
+    }
+
+    public func sortPlaylistTracks(_ playlistId: String, by mode: PlaylistSortMode) {
+        guard mode != .custom, let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
+        let trackMap = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
+        switch mode {
+        case .addedAsc:
+            playlists[idx].trackIds.sort { (trackMap[$0]?.addedAt ?? .distantFuture) < (trackMap[$1]?.addedAt ?? .distantFuture) }
+        case .addedDesc:
+            playlists[idx].trackIds.sort { (trackMap[$0]?.addedAt ?? .distantPast) > (trackMap[$1]?.addedAt ?? .distantPast) }
+        case .custom:
+            break
+        }
+        persist()
+    }
+
+    public func importLyricsURL(_ url: URL, trackType: LyricTrackType = .original) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return }
-        let lines = LyricsParser.parse(raw)
-        lyricsByTrackId[currentTrackId] = LyricsData(trackId: currentTrackId, offsetSeconds: 0, rawLrc: raw, lines: lines)
-        statusMessage = "已导入歌词（\(lines.count) 行）"
+        importLyricsText(raw, trackType: trackType)
+    }
+
+    public func importLyricsForMv(mvId: String, url: URL, trackType: LyricTrackType = .original) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let mvKey = "mv:\(mvId)"
+        let parsed = LyricsParser.parse(raw)
+        var existing = lyricsByTrackId[mvKey] ?? LyricsData(trackId: mvKey)
+        switch trackType {
+        case .original:
+            existing.rawLrc = raw
+            existing.lines = parsed
+        case .translation:
+            existing.rawTranslation = raw
+            existing.translationLines = parsed
+        case .romaji:
+            existing.rawRomaji = raw
+            existing.romajiLines = parsed
+        }
+        lyricsByTrackId[mvKey] = existing
+        statusMessage = "已为 MV 导入\(trackType.rawValue)歌词（\(parsed.count) 行）"
         persist()
     }
 
     public func adjustLyricsOffset(by deltaSeconds: Double) {
-        guard let currentTrackId, var existing = lyricsByTrackId[currentTrackId] else { return }
-        existing.offsetSeconds += deltaSeconds
+        guard let currentTrackId else { return }
+        var existing = lyricsByTrackId[currentTrackId] ?? (currentTrack.flatMap { loadLyrics(for: $0) } ?? LyricsData(trackId: currentTrackId))
+        existing.offsetSeconds = min(max(-600, existing.offsetSeconds + deltaSeconds), 600)
         lyricsByTrackId[currentTrackId] = existing
         persist()
+    }
+
+    public func resetLyricsOffset() {
+        guard let currentTrackId, var existing = lyricsByTrackId[currentTrackId] else { return }
+        existing.offsetSeconds = 0
+        lyricsByTrackId[currentTrackId] = existing
+        persist()
+    }
+
+    public func adjustMvLyricsOffset(mvId: String, by deltaSeconds: Double) {
+        guard let idx = mvItems.firstIndex(where: { $0.id == mvId }) else { return }
+        mvItems[idx].lyricsOffsetSeconds = min(max(-600, mvItems[idx].lyricsOffsetSeconds + deltaSeconds), 600)
+        persist()
+    }
+
+    public func resetMvLyricsOffset(mvId: String) {
+        guard let idx = mvItems.firstIndex(where: { $0.id == mvId }) else { return }
+        mvItems[idx].lyricsOffsetSeconds = 0
+        persist()
+    }
+
+    public func loadLyrics(for track: MediaTrack) -> LyricsData? {
+        if let direct = lyricsByTrackId[track.id], !direct.lines.isEmpty {
+            return direct
+        }
+        let key = Self.normalizedLyricsKey(artist: track.artist, title: track.title)
+        if let cached = lyricsByTitleCache[key], !cached.lines.isEmpty {
+            return LyricsData(
+                trackId: track.id,
+                offsetSeconds: lyricsByTrackId[track.id]?.offsetSeconds ?? 0,
+                rawLrc: cached.rawLrc,
+                lines: cached.lines,
+                rawTranslation: cached.rawTranslation,
+                translationLines: cached.translationLines,
+                rawRomaji: cached.rawRomaji,
+                romajiLines: cached.romajiLines
+            )
+        }
+        return lyricsByTrackId[track.id]
+    }
+
+    public func loadLyricsForMv(_ mv: MvItem) -> LyricsData? {
+        if let override = lyricsByTrackId["mv:\(mv.id)"], !override.lines.isEmpty {
+            var copy = override
+            copy.offsetSeconds = mv.lyricsOffsetSeconds
+            return copy
+        }
+        if let linkedId = mv.linkedTrackId,
+           let track = tracks.first(where: { $0.id == linkedId }),
+           var inherited = loadLyrics(for: track) {
+            inherited.offsetSeconds = mv.lyricsOffsetSeconds
+            return inherited
+        }
+        let key = Self.normalizedLyricsKey(artist: "ヨルシカ", title: mv.title)
+        if var cached = lyricsByTitleCache[key], !cached.lines.isEmpty {
+            cached.offsetSeconds = mv.lyricsOffsetSeconds
+            return cached
+        }
+        return nil
+    }
+
+    private func cacheLyricsByTitle(artist: String, title: String, lyrics: LyricsData) {
+        guard !lyrics.rawLrc.isEmpty else { return }
+        let key = Self.normalizedLyricsKey(artist: artist, title: title)
+        var copy = lyrics
+        copy.offsetSeconds = 0
+        lyricsByTitleCache[key] = copy
+    }
+
+    private static func normalizedLyricsKey(artist: String, title: String) -> String {
+        let a = artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(a)::\(t)"
     }
 
     public func cyclePlaybackMode() {
@@ -482,8 +851,7 @@ public final class YorushikaAppStore {
 
     public func playFromBookmark(_ bookmark: LyricBookmark) {
         if tracks.contains(where: { $0.id == bookmark.trackId }) {
-            playTrack(bookmark.trackId)
-            seek(to: bookmark.timeSeconds)
+            playTrack(bookmark.trackId, startAt: bookmark.timeSeconds)
             nowPlayingPresented = true
         }
     }
@@ -517,6 +885,9 @@ public final class YorushikaAppStore {
             existing.romajiLines = parsed
         }
         lyricsByTrackId[currentTrackId] = existing
+        if let track = currentTrack {
+            cacheLyricsByTitle(artist: track.artist, title: track.title, lyrics: existing)
+        }
         statusMessage = "已导入\(trackType.rawValue)歌词（\(parsed.count) 行）"
         persist()
     }
@@ -564,6 +935,9 @@ public final class YorushikaAppStore {
             existing.romajiLines = LyricsParser.parse(candidate.romajiLrc)
         }
         lyricsByTrackId[currentTrackId] = existing
+        if let track = currentTrack {
+            cacheLyricsByTitle(artist: track.artist, title: track.title, lyrics: existing)
+        }
         onlineLyricResults = []
         statusMessage = "已导入歌词（\(existing.lines.count) 行）"
         persist()
@@ -776,16 +1150,22 @@ public final class YorushikaAppStore {
         for online in summary.tracks {
             let existingIdx = tracks.firstIndex(where: { $0.id == online.id })
             let prev = existingIdx.map { tracks[$0] }
+            if !online.streamUrl.isEmpty {
+                resolvedStreamUrls[online.id] = online.streamUrl
+            }
             let media = MediaTrack(
                 id: online.id,
                 title: online.title,
                 artist: online.artist,
                 album: online.album,
-                filePath: online.streamUrl.isEmpty ? "online://\(online.platform.rawValue)/\(online.remoteId)" : online.streamUrl,
+                filePath: "online://\(online.platform.rawValue)/\(online.remoteId)",
                 durationSeconds: online.durationSeconds,
                 liked: prev?.liked ?? false,
                 releaseId: CatalogData.matchReleaseId(trackTitle: online.title, album: online.album),
-                coverUrl: online.coverUrl.isEmpty ? (prev?.coverUrl ?? "") : online.coverUrl
+                coverUrl: online.coverUrl.isEmpty ? (prev?.coverUrl ?? "") : online.coverUrl,
+                addedAt: prev?.addedAt ?? Date(),
+                playCount: prev?.playCount ?? 0,
+                lastPlayedAt: prev?.lastPlayedAt
             )
             if let existingIdx {
                 tracks[existingIdx] = media
@@ -810,8 +1190,18 @@ public final class YorushikaAppStore {
     public func playOnlineTrackWithFailover(
         _ track: OnlineTrack,
         excludePlatforms: Set<OnlinePlatform> = [],
-        queueOverride: [String]? = nil
+        queueOverride: [String]? = nil,
+        startAt: Double = 0,
+        generationOverride: Int? = nil
     ) async {
+        let gen: Int
+        if let generationOverride {
+            gen = generationOverride
+        } else {
+            loadGeneration += 1
+            gen = loadGeneration
+        }
+        seekStallTask?.cancel()
         guard let resolution = await MultiPlatformOnlineMusicService.resolveWithFailover(
             service: onlineMusicService,
             track: track,
@@ -820,34 +1210,54 @@ public final class YorushikaAppStore {
             respectUserOrder: respectUserSourceOrder,
             excludePlatforms: excludePlatforms
         ) else {
-            statusMessage = "三平台均暂不可播，请检查账号凭据或自建 API"
+            if loadGeneration == gen {
+                statusMessage = "三平台均暂不可播，请检查账号凭据或自建 API"
+            }
             return
         }
+        // D12: discard stale async resolution if user tapped another track meanwhile
+        guard loadGeneration == gen else { return }
+
         let resolved = resolution.track
         let existingIdx = tracks.firstIndex(where: { $0.id == resolved.id })
         let prev = existingIdx.map { tracks[$0] }
         let resolvedCover = !resolved.coverUrl.isEmpty ? resolved.coverUrl : (!track.coverUrl.isEmpty ? track.coverUrl : (prev?.coverUrl ?? ""))
+        let canonicalPath = "online://\(resolution.resolvedPlatform.rawValue)/\(resolved.remoteId)"
+        resolvedStreamUrls[resolved.id] = resolution.streamUrl
         let media = MediaTrack(
             id: resolved.id,
             title: resolved.title,
             artist: resolved.artist,
             album: resolved.album,
-            filePath: resolution.streamUrl,
+            filePath: canonicalPath,
             durationSeconds: resolved.durationSeconds,
             liked: prev?.liked ?? false,
             releaseId: CatalogData.matchReleaseId(trackTitle: resolved.title, album: resolved.album),
-            coverUrl: resolvedCover
+            coverUrl: resolvedCover,
+            addedAt: prev?.addedAt ?? Date(),
+            playCount: prev?.playCount ?? 0,
+            lastPlayedAt: Date()
         )
         if let existingIdx {
             tracks[existingIdx] = media
         } else {
             tracks.append(media)
         }
+        currentTrackId = media.id
+        queueIds = Array((queueOverride?.isEmpty == false ? queueOverride! : tracks.map(\.id)).prefix(1000))
+        positionSeconds = startAt
+        durationSeconds = media.durationSeconds > 0 ? media.durationSeconds : 240
+        isPlaying = true
+        audioPlayGeneration += 1
         activeOnlinePlatform = resolution.resolvedPlatform
-        playTrack(media.id, queue: queueOverride)
-        if lyricsByTrackId[media.id]?.lines.isEmpty ?? true {
+        resetPlayCountSession(trackId: media.id, startAt: startAt)
+        engine.setVolume(effectiveVolume)
+        engine.load(track: media, streamUrlOverride: resolution.streamUrl, startAt: startAt, autoPlay: true)
+        unlockStoryChapters(for: media)
+        if loadLyrics(for: media)?.lines.isEmpty ?? true {
             await fetchAndSaveOfficialLyrics(trackId: media.id, onlineTrack: resolved)
         }
+        guard loadGeneration == gen else { return }
         if let from = resolution.fallbackFrom {
             statusMessage = "\(from.shortLabel)受限，已自动切源至 \(resolution.resolvedPlatform.shortLabel)"
         } else {
@@ -880,7 +1290,7 @@ public final class YorushikaAppStore {
             if !orig.isEmpty {
                 let trans = official.translationLrc.isEmpty ? [] : LyricsParser.parse(official.translationLrc)
                 let romaji = official.romajiLrc.isEmpty ? [] : LyricsParser.parse(official.romajiLrc)
-                lyricsByTrackId[trackId] = LyricsData(
+                let saved = LyricsData(
                     trackId: trackId,
                     offsetSeconds: 0,
                     rawLrc: official.lrc,
@@ -890,6 +1300,8 @@ public final class YorushikaAppStore {
                     rawRomaji: official.romajiLrc,
                     romajiLines: romaji
                 )
+                lyricsByTrackId[trackId] = saved
+                cacheLyricsByTitle(artist: onlineTrack.artist, title: onlineTrack.title, lyrics: saved)
                 persist()
                 return
             }
@@ -898,7 +1310,9 @@ public final class YorushikaAppStore {
             let raw = fallback.syncedLrc.isEmpty ? fallback.plainLyrics : fallback.syncedLrc
             let lines = LyricsParser.parse(raw)
             if !lines.isEmpty {
-                lyricsByTrackId[trackId] = LyricsData(trackId: trackId, offsetSeconds: 0, rawLrc: raw, lines: lines)
+                let saved = LyricsData(trackId: trackId, offsetSeconds: 0, rawLrc: raw, lines: lines)
+                lyricsByTrackId[trackId] = saved
+                cacheLyricsByTitle(artist: onlineTrack.artist, title: onlineTrack.title, lyrics: saved)
                 persist()
             }
         }

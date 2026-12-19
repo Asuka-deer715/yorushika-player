@@ -20,6 +20,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.LyricCardRenderer
+import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.ui.theme.coverDrawableForKey
 import java.io.File
@@ -43,6 +44,10 @@ class MainActivity : ComponentActivity() {
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private lateinit var playerController: PlayerController
+    private var pendingLyricTrackType: LyricTrackType = LyricTrackType.ORIGINAL
+    private var pendingMvLyricsId: String? = null
+    private var seekStallRecoveryJob: Job? = null
+    private var seekStallRetriedForTargetMs: Long = -1L
 
     private val audioPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
@@ -60,7 +65,13 @@ class MainActivity : ComponentActivity() {
         val text = runCatching {
             contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
         }.getOrNull() ?: return@registerForActivityResult
-        playerController.importLyricsForCurrent(text)
+        val mvId = pendingMvLyricsId
+        pendingMvLyricsId = null
+        if (mvId != null) {
+            playerController.importLyricsForMv(mvId, text, pendingLyricTrackType)
+        } else {
+            playerController.importLyricsForCurrent(text, pendingLyricTrackType)
+        }
     }
 
     private val galleryPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -88,7 +99,8 @@ class MainActivity : ComponentActivity() {
         val repository = SqlitePlayerRepository(this)
         var pendingTrackToPlay: Pair<MediaTrack, Long>? = null
 
-        fun startOnController(mc: MediaController, track: MediaTrack, startPositionMs: Long = 0L) {
+        fun startOnController(mc: MediaController, track: MediaTrack, startPositionMs: Long = 0L, streamUrlOverride: String? = null) {
+            val effectiveUri = streamUrlOverride?.takeIf { it.isNotBlank() } ?: track.uri
             val metaBuilder = MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
@@ -99,9 +111,10 @@ class MainActivity : ComponentActivity() {
                 metaBuilder.setArtworkUri(Uri.parse(track.coverUrl))
             }
             val item = MediaItem.Builder()
-                .setUri(track.uri)
+                .setUri(effectiveUri)
                 .setMediaMetadata(metaBuilder.build())
                 .build()
+            mc.volume = playerController.state.value.effectiveVolume
             mc.setMediaItem(item)
             if (startPositionMs > 0L) mc.seekTo(startPositionMs)
             mc.prepare()
@@ -110,33 +123,46 @@ class MainActivity : ComponentActivity() {
 
         val engine = object : PlaybackEngine {
             override fun loadAndPlay(track: MediaTrack) {
+                loadAndPlay(track, streamUrlOverride = null, startPositionMs = 0L)
+            }
+
+            override fun loadAndPlay(track: MediaTrack, streamUrlOverride: String?, startPositionMs: Long) {
                 runOnUiThread {
+                    seekStallRecoveryJob?.cancel()
                     val mc = mediaController
                     if (mc == null) {
-                        pendingTrackToPlay = track to 0L
+                        val effectiveTrack = if (streamUrlOverride != null) track.copy(uri = streamUrlOverride) else track
+                        pendingTrackToPlay = effectiveTrack to startPositionMs
                         return@runOnUiThread
                     }
-                    startOnController(mc, track, 0L)
+                    startOnController(mc, track, startPositionMs, streamUrlOverride)
                 }
             }
 
             override fun setPlaying(playing: Boolean) {
                 runOnUiThread {
+                    if (!playing) seekStallRecoveryJob?.cancel()
                     val mc = mediaController ?: return@runOnUiThread
                     if (playing) {
                         if (mc.mediaItemCount == 0) {
                             val restored = playerController.state.value.currentTrack
+                            val resumePos = playerController.state.value.positionMs
                             if (restored != null) {
                                 if (restored.uri.startsWith("online://")) {
                                     lifecycleScope.launch(Dispatchers.IO) {
-                                        playerController.playTrack(restored.id)
+                                        playerController.playTrack(
+                                            trackId = restored.id,
+                                            queue = playerController.state.value.queueIds.ifEmpty { null },
+                                            startPositionMs = resumePos,
+                                        )
                                     }
                                 } else {
-                                    startOnController(mc, restored, playerController.state.value.positionMs)
+                                    startOnController(mc, restored, resumePos)
                                 }
                                 return@runOnUiThread
                             }
                         }
+                        mc.volume = playerController.state.value.effectiveVolume
                         mc.play()
                     } else {
                         mc.pause()
@@ -146,7 +172,37 @@ class MainActivity : ComponentActivity() {
 
             override fun seekTo(positionMs: Long) {
                 runOnUiThread {
-                    mediaController?.seekTo(positionMs)
+                    val mc = mediaController ?: return@runOnUiThread
+                    mc.seekTo(positionMs)
+                    seekStallRecoveryJob?.cancel()
+                    val currentState = playerController.state.value
+                    val isOnline = currentState.activeOnlinePlatform != null ||
+                        currentState.currentTrack?.uri?.startsWith("online://") == true
+                    if (isOnline && currentState.isPlaying) {
+                        val gen = playerController.currentLoadGeneration()
+                        if (seekStallRetriedForTargetMs != positionMs) {
+                            seekStallRecoveryJob = lifecycleScope.launch {
+                                val startPos = mc.currentPosition
+                                delay(20_000L)
+                                val stillSame = playerController.currentLoadGeneration() == gen &&
+                                    playerController.state.value.isPlaying
+                                val stalled = mc.playbackState == Player.STATE_BUFFERING ||
+                                    (mc.currentPosition == startPos && !mc.isPlaying)
+                                if (stillSame && stalled) {
+                                    seekStallRetriedForTargetMs = positionMs
+                                    launch(Dispatchers.IO) {
+                                        playerController.reloadCurrentOnlineTrackAt(positionMs)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            override fun setVolume(volume: Float) {
+                runOnUiThread {
+                    mediaController?.volume = volume.coerceIn(0f, 1f)
                 }
             }
         }
@@ -166,13 +222,18 @@ class MainActivity : ComponentActivity() {
             if (mc != null) {
                 mc.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            seekStallRecoveryJob?.cancel()
+                            seekStallRetriedForTargetMs = -1L
+                        }
                         if (playbackState == Player.STATE_ENDED) {
                             lifecycleScope.launch(Dispatchers.IO) {
-                                playerController.skipNext()
+                                playerController.onTrackEnded()
                             }
                         }
                     }
                 })
+                mc.volume = playerController.state.value.effectiveVolume
                 pendingTrackToPlay?.let { (track, pos) ->
                     pendingTrackToPlay = null
                     startOnController(mc, track, pos)
@@ -215,7 +276,16 @@ class MainActivity : ComponentActivity() {
             YorushikaApp(
                 controller = playerController,
                 onRequestImportAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                onRequestImportLyrics = { lyricsPicker.launch(arrayOf("text/*", "application/octet-stream")) },
+                onRequestImportLyrics = { trackType ->
+                    pendingMvLyricsId = null
+                    pendingLyricTrackType = trackType
+                    lyricsPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                },
+                onRequestImportMvLyrics = { mvId, trackType ->
+                    pendingMvLyricsId = mvId
+                    pendingLyricTrackType = trackType
+                    lyricsPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                },
                 onRequestImportGalleryImage = { galleryPicker.launch(arrayOf("image/*")) },
                 onRequestImportMv = { mvPicker.launch(arrayOf("video/*")) },
                 onExportLyricCard = { lines ->

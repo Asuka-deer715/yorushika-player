@@ -22,6 +22,8 @@ public struct AppStrings: Sendable {
     public let bookmarksPlaceholder: String
     public let featuredReleases: String
     public let recentlyAdded: String
+    public let recentlyPlayedTitle: String
+    public let playCountSuffix: String
     public let allLabel: String
     public let unitChapters: String
     public let unitImages: String
@@ -72,6 +74,18 @@ public struct AppStrings: Sendable {
     public let allTracksInPlaylist: String
     public let playlistEmptyTracksHint: String
     public let removeFromPlaylist: String
+    public let playlistSearchPlaceholder: String
+    public let editPlaylistTitle: String
+    public let playlistDescPlaceholder: String
+    public let saveAction: String
+    public let manageAction: String
+    public let doneAction: String
+    public let selectAllAction: String
+    public let deselectAllAction: String
+    public let batchRemovePrefix: String
+    public let sortCustom: String
+    public let sortAddedAsc: String
+    public let sortAddedDesc: String
 
     // Now Playing
     public let lyricsTitle: String
@@ -85,6 +99,19 @@ public struct AppStrings: Sendable {
     public let noTrackSelected: String
     public let importAudioPrompt: String
     public let lyricsOffsetLabel: String
+    public let playQueueTitle: String
+    public let playQueueEmpty: String
+    public let volumeLabel: String
+    public let lyricTranslationShort: String
+    public let lyricRomajiShort: String
+    public let lyricToggleHide: String
+    public let lyricToggleShow: String
+    public let lyricImportDialogTitle: String
+    public let lyricTrackOriginal: String
+    public let lyricTrackTranslation: String
+    public let lyricTrackRomaji: String
+    public let tapResetZero: String
+    public let mvImportLyrics: String
 
     // Settings
     public let settingsTitle: String
@@ -281,6 +308,14 @@ public struct AppStrings: Sendable {
         minutes == 0 ? sleepTimerOff : "\(minutes)\(sleepTimerMinutesSuffix)"
     }
 
+    public func label(for sort: PlaylistSortMode) -> String {
+        switch sort {
+        case .custom: return sortCustom
+        case .addedAsc: return sortAddedAsc
+        case .addedDesc: return sortAddedDesc
+        }
+    }
+
     public static func forLanguage(_ language: AppLanguage) -> AppStrings {
         switch language {
         case .zhCN:
@@ -292,7 +327,7 @@ public struct AppStrings: Sendable {
                 importAudio: "导入本地音乐", favorites: "我喜欢",
                 storyTimeline: "故事时间线", galleryTitle: "夜鹿画廊", mvLibrary: "本地 MV", onlineSources: "在线三平台",
                 bookmarksTitle: "留住的一句", bookmarksPlaceholder: "在播放页收藏你喜欢的歌词句子",
-                featuredReleases: "夜鹿作品选集", recentlyAdded: "最近添加",
+                featuredReleases: "夜鹿作品选集", recentlyAdded: "最近添加", recentlyPlayedTitle: "拾音手記", playCountSuffix: " 次",
                 allLabel: "全部", unitChapters: "篇", unitImages: "张", unitVideos: "部", unitTracks: "曲",
                 miniPlayerEmptyTitle: "选择一首，开始聆听", miniPlayerEmptySubtitle: "本地音乐 · Yorushika",
                 libraryTitle: "本地曲库", importAction: "导入", searchLibraryPlaceholder: "搜索曲名、歌手或专辑",
@@ -311,10 +346,17 @@ public struct AppStrings: Sendable {
                 deletePlaylistWarningPrefix: "将删除歌单「", deletePlaylistWarningSuffix: "」，此操作无法撤销（不会删除本地音频文件）。",
                 addFromLocalLibrary: "从本地曲库添加", allTracksInPlaylist: "所有本地曲目均已在此歌单中。",
                 playlistEmptyTracksHint: "歌单暂无歌曲，点击上方「+」从本地曲库添加。", removeFromPlaylist: "移出歌单",
+                playlistSearchPlaceholder: "搜索歌单名、简介或曲目", editPlaylistTitle: "编辑歌单", playlistDescPlaceholder: "简介 / 扉页短记（可选）",
+                saveAction: "保存", manageAction: "管理", doneAction: "完成", selectAllAction: "全选", deselectAllAction: "取消全选",
+                batchRemovePrefix: "移出所选", sortCustom: "自定义排序", sortAddedAsc: "最早加入", sortAddedDesc: "最新加入",
                 lyricsTitle: "歌词", nowPlayingTitle: "正在播放",
                 onlineLyricsCandidatesTitle: "在线歌词候选（点击套用）", plainTextBadge: "纯文本", syncedLrcBadge: "同步 LRC",
                 lyricsTapExpand: "歌词 · 点击展开全屏", noLyrics: "暂无歌词", importLocalLrc: "导入本地 LRC 歌词",
                 noTrackSelected: "尚未选择曲目", importAudioPrompt: "在曲库导入本地音频后开始播放", lyricsOffsetLabel: "歌词偏移",
+                playQueueTitle: "当前播放队列", playQueueEmpty: "当前播放队列为空", volumeLabel: "应用音量",
+                lyricTranslationShort: "译", lyricRomajiShort: "罗", lyricToggleHide: "隐词", lyricToggleShow: "显词",
+                lyricImportDialogTitle: "选择导入歌词轨道", lyricTrackOriginal: "原文歌词", lyricTrackTranslation: "译文歌词", lyricTrackRomaji: "罗马音歌词",
+                tapResetZero: "归零", mvImportLyrics: "导入 MV 歌词",
                 settingsTitle: "设置", groupPlayback: "播放", groupLyricsDisplay: "歌词与显示",
                 groupLocalLibrary: "本地曲库", groupAppearance: "外观与语言",
                 rememberProgress: "记住播放进度", rememberProgressSubtitle: "下次打开时从原位置待播，不会自动播放。",
@@ -362,7 +404,7 @@ public struct AppStrings: Sendable {
                 importAudio: "匯入本地音樂", favorites: "我喜歡",
                 storyTimeline: "故事時間線", galleryTitle: "夜鹿畫廊", mvLibrary: "本地 MV", onlineSources: "線上三平台",
                 bookmarksTitle: "留住的一句", bookmarksPlaceholder: "在播放頁收藏你喜歡的歌詞句子",
-                featuredReleases: "夜鹿作品選集", recentlyAdded: "最近加入",
+                featuredReleases: "夜鹿作品選集", recentlyAdded: "最近加入", recentlyPlayedTitle: "拾音手記", playCountSuffix: " 次",
                 allLabel: "全部", unitChapters: "篇", unitImages: "張", unitVideos: "部", unitTracks: "曲",
                 miniPlayerEmptyTitle: "選擇一首，開始聆聽", miniPlayerEmptySubtitle: "本地音樂 · Yorushika",
                 libraryTitle: "本地曲庫", importAction: "匯入", searchLibraryPlaceholder: "搜尋曲名、歌手或專輯",
@@ -381,10 +423,17 @@ public struct AppStrings: Sendable {
                 deletePlaylistWarningPrefix: "將刪除歌單「", deletePlaylistWarningSuffix: "」，此操作無法復原（不會刪除本地音訊檔）。",
                 addFromLocalLibrary: "從本地曲庫加入", allTracksInPlaylist: "所有本地曲目均已在此歌單中。",
                 playlistEmptyTracksHint: "歌單暫無歌曲，點擊上方「+」從本地曲庫加入。", removeFromPlaylist: "移出歌單",
+                playlistSearchPlaceholder: "搜尋歌單名、簡介或曲目", editPlaylistTitle: "編輯歌單", playlistDescPlaceholder: "簡介 / 扉頁短記（可選）",
+                saveAction: "儲存", manageAction: "管理", doneAction: "完成", selectAllAction: "全選", deselectAllAction: "取消全選",
+                batchRemovePrefix: "移出所選", sortCustom: "自訂排序", sortAddedAsc: "最早加入", sortAddedDesc: "最新加入",
                 lyricsTitle: "歌詞", nowPlayingTitle: "正在播放",
                 onlineLyricsCandidatesTitle: "線上歌詞候選（點擊套用）", plainTextBadge: "純文字", syncedLrcBadge: "同步 LRC",
                 lyricsTapExpand: "歌詞 · 點擊展開全螢幕", noLyrics: "暫無歌詞", importLocalLrc: "匯入本地 LRC 歌詞",
                 noTrackSelected: "尚未選擇曲目", importAudioPrompt: "在曲庫匯入本地音訊後開始播放", lyricsOffsetLabel: "歌詞偏移",
+                playQueueTitle: "目前播放佇列", playQueueEmpty: "目前播放佇列為空", volumeLabel: "應用音量",
+                lyricTranslationShort: "譯", lyricRomajiShort: "羅", lyricToggleHide: "隱詞", lyricToggleShow: "顯詞",
+                lyricImportDialogTitle: "選擇匯入歌詞軌道", lyricTrackOriginal: "原文歌詞", lyricTrackTranslation: "譯文歌詞", lyricTrackRomaji: "羅馬音歌詞",
+                tapResetZero: "歸零", mvImportLyrics: "匯入 MV 歌詞",
                 settingsTitle: "設定", groupPlayback: "播放", groupLyricsDisplay: "歌詞與顯示",
                 groupLocalLibrary: "本地曲庫", groupAppearance: "外觀與語言",
                 rememberProgress: "記住播放進度", rememberProgressSubtitle: "下次開啟時從原位置待播，不會自動播放。",
@@ -432,7 +481,7 @@ public struct AppStrings: Sendable {
                 importAudio: "音源を追加", favorites: "お気に入り",
                 storyTimeline: "物語年表", galleryTitle: "ギャラリー", mvLibrary: "ローカル MV", onlineSources: "オンライン音源",
                 bookmarksTitle: "留めた一行", bookmarksPlaceholder: "再生画面でお気に入りの歌詞を保存しましょう",
-                featuredReleases: "ヨルシカ作品選集", recentlyAdded: "最近追加した曲",
+                featuredReleases: "ヨルシカ作品選集", recentlyAdded: "最近追加した曲", recentlyPlayedTitle: "拾音手記", playCountSuffix: " 回",
                 allLabel: "すべて", unitChapters: "章", unitImages: "枚", unitVideos: "本", unitTracks: "曲",
                 miniPlayerEmptyTitle: "曲を選んで聴き始める", miniPlayerEmptySubtitle: "ローカル音源 · Yorushika",
                 libraryTitle: "ローカルライブラリ", importAction: "追加", searchLibraryPlaceholder: "曲名・アーティスト・アルバムを検索",
@@ -451,10 +500,17 @@ public struct AppStrings: Sendable {
                 deletePlaylistWarningPrefix: "「", deletePlaylistWarningSuffix: "」を削除します。この操作は取り消せません（ローカル音源は削除されません）。",
                 addFromLocalLibrary: "ライブラリから追加", allTracksInPlaylist: "すべてのローカル曲が追加済みです。",
                 playlistEmptyTracksHint: "曲がありません。上の「+」から追加してください。", removeFromPlaylist: "プレイリストから削除",
+                playlistSearchPlaceholder: "プレイリスト名・説明・曲名で検索", editPlaylistTitle: "プレイリストを編集", playlistDescPlaceholder: "説明・メモ（任意）",
+                saveAction: "保存", manageAction: "管理", doneAction: "完了", selectAllAction: "すべて選択", deselectAllAction: "選択解除",
+                batchRemovePrefix: "選択を削除", sortCustom: "カスタム順", sortAddedAsc: "追加が古い順", sortAddedDesc: "追加が新しい順",
                 lyricsTitle: "歌詞", nowPlayingTitle: "再生中",
                 onlineLyricsCandidatesTitle: "オンライン歌詞候補（タップで適用）", plainTextBadge: "テキスト", syncedLrcBadge: "同期 LRC",
                 lyricsTapExpand: "歌詞 · タップで全画面", noLyrics: "歌詞がありません", importLocalLrc: "ローカル LRC を読み込む",
                 noTrackSelected: "曲が選択されていません", importAudioPrompt: "ライブラリに音源を追加して再生しましょう", lyricsOffsetLabel: "歌詞オフセット",
+                playQueueTitle: "再生キュー", playQueueEmpty: "再生キューは空です", volumeLabel: "アプリ音量",
+                lyricTranslationShort: "訳", lyricRomajiShort: "ロ", lyricToggleHide: "隠す", lyricToggleShow: "表示",
+                lyricImportDialogTitle: "読み込む歌詞トラックを選択", lyricTrackOriginal: "原文歌詞", lyricTrackTranslation: "翻訳歌詞", lyricTrackRomaji: "ローマ字歌詞",
+                tapResetZero: "リセット", mvImportLyrics: "MV 歌詞を読込",
                 settingsTitle: "設定", groupPlayback: "再生", groupLyricsDisplay: "歌詞と表示",
                 groupLocalLibrary: "ローカルライブラリ", groupAppearance: "外観と言語",
                 rememberProgress: "再生位置を記憶", rememberProgressSubtitle: "次回起動時に前回の位置から待機します（自動再生しません）。",
@@ -502,7 +558,7 @@ public struct AppStrings: Sendable {
                 importAudio: "Import Audio", favorites: "Favorites",
                 storyTimeline: "Story", galleryTitle: "Gallery", mvLibrary: "Local MV", onlineSources: "Online Sources",
                 bookmarksTitle: "Saved Line", bookmarksPlaceholder: "Bookmark your favorite lyric lines from Now Playing",
-                featuredReleases: "Yorushika Discography", recentlyAdded: "Recently Added",
+                featuredReleases: "Yorushika Discography", recentlyAdded: "Recently Added", recentlyPlayedTitle: "Listening Log", playCountSuffix: "×",
                 allLabel: "All", unitChapters: "chapters", unitImages: "items", unitVideos: "videos", unitTracks: "tracks",
                 miniPlayerEmptyTitle: "Pick a song to begin", miniPlayerEmptySubtitle: "Local Music · Yorushika",
                 libraryTitle: "Local Library", importAction: "Import", searchLibraryPlaceholder: "Search title, artist, or album",
@@ -521,10 +577,17 @@ public struct AppStrings: Sendable {
                 deletePlaylistWarningPrefix: "Delete \"", deletePlaylistWarningSuffix: "\"? This cannot be undone (local audio files are kept).",
                 addFromLocalLibrary: "Add from Library", allTracksInPlaylist: "All local tracks are already in this playlist.",
                 playlistEmptyTracksHint: "No tracks yet. Tap \"+\" above to add from your library.", removeFromPlaylist: "Remove from Playlist",
+                playlistSearchPlaceholder: "Search playlists, notes, or tracks", editPlaylistTitle: "Edit Playlist", playlistDescPlaceholder: "Description (optional)",
+                saveAction: "Save", manageAction: "Manage", doneAction: "Done", selectAllAction: "Select all", deselectAllAction: "Deselect",
+                batchRemovePrefix: "Remove", sortCustom: "Custom", sortAddedAsc: "Oldest", sortAddedDesc: "Newest",
                 lyricsTitle: "Lyrics", nowPlayingTitle: "Now Playing",
                 onlineLyricsCandidatesTitle: "Online Lyric Matches (Tap to Apply)", plainTextBadge: "Plain", syncedLrcBadge: "Synced LRC",
                 lyricsTapExpand: "Lyrics · Tap for full screen", noLyrics: "No lyrics", importLocalLrc: "Import local LRC lyrics",
                 noTrackSelected: "No track selected", importAudioPrompt: "Import local audio in Library to start listening", lyricsOffsetLabel: "Lyrics offset",
+                playQueueTitle: "Play Queue", playQueueEmpty: "Play queue is empty", volumeLabel: "App Volume",
+                lyricTranslationShort: "TR", lyricRomajiShort: "RO", lyricToggleHide: "Hide", lyricToggleShow: "Show",
+                lyricImportDialogTitle: "Import Lyrics Track", lyricTrackOriginal: "Original Lyrics", lyricTrackTranslation: "Translation Lyrics", lyricTrackRomaji: "Romaji Lyrics",
+                tapResetZero: "Reset", mvImportLyrics: "Import MV LRC",
                 settingsTitle: "Settings", groupPlayback: "Playback", groupLyricsDisplay: "Lyrics & Display",
                 groupLocalLibrary: "Local Library", groupAppearance: "Appearance & Language",
                 rememberProgress: "Remember Progress", rememberProgressSubtitle: "Resume at the last position next time without auto-play.",

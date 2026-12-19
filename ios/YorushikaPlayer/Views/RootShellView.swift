@@ -8,6 +8,8 @@ struct RootShellView: View {
     @State private var selectedRelease: YorushikaRelease?
     @State private var importingAudio = false
     @State private var importingLyrics = false
+    @State private var pendingLyricTrackType: LyricTrackType = .original
+    @State private var pendingMvLyricsId: String?
     @State private var importingMv = false
 
     private var palette: YorushikaPalette {
@@ -100,10 +102,17 @@ struct RootShellView: View {
         .environment(\.yorushikaStrings, strings)
         .preferredColorScheme(palette.colorScheme)
         .fullScreenCover(isPresented: $store.nowPlayingPresented) {
-            NowPlayingView(store: store, onImportLyrics: { importingLyrics = true })
-                .environment(\.yorushikaPalette, palette)
-                .environment(\.yorushikaStrings, strings)
-                .preferredColorScheme(palette.colorScheme)
+            NowPlayingView(
+                store: store,
+                onImportLyrics: { trackType in
+                    pendingMvLyricsId = nil
+                    pendingLyricTrackType = trackType
+                    importingLyrics = true
+                }
+            )
+            .environment(\.yorushikaPalette, palette)
+            .environment(\.yorushikaStrings, strings)
+            .preferredColorScheme(palette.colorScheme)
         }
         .fileImporter(
             isPresented: $importingAudio,
@@ -120,7 +129,12 @@ struct RootShellView: View {
             allowsMultipleSelection: false
         ) { result in
             if case .success(let urls) = result, let first = urls.first {
-                store.importLyricsURL(first)
+                if let mvId = pendingMvLyricsId {
+                    pendingMvLyricsId = nil
+                    store.importLyricsForMv(mvId: mvId, url: first, trackType: pendingLyricTrackType)
+                } else {
+                    store.importLyricsURL(first, trackType: pendingLyricTrackType)
+                }
             }
         }
         .fileImporter(
@@ -164,7 +178,12 @@ struct RootShellView: View {
                 MvView(
                     store: store,
                     onBack: { store.secondaryDestination = nil },
-                    onImportMv: { importingMv = true }
+                    onImportMv: { importingMv = true },
+                    onImportMvLyrics: { mvId in
+                        pendingMvLyricsId = mvId
+                        pendingLyricTrackType = .original
+                        importingLyrics = true
+                    }
                 )
             case .online:
                 OnlineView(store: store, onBack: { store.secondaryDestination = nil })

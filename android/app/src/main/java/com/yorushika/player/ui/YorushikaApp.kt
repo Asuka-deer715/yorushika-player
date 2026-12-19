@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.AppTab
 import com.yorushika.player.core.LocalAppStrings
+import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.ui.components.MiniPlayerBar
@@ -63,7 +64,8 @@ import com.yorushika.player.ui.theme.YorushikaTheme
 fun YorushikaApp(
     controller: PlayerController,
     onRequestImportAudio: () -> Unit,
-    onRequestImportLyrics: () -> Unit,
+    onRequestImportLyrics: (LyricTrackType) -> Unit,
+    onRequestImportMvLyrics: (String, LyricTrackType) -> Unit = { _, _ -> },
     onRequestImportGalleryImage: () -> Unit = {},
     onRequestImportMv: () -> Unit = {},
     onExportLyricCard: (List<String>) -> Unit = {},
@@ -207,7 +209,11 @@ fun YorushikaApp(
                                 onSelectMv = controller::selectActiveMv,
                                 onDeleteMv = controller::deleteMvItem,
                                 onLinkTrack = controller::linkMvToTrack,
-                                loadLyricsForTrack = controller::loadLyricsForTrack,
+                                onPauseAudioForVideo = controller::pauseForVideo,
+                                onAdjustMvLyricsOffset = controller::adjustMvLyricsOffset,
+                                onResetMvLyricsOffset = controller::resetMvLyricsOffset,
+                                onRequestImportMvLyrics = onRequestImportMvLyrics,
+                                loadLyricsForMv = controller::loadLyricsForMv,
                             )
                             SecondaryDestination.ONLINE -> OnlineScreen(
                                 state = state,
@@ -263,12 +269,17 @@ fun YorushikaApp(
                                 AppTab.PLAYLISTS -> PlaylistsScreen(
                                     state = state,
                                     onSelectPlaylist = controller::selectPlaylist,
+                                    onPlaylistQueryChange = controller::updatePlaylistQuery,
                                     onCreatePlaylist = controller::createPlaylist,
+                                    onUpdatePlaylist = controller::updatePlaylistMetadata,
                                     onDeletePlaylist = controller::deletePlaylist,
                                     onPlayTrack = { trackId, queue -> runNetwork { controller.playTrack(trackId, queue) } },
                                     onToggleLike = controller::toggleLike,
                                     onAddTrackToPlaylist = controller::addTrackToPlaylist,
                                     onRemoveFromPlaylist = controller::removeTrackFromPlaylist,
+                                    onRemoveTracksFromPlaylist = controller::removeTracksFromPlaylist,
+                                    onMoveTrackInPlaylist = controller::moveTrackInPlaylist,
+                                    onSortPlaylistTracks = controller::sortPlaylistTracks,
                                 )
                                 AppTab.SETTINGS -> SettingsScreen(
                                     state = state,
@@ -310,6 +321,13 @@ fun YorushikaApp(
                         onToggleLike = controller::toggleLike,
                         onImportLyrics = onRequestImportLyrics,
                         onAdjustLyricsOffset = controller::adjustLyricsOffset,
+                        onResetLyricsOffset = controller::resetLyricsOffset,
+                        onToggleShowLyrics = controller::toggleShowLyrics,
+                        onToggleShowTranslation = controller::toggleShowTranslation,
+                        onToggleShowRomaji = controller::toggleShowRomaji,
+                        onSetVolume = controller::setVolume,
+                        onToggleMute = controller::toggleMute,
+                        onPlayFromQueue = { id -> runNetwork { controller.playFromQueue(id) } },
                         onBookmarkActiveLine = controller::addLyricBookmark,
                         onSearchOnlineLyrics = { runNetwork { controller.searchOnlineLyricsForCurrent() } },
                         onApplyOnlineLyric = controller::applyOnlineLyricCandidate,

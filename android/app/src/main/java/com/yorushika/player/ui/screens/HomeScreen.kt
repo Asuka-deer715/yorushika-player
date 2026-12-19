@@ -335,10 +335,16 @@ fun HomeScreen(
         }
 
         item {
+            val hasRecentPlayed = state.recentPlayedTracks.isNotEmpty()
             Text(
-                text = if (state.tracks.isEmpty()) strings.startCollection else strings.recentlyAdded,
+                text = when {
+                    state.tracks.isEmpty() -> strings.startCollection
+                    hasRecentPlayed -> strings.recentlyPlayedTitle
+                    else -> strings.recentlyAdded
+                },
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.testTag("home_recent_section_title"),
             )
         }
 
@@ -369,12 +375,14 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(state.tracks.takeLast(5).reversed(), key = { it.id }) { track ->
+            val recentList = state.recentPlayedTracks.ifEmpty { state.tracks.takeLast(6).reversed() }
+            items(recentList, key = { it.id }) { track ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onPlayTrack(track.id) },
+                        .clickable { onPlayTrack(track.id) }
+                        .testTag("home_recent_track_${track.id}"),
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(14.dp),
                 ) {
@@ -393,7 +401,17 @@ fun HomeScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (track.playCount > 0) {
+                                    "${track.artist} · ${strings.formatPlayCount(track.playCount)}"
+                                } else {
+                                    track.artist
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Icon(Icons.Rounded.PlayArrow, contentDescription = strings.play, tint = MaterialTheme.colorScheme.primary)
                     }

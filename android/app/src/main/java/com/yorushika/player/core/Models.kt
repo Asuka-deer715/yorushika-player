@@ -151,12 +151,19 @@ enum class CatalogViewMode(val label: String) {
     BOOKSHELF("书架"),
 }
 
+enum class PlaylistSortMode(val label: String) {
+    CUSTOM("自定义排序"),
+    ADDED_ASC("最早加入"),
+    ADDED_DESC("最新加入"),
+}
+
 data class MvItem(
     val id: String,
     val title: String,
     val uri: String,
     val linkedTrackId: String? = null,
     val addedAtMs: Long = System.currentTimeMillis(),
+    val lyricsOffsetMs: Long = 0L,
 )
 
 data class MediaTrack(
@@ -170,6 +177,8 @@ data class MediaTrack(
     val releaseId: String? = null,
     val coverUrl: String = "",
     val addedAtMs: Long = System.currentTimeMillis(),
+    val playCount: Int = 0,
+    val lastPlayedAtMs: Long = 0L,
 )
 
 data class Playlist(
@@ -289,12 +298,18 @@ data class PlayerUiState(
     val sleepTimerMinutes: Int = 0,
     val portraitDefaultPage: String = "自动",
     val lyricFontScale: String = "标准",
+    val showLyrics: Boolean = true,
     val showTranslation: Boolean = true,
     val showRomaji: Boolean = true,
+    val volume: Float = 0.75f,
+    val muted: Boolean = false,
+    val lastPositiveVolume: Float = 0.75f,
+    val audioPlayGeneration: Long = 0L,
     val nowPlayingOpen: Boolean = false,
     val selectedReleaseId: String? = null,
     val catalogCategory: ReleaseCategory = ReleaseCategory.ALL,
     val selectedPlaylistId: String? = null,
+    val playlistQuery: String = "",
     val libraryQuery: String = "",
     val libraryFavoritesOnly: Boolean = false,
     val currentLyrics: LyricsData? = null,
@@ -307,6 +322,30 @@ data class PlayerUiState(
 
     val likedTracks: List<MediaTrack>
         get() = tracks.filter { it.liked }
+
+    val effectiveVolume: Float
+        get() = if (muted) 0f else volume.coerceIn(0f, 1f)
+
+    val recentPlayedTracks: List<MediaTrack>
+        get() = tracks
+            .filter { it.lastPlayedAtMs > 0L }
+            .sortedByDescending { it.lastPlayedAtMs }
+            .take(6)
+
+    val filteredPlaylists: List<Playlist>
+        get() {
+            val q = playlistQuery.trim().lowercase()
+            if (q.isEmpty()) return playlists
+            val trackMap = tracks.associateBy { it.id }
+            return playlists.filter { pl ->
+                pl.name.lowercase().contains(q) ||
+                    pl.description.lowercase().contains(q) ||
+                    pl.trackIds.any { id ->
+                        val t = trackMap[id]
+                        t != null && (t.title.lowercase().contains(q) || t.artist.lowercase().contains(q))
+                    }
+            }
+        }
 
     val filteredTracks: List<MediaTrack>
         get() {

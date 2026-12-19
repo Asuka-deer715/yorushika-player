@@ -227,4 +227,38 @@ final class YorushikaCoreTests: XCTestCase {
         XCTAssertEqual(kgOk.cookie, "token=kg_tok; userid=4242")
         XCTAssertEqual(kgOk.nickname, "Suis")
     }
+
+    func testWave1ModelsBackwardsCompatibleDecodeAndI18n() throws {
+        // Verify legacy persisted JSON (missing new Wave 1 fields) decodes cleanly with safe defaults
+        let legacyJson = #"{"tracks":[{"id":"t1","title":"春泥棒","filePath":"file:///a.flac"}],"playlists":[],"lyricsByTrackId":{},"bookmarks":[],"unlockedChapterIds":[],"galleryItems":[],"mvItems":[{"id":"m1","title":"MV","filePath":"file:///m.mp4"}],"themePreset":"rainCappuccino","appLanguage":"zhCN","themeEffectsEnabled":true,"playbackScene":"rain","catalogViewMode":"列表","sourcePriority":["netease","qq","kugou"],"respectUserSourceOrder":true,"playbackMode":"repeatAll","rememberProgress":true,"portraitDefaultPage":"自动","lyricFontScale":"标准","lastPositionSeconds":0}"#
+        let decoded = try JSONDecoder().decode(PersistedAppState.self, from: Data(legacyJson.utf8))
+        XCTAssertEqual(decoded.tracks.count, 1)
+        XCTAssertEqual(decoded.tracks[0].playCount, 0)
+        XCTAssertNil(decoded.tracks[0].lastPlayedAt)
+        XCTAssertEqual(decoded.mvItems[0].lyricsOffsetSeconds, 0)
+        XCTAssertEqual(decoded.volume, 0.75, accuracy: 0.001)
+        XCTAssertFalse(decoded.muted)
+        XCTAssertTrue(decoded.showLyrics)
+        XCTAssertTrue(decoded.showTranslation)
+        XCTAssertTrue(decoded.showRomaji)
+        XCTAssertTrue(decoded.lastQueueIds.isEmpty)
+
+        // Verify all 4 languages have Wave 1 strings & English has no CJK
+        for lang in AppLanguage.allCases {
+            let s = AppStrings.forLanguage(lang)
+            XCTAssertFalse(s.recentlyPlayedTitle.isEmpty)
+            XCTAssertFalse(s.playQueueTitle.isEmpty)
+            XCTAssertFalse(s.editPlaylistTitle.isEmpty)
+            XCTAssertFalse(s.lyricImportDialogTitle.isEmpty)
+            for sort in PlaylistSortMode.allCases {
+                XCTAssertFalse(s.label(for: sort).isEmpty)
+            }
+        }
+        let en = AppStrings.forLanguage(.en)
+        let enSample = [
+            en.recentlyPlayedTitle, en.playQueueTitle, en.volumeLabel, en.editPlaylistTitle,
+            en.playlistSearchPlaceholder, en.manageAction, en.lyricImportDialogTitle, en.mvImportLyrics
+        ].joined(separator: " ")
+        XCTAssertNil(enSample.range(of: #"[\u4e00-\u9fff]"#, options: .regularExpression))
+    }
 }

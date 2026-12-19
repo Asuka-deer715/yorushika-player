@@ -23,27 +23,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,10 +65,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,21 +79,31 @@ import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.Playlist
+import com.yorushika.player.core.PlaylistSortMode
 import com.yorushika.player.ui.components.SquareCoverArtwork
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun PlaylistsScreen(
     state: PlayerUiState,
     onSelectPlaylist: (String?) -> Unit,
+    onPlaylistQueryChange: (String) -> Unit = {},
     onCreatePlaylist: (name: String, description: String) -> Unit,
+    onUpdatePlaylist: (playlistId: String, name: String, description: String) -> Unit = { _, _, _ -> },
     onDeletePlaylist: (String) -> Unit,
     onPlayTrack: (trackId: String, queue: List<String>) -> Unit,
     onToggleLike: (String) -> Unit,
     onAddTrackToPlaylist: (playlistId: String, trackId: String) -> Unit,
     onRemoveFromPlaylist: (playlistId: String, trackId: String) -> Unit,
+    onRemoveTracksFromPlaylist: (playlistId: String, trackIds: Set<String>) -> Unit = { _, _ -> },
+    onMoveTrackInPlaylist: (playlistId: String, trackId: String, delta: Int) -> Unit = { _, _, _ -> },
+    onSortPlaylistTracks: (playlistId: String, mode: PlaylistSortMode) -> Unit = { _, _ -> },
 ) {
     val strings = LocalAppStrings.current
     var showCreateDialog by remember { mutableStateOf(false) }
+    var editingPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
     val selected = state.selectedPlaylistId?.let { id -> state.playlists.firstOrNull { it.id == id } }
 
@@ -95,13 +113,18 @@ fun PlaylistsScreen(
                 playlist = selected,
                 state = state,
                 onBack = { onSelectPlaylist(null) },
+                onEdit = { editingPlaylist = selected },
                 onDelete = { pendingDeletePlaylist = selected },
                 onPlayTrack = onPlayTrack,
                 onToggleLike = onToggleLike,
                 onAddTrack = { trackId -> onAddTrackToPlaylist(selected.id, trackId) },
                 onRemoveFromPlaylist = { trackId -> onRemoveFromPlaylist(selected.id, trackId) },
+                onRemoveTracksBatch = { ids -> onRemoveTracksFromPlaylist(selected.id, ids) },
+                onMoveTrack = { trackId, delta -> onMoveTrackInPlaylist(selected.id, trackId, delta) },
+                onSortTracks = { mode -> onSortPlaylistTracks(selected.id, mode) },
             )
         } else {
+            val visiblePlaylists = state.filteredPlaylists
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -128,9 +151,23 @@ fun PlaylistsScreen(
                     }
                 }
 
+                if (state.playlists.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = state.playlistQuery,
+                        onValueChange = onPlaylistQueryChange,
+                        placeholder = { Text(strings.playlistSearchHint) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("playlist_search_input"),
+                    )
+                }
+
                 Spacer(Modifier.height(14.dp))
 
-                if (state.playlists.isEmpty()) {
+                if (visiblePlaylists.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -138,13 +175,13 @@ fun PlaylistsScreen(
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
                             Text(
-                                strings.playlistsEmptyTitle,
+                                if (state.playlists.isEmpty()) strings.playlistsEmptyTitle else strings.libraryNoMatchTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = strings.playlistsEmptyHint,
+                                text = if (state.playlists.isEmpty()) strings.playlistsEmptyHint else strings.libraryNoMatchHint,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -155,9 +192,8 @@ fun PlaylistsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
-                        items(state.playlists, key = { it.id }) { playlist ->
-                            val strings = LocalAppStrings.current
-    val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+                        items(visiblePlaylists, key = { it.id }) { playlist ->
+                            val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -191,6 +227,16 @@ fun PlaylistsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { editingPlaylist = playlist },
+                                        modifier = Modifier.testTag("edit_playlist_${playlist.id}"),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = strings.editPlaylistTitle,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     IconButton(
@@ -283,6 +329,91 @@ fun PlaylistsScreen(
             }
         }
 
+        // F02: Edit playlist name & description bubble dialog
+        val targetEdit = editingPlaylist
+        AnimatedVisibility(
+            visible = targetEdit != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f),
+        ) {
+            if (targetEdit != null) {
+                var editName by remember(targetEdit.id) { mutableStateOf(targetEdit.name) }
+                var editDesc by remember(targetEdit.id) { mutableStateOf(targetEdit.description) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { editingPlaylist = null }
+                        .testTag("playlist_edit_dialog"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = strings.editPlaylistTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            OutlinedTextField(
+                                value = editName,
+                                onValueChange = { editName = it },
+                                label = { Text(strings.playlistNameHint) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("playlist_edit_name_input"),
+                            )
+                            OutlinedTextField(
+                                value = editDesc,
+                                onValueChange = { editDesc = it },
+                                label = { Text(strings.playlistDescHint) },
+                                maxLines = 3,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("playlist_edit_desc_input"),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(onClick = { editingPlaylist = null }) { Text(strings.cancel) }
+                                Spacer(Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        if (editName.isNotBlank()) {
+                                            onUpdatePlaylist(targetEdit.id, editName, editDesc)
+                                            editingPlaylist = null
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("playlist_confirm_edit"),
+                                ) {
+                                    Text(strings.saveAction)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Confirmation bubble dialog before deleting a playlist
         val targetDelete = pendingDeletePlaylist
         AnimatedVisibility(
@@ -363,17 +494,27 @@ private fun SpotifyPlaylistDetailView(
     playlist: Playlist,
     state: PlayerUiState,
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onPlayTrack: (trackId: String, queue: List<String>) -> Unit,
     onToggleLike: (String) -> Unit,
     onAddTrack: (String) -> Unit,
     onRemoveFromPlaylist: (String) -> Unit,
+    onRemoveTracksBatch: (Set<String>) -> Unit,
+    onMoveTrack: (trackId: String, delta: Int) -> Unit,
+    onSortTracks: (PlaylistSortMode) -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
     val totalMinutes = (tracks.sumOf { it.durationMs.coerceAtLeast(180_000L) } / 60_000L).coerceAtLeast(0L)
     var showAddPicker by remember { mutableStateOf(false) }
+    var manageMode by remember(playlist.id) { mutableStateOf(false) }
+    var selectedTrackIds by remember(playlist.id) { mutableStateOf(setOf<String>()) }
+    var activeSort by remember(playlist.id) { mutableStateOf(PlaylistSortMode.CUSTOM) }
     val isPlaylistPlaying = state.isPlaying && state.currentTrackId in playlist.trackIds
+    val createdDateStr = remember(playlist.createdAtMs) {
+        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(playlist.createdAtMs))
+    }
 
     val heroGradient = Brush.verticalGradient(
         colors = listOf(
@@ -403,8 +544,13 @@ private fun SpotifyPlaylistDetailView(
                     IconButton(onClick = onBack, modifier = Modifier.testTag("playlist_detail_back")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                     }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete)
+                    Row {
+                        IconButton(onClick = onEdit, modifier = Modifier.testTag("playlist_detail_edit")) {
+                            Icon(Icons.Rounded.Edit, contentDescription = strings.editPlaylistTitle)
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.testTag("playlist_detail_delete")) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete)
+                        }
                     }
                 }
 
@@ -453,7 +599,7 @@ private fun SpotifyPlaylistDetailView(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = strings.formatPlaylistDuration(tracks.size, totalMinutes),
+                        text = "${strings.formatPlaylistDuration(tracks.size, totalMinutes)} · $createdDateStr",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -461,7 +607,7 @@ private fun SpotifyPlaylistDetailView(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Spotify-style action bar: add tracks on left, shuffle + large circular play FAB on right
+                // Spotify-style action bar: add tracks + manage mode on left, shuffle + circular play FAB on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -474,6 +620,19 @@ private fun SpotifyPlaylistDetailView(
                                 contentDescription = strings.addLocalTracksTitle,
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
+                        }
+                        if (tracks.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    manageMode = !manageMode
+                                    if (!manageMode) selectedTrackIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("playlist_manage_toggle"),
+                            ) {
+                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (manageMode) strings.doneAction else strings.manageAction)
+                            }
                         }
                     }
 
@@ -516,6 +675,59 @@ private fun SpotifyPlaylistDetailView(
                                 contentDescription = strings.playAll,
                                 modifier = Modifier.size(30.dp),
                             )
+                        }
+                    }
+                }
+
+                // F11: In-playlist sort chips
+                if (tracks.size > 1) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            PlaylistSortMode.CUSTOM to strings.sortCustom,
+                            PlaylistSortMode.ADDED_ASC to strings.sortAddedAsc,
+                            PlaylistSortMode.ADDED_DESC to strings.sortAddedDesc,
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = activeSort == mode,
+                                onClick = {
+                                    activeSort = mode
+                                    onSortTracks(mode)
+                                },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("playlist_sort_${mode.name}"),
+                            )
+                        }
+                    }
+                }
+
+                // F12: Batch select & remove bar
+                if (manageMode && tracks.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val allSelected = selectedTrackIds.size == tracks.size
+                        OutlinedButton(
+                            onClick = {
+                                selectedTrackIds = if (allSelected) emptySet() else tracks.map { it.id }.toSet()
+                            },
+                            modifier = Modifier.testTag("playlist_select_all"),
+                        ) {
+                            Text(if (allSelected) strings.deselectAllAction else strings.selectAllAction)
+                        }
+                        Button(
+                            enabled = selectedTrackIds.isNotEmpty(),
+                            onClick = {
+                                onRemoveTracksBatch(selectedTrackIds)
+                                selectedTrackIds = emptySet()
+                                manageMode = false
+                            },
+                            modifier = Modifier.testTag("playlist_batch_remove"),
+                        ) {
+                            Text(strings.formatBatchRemove(selectedTrackIds.size))
                         }
                     }
                 }
@@ -570,13 +782,32 @@ private fun SpotifyPlaylistDetailView(
                 )
             }
         } else {
-            items(tracks, key = { it.id }) { track ->
+            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+                val checked = track.id in selectedTrackIds
                 SpotifyTrackRow(
                     track = track,
                     isCurrent = state.currentTrackId == track.id,
-                    onClick = { onPlayTrack(track.id, tracks.map { it.id }) },
+                    manageMode = manageMode,
+                    checked = checked,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < tracks.lastIndex,
+                    onClick = {
+                        if (manageMode) {
+                            selectedTrackIds = if (checked) selectedTrackIds - track.id else selectedTrackIds + track.id
+                        } else {
+                            onPlayTrack(track.id, tracks.map { it.id })
+                        }
+                    },
                     onToggleLike = { onToggleLike(track.id) },
                     onRemove = { onRemoveFromPlaylist(track.id) },
+                    onMoveUp = {
+                        activeSort = PlaylistSortMode.CUSTOM
+                        onMoveTrack(track.id, -1)
+                    },
+                    onMoveDown = {
+                        activeSort = PlaylistSortMode.CUSTOM
+                        onMoveTrack(track.id, 1)
+                    },
                 )
             }
         }
@@ -587,9 +818,15 @@ private fun SpotifyPlaylistDetailView(
 private fun SpotifyTrackRow(
     track: MediaTrack,
     isCurrent: Boolean,
+    manageMode: Boolean,
+    checked: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onClick: () -> Unit,
     onToggleLike: () -> Unit,
     onRemove: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val release = track.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
@@ -599,9 +836,16 @@ private fun SpotifyTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (manageMode) 8.dp else 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (manageMode) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { onClick() },
+                modifier = Modifier.testTag("playlist_check_${track.id}"),
+            )
+        }
         SquareCoverArtwork(
             coverUrl = track.coverUrl,
             fallbackCoverKey = release?.coverKey,
@@ -628,30 +872,47 @@ private fun SpotifyTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onToggleLike) {
-            Icon(
-                imageVector = if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (track.liked) strings.unlike else strings.like,
-                tint = if (track.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
+        if (manageMode) {
+            IconButton(
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                modifier = Modifier.testTag("playlist_move_up_${track.id}"),
+            ) {
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = strings.moveUp, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                modifier = Modifier.testTag("playlist_move_down_${track.id}"),
+            ) {
+                Icon(Icons.Rounded.ArrowDownward, contentDescription = strings.moveDown, modifier = Modifier.size(18.dp))
+            }
+        } else {
+            IconButton(onClick = onToggleLike) {
                 Icon(
-                    Icons.Rounded.MoreVert,
-                    contentDescription = strings.moreActions,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector = if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (track.liked) strings.unlike else strings.like,
+                    tint = if (track.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(strings.removeFromPlaylist) },
-                    onClick = {
-                        menuExpanded = false
-                        onRemove()
-                    },
-                )
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = strings.moreActions,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(strings.removeFromPlaylist) },
+                        onClick = {
+                            menuExpanded = false
+                            onRemove()
+                        },
+                    )
+                }
             }
         }
     }

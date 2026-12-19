@@ -4,20 +4,34 @@ import YorushikaCore
 struct PlaylistsView: View {
     @Environment(\.yorushikaPalette) private var palette
     @Environment(\.yorushikaStrings) private var strings
-    let store: YorushikaAppStore
+    @Bindable var store: YorushikaAppStore
     @State private var selectedPlaylistId: String?
     @State private var showCreateAlert = false
     @State private var draftName = ""
+    @State private var editingPlaylist: Playlist?
+    @State private var editName = ""
+    @State private var editDesc = ""
     @State private var pendingDeletePlaylist: Playlist?
 
     var body: some View {
         Group {
             if let playlistId = selectedPlaylistId,
                let playlist = store.playlists.first(where: { $0.id == playlistId }) {
-                SpotifyPlaylistDetailView(playlist: playlist, store: store) {
-                    selectedPlaylistId = nil
-                }
+                SpotifyPlaylistDetailView(
+                    playlist: playlist,
+                    store: store,
+                    onBack: { selectedPlaylistId = nil },
+                    onEdit: {
+                        editName = playlist.name
+                        editDesc = playlist.description
+                        editingPlaylist = playlist
+                    },
+                    onRequestDelete: {
+                        pendingDeletePlaylist = playlist
+                    }
+                )
             } else {
+                let visiblePlaylists = store.filteredPlaylists
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -40,12 +54,25 @@ struct PlaylistsView: View {
                             .buttonStyle(.plain)
                         }
 
-                        if store.playlists.isEmpty {
+                        if !store.playlists.isEmpty {
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .foregroundStyle(palette.muted)
+                                TextField(strings.playlistSearchPlaceholder, text: $store.playlistQuery)
+                                    .textFieldStyle(.plain)
+                                    .foregroundStyle(palette.text)
+                            }
+                            .padding(10)
+                            .background(palette.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        if visiblePlaylists.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(strings.playlistsEmptyTitle)
+                                Text(store.playlists.isEmpty ? strings.playlistsEmptyTitle : strings.libraryNoMatchTitle)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(palette.text.opacity(0.86))
-                                Text(strings.playlistsEmptyHint)
+                                Text(store.playlists.isEmpty ? strings.playlistsEmptyHint : strings.libraryNoMatchHint)
                                     .font(.caption)
                                     .foregroundStyle(palette.muted)
                             }
@@ -54,7 +81,7 @@ struct PlaylistsView: View {
                             .background(palette.surface)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         } else {
-                            ForEach(store.playlists) { playlist in
+                            ForEach(visiblePlaylists) { playlist in
                                 let tracks = playlist.trackIds.compactMap { id in store.tracks.first { $0.id == id } }
                                 Button {
                                     selectedPlaylistId = playlist.id
@@ -72,6 +99,15 @@ struct PlaylistsView: View {
                                                 .lineLimit(1)
                                         }
                                         Spacer()
+                                        Button {
+                                            editName = playlist.name
+                                            editDesc = playlist.description
+                                            editingPlaylist = playlist
+                                        } label: {
+                                            Image(systemName: "pencil")
+                                                .foregroundStyle(palette.muted)
+                                        }
+                                        .buttonStyle(.plain)
                                         Button {
                                             pendingDeletePlaylist = playlist
                                         } label: {
@@ -103,6 +139,31 @@ struct PlaylistsView: View {
                 draftName = ""
             }
         }
+        .sheet(item: $editingPlaylist) { target in
+            NavigationStack {
+                Form {
+                    Section {
+                        TextField(strings.playlistNamePlaceholder, text: $editName)
+                        TextField(strings.playlistDescPlaceholder, text: $editDesc)
+                    }
+                }
+                .navigationTitle(strings.editPlaylistTitle)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(strings.cancel) { editingPlaylist = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(strings.saveAction) {
+                            store.updatePlaylistMetadata(target.id, name: editName, description: editDesc)
+                            editingPlaylist = nil
+                        }
+                        .disabled(editName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .alert(
             strings.deletePlaylistConfirmTitle,
             isPresented: Binding(
@@ -113,6 +174,7 @@ struct PlaylistsView: View {
         ) { target in
             Button(strings.cancel, role: .cancel) { pendingDeletePlaylist = nil }
             Button(strings.confirmDelete, role: .destructive) {
+                if selectedPlaylistId == target.id { selectedPlaylistId = nil }
                 store.deletePlaylist(target.id)
                 pendingDeletePlaylist = nil
             }
@@ -122,19 +184,31 @@ struct PlaylistsView: View {
     }
 }
 
-/// Spotify 风格歌单详情页：渐变头图 + 居中正方形四宫格封面 + 随机/大圆形播放栏 + 紧凑封面曲目行
+/// Spotify 风格歌单详情页：渐变头图 + 居中正方形四宫格封面 + 排序/批量管理 + 随机/大圆形播放栏 + 紧凑封面曲目行
 private struct SpotifyPlaylistDetailView: View {
     @Environment(\.yorushikaPalette) private var palette
     @Environment(\.yorushikaStrings) private var strings
     let playlist: Playlist
     let store: YorushikaAppStore
     let onBack: () -> Void
+    let onEdit: () -> Void
+    let onRequestDelete: () -> Void
     @State private var showAddPicker = false
+    @State private var manageMode = false
+    @State private var selectedTrackIds: Set<String> = []
+    @State private var activeSort: PlaylistSortMode = .custom
+
+    private static let dateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
 
     var body: some View {
         let tracks = playlist.trackIds.compactMap { id in store.tracks.first { $0.id == id } }
         let totalMinutes = Int(tracks.reduce(0.0) { $0 + max($1.durationSeconds, 180) } / 60.0)
         let isPlaylistPlaying = store.isPlaying && (store.currentTrackId.map { playlist.trackIds.contains($0) } ?? false)
+        let createdDateStr = Self.dateFormatter.string(from: playlist.createdAt)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -147,14 +221,18 @@ private struct SpotifyPlaylistDetailView: View {
                         }
                         .buttonStyle(.plain)
                         Spacer()
-                        Button {
-                            store.deletePlaylist(playlist.id)
-                            onBack()
-                        } label: {
-                            Image(systemName: "trash")
-                                .foregroundStyle(palette.text)
+                        HStack(spacing: 16) {
+                            Button(action: onEdit) {
+                                Image(systemName: "pencil")
+                                    .foregroundStyle(palette.text)
+                            }
+                            .buttonStyle(.plain)
+                            Button(action: onRequestDelete) {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(palette.text)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
 
                     HStack {
@@ -181,7 +259,7 @@ private struct SpotifyPlaylistDetailView: View {
                             .scaledToFill()
                             .frame(width: 22, height: 22)
                             .clipShape(Circle())
-                        Text("Yorushika · \(tracks.count)\(strings.tracksCountSuffix)" + (tracks.isEmpty ? "" : "\(strings.approxMinutesPrefix)\(totalMinutes)\(strings.approxMinutesSuffix)"))
+                        Text("Yorushika · \(tracks.count)\(strings.tracksCountSuffix)" + (tracks.isEmpty ? "" : "\(strings.approxMinutesPrefix)\(totalMinutes)\(strings.approxMinutesSuffix)") + " · \(createdDateStr)")
                             .font(.caption)
                             .foregroundStyle(palette.muted)
                     }
@@ -196,6 +274,22 @@ private struct SpotifyPlaylistDetailView: View {
                                 .frame(width: 40, height: 40)
                         }
                         .buttonStyle(.plain)
+
+                        if !tracks.isEmpty {
+                            Button {
+                                manageMode.toggle()
+                                if !manageMode { selectedTrackIds.removeAll() }
+                            } label: {
+                                Label(manageMode ? strings.doneAction : strings.manageAction, systemImage: "checklist")
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(manageMode ? palette.primary : palette.surface)
+                                    .foregroundStyle(manageMode ? palette.onPrimary : palette.text)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
 
                         Spacer()
 
@@ -227,6 +321,58 @@ private struct SpotifyPlaylistDetailView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(tracks.isEmpty)
+                    }
+
+                    if tracks.count > 1 {
+                        HStack(spacing: 8) {
+                            ForEach(PlaylistSortMode.allCases) { mode in
+                                let selected = activeSort == mode
+                                Button {
+                                    activeSort = mode
+                                    store.sortPlaylistTracks(playlist.id, by: mode)
+                                } label: {
+                                    Text(strings.label(for: mode))
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(selected ? palette.primary : palette.surface)
+                                        .foregroundStyle(selected ? palette.onPrimary : palette.text)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if manageMode && !tracks.isEmpty {
+                        HStack {
+                            let allSelected = selectedTrackIds.count == tracks.count
+                            Button(allSelected ? strings.deselectAllAction : strings.selectAllAction) {
+                                if allSelected {
+                                    selectedTrackIds.removeAll()
+                                } else {
+                                    selectedTrackIds = Set(tracks.map(\.id))
+                                }
+                            }
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.primary)
+
+                            Spacer()
+
+                            Button("\(strings.batchRemovePrefix) (\(selectedTrackIds.count))") {
+                                store.removeTracks(selectedTrackIds, from: playlist.id)
+                                selectedTrackIds.removeAll()
+                                manageMode = false
+                            }
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(selectedTrackIds.isEmpty ? palette.outline : palette.primary)
+                            .foregroundStyle(palette.onPrimary)
+                            .clipShape(Capsule())
+                            .disabled(selectedTrackIds.isEmpty)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(18)
@@ -281,10 +427,15 @@ private struct SpotifyPlaylistDetailView: View {
                         .padding(18)
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(tracks) { track in
+                        ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                             let release = track.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
                             let isCurrent = store.currentTrackId == track.id
+                            let isChecked = selectedTrackIds.contains(track.id)
                             HStack(spacing: 12) {
+                                if manageMode {
+                                    Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(isChecked ? palette.primary : palette.muted)
+                                }
                                 SquareCoverImage(assetName: release?.coverAssetName, size: 48, coverUrl: track.coverUrl)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(track.title)
@@ -297,29 +448,56 @@ private struct SpotifyPlaylistDetailView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                Button {
-                                    store.toggleLike(track.id)
-                                } label: {
-                                    Image(systemName: track.liked ? "heart.fill" : "heart")
-                                        .foregroundStyle(track.liked ? palette.primary : palette.muted)
-                                }
-                                .buttonStyle(.plain)
-
-                                Menu {
-                                    Button(strings.removeFromPlaylist, role: .destructive) {
-                                        store.removeTrack(track.id, from: playlist.id)
+                                if manageMode {
+                                    Button {
+                                        activeSort = .custom
+                                        store.moveTrack(track.id, in: playlist.id, delta: -1)
+                                    } label: {
+                                        Image(systemName: "arrow.up")
+                                            .foregroundStyle(index > 0 ? palette.primary : palette.muted.opacity(0.4))
                                     }
-                                } label: {
-                                    Image(systemName: "ellipsis")
-                                        .foregroundStyle(palette.muted)
-                                        .frame(width: 28, height: 28)
+                                    .buttonStyle(.plain)
+                                    .disabled(index == 0)
+
+                                    Button {
+                                        activeSort = .custom
+                                        store.moveTrack(track.id, in: playlist.id, delta: 1)
+                                    } label: {
+                                        Image(systemName: "arrow.down")
+                                            .foregroundStyle(index < tracks.count - 1 ? palette.primary : palette.muted.opacity(0.4))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(index == tracks.count - 1)
+                                } else {
+                                    Button {
+                                        store.toggleLike(track.id)
+                                    } label: {
+                                        Image(systemName: track.liked ? "heart.fill" : "heart")
+                                            .foregroundStyle(track.liked ? palette.primary : palette.muted)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Menu {
+                                        Button(strings.removeFromPlaylist, role: .destructive) {
+                                            store.removeTrack(track.id, from: playlist.id)
+                                        }
+                                    } label: {
+                                        Image(systemName: "ellipsis")
+                                            .foregroundStyle(palette.muted)
+                                            .frame(width: 28, height: 28)
+                                    }
                                 }
                             }
                             .padding(.horizontal, 18)
                             .padding(.vertical, 9)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                store.playTrack(track.id, queue: tracks.map(\.id))
+                                if manageMode {
+                                    if isChecked { selectedTrackIds.remove(track.id) }
+                                    else { selectedTrackIds.insert(track.id) }
+                                } else {
+                                    store.playTrack(track.id, queue: tracks.map(\.id))
+                                }
                             }
                         }
                     }

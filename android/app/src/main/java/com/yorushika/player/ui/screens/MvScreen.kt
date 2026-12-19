@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Link
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.yorushika.player.core.LocalAppStrings
+import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.MvItem
@@ -73,13 +76,18 @@ fun MvScreen(
     onSelectMv: (String) -> Unit,
     onDeleteMv: (String) -> Unit,
     onLinkTrack: (mvId: String, trackId: String?) -> Unit,
-    loadLyricsForTrack: (String) -> LyricsData?,
+    onPauseAudioForVideo: () -> Unit = {},
+    onAdjustMvLyricsOffset: (mvId: String, deltaMs: Long) -> Unit = { _, _ -> },
+    onResetMvLyricsOffset: (mvId: String) -> Unit = {},
+    onRequestImportMvLyrics: (mvId: String, LyricTrackType) -> Unit = { _, _ -> },
+    loadLyricsForMv: (String) -> LyricsData?,
 ) {
     val strings = LocalAppStrings.current
     val activeMv = state.activeMvId?.let { id -> state.mvItems.firstOrNull { it.id == id } }
         ?: state.mvItems.firstOrNull()
-    val linkedTrack = activeMv?.linkedTrackId?.let { id -> state.tracks.firstOrNull { it.id == id } }
-    val linkedLyrics = remember(linkedTrack?.id) { linkedTrack?.let { loadLyricsForTrack(it.id) } }
+    val linkedLyrics = remember(activeMv?.id, activeMv?.linkedTrackId, activeMv?.lyricsOffsetMs, state.statusMessage) {
+        activeMv?.let { loadLyricsForMv(it.id) }
+    }
     var isFullscreen by remember { mutableStateOf(false) }
 
     Column(
@@ -120,8 +128,15 @@ fun MvScreen(
             MvVideoStage(
                 mv = activeMv,
                 linkedLyrics = linkedLyrics,
+                showTranslation = state.showTranslation,
+                effectiveVolume = state.effectiveVolume,
+                audioPlayGeneration = state.audioPlayGeneration,
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = { isFullscreen = !isFullscreen },
+                onPauseAudioForVideo = onPauseAudioForVideo,
+                onAdjustOffset = { delta -> onAdjustMvLyricsOffset(activeMv.id, delta) },
+                onResetOffset = { onResetMvLyricsOffset(activeMv.id) },
+                onImportMvLyrics = { onRequestImportMvLyrics(activeMv.id, LyricTrackType.ORIGINAL) },
                 modifier = if (isFullscreen) {
                     Modifier.fillMaxSize()
                 } else {
@@ -260,8 +275,15 @@ fun MvScreen(
 private fun MvVideoStage(
     mv: MvItem,
     linkedLyrics: LyricsData?,
+    showTranslation: Boolean,
+    effectiveVolume: Float,
+    audioPlayGeneration: Long,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
+    onPauseAudioForVideo: () -> Unit,
+    onAdjustOffset: (Long) -> Unit,
+    onResetOffset: () -> Unit,
+    onImportMvLyrics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -269,6 +291,8 @@ private fun MvVideoStage(
     var isPlaying by remember(mv.id) { mutableStateOf(false) }
     var positionMs by remember(mv.id) { mutableLongStateOf(0L) }
     var durationMs by remember(mv.id) { mutableLongStateOf(180_000L) }
+    var isSeeking by remember(mv.id) { mutableStateOf(false) }
+    var dragPosMs by remember(mv.id) { mutableLongStateOf(0L) }
 
     val exoPlayer = remember(context) {
         runCatching { ExoPlayer.Builder(context).build() }.getOrNull()
@@ -280,9 +304,22 @@ private fun MvVideoStage(
         }
     }
 
+    LaunchedEffect(effectiveVolume, exoPlayer) {
+        runCatching { exoPlayer?.volume = effectiveVolume }
+    }
+
+    // D01: pause video immediately if audio player starts playing
+    LaunchedEffect(audioPlayGeneration) {
+        if (isPlaying) {
+            isPlaying = false
+            runCatching { exoPlayer?.pause() }
+        }
+    }
+
     LaunchedEffect(mv.uri, exoPlayer) {
         if (exoPlayer != null) {
             runCatching {
+                exoPlayer.volume = effectiveVolume
                 exoPlayer.setMediaItem(MediaItem.fromUri(mv.uri))
                 exoPlayer.prepare()
             }
@@ -291,15 +328,22 @@ private fun MvVideoStage(
 
     LaunchedEffect(isPlaying, exoPlayer) {
         while (isPlaying && exoPlayer != null) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (!isSeeking) {
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
             if (exoPlayer.duration > 0L) durationMs = exoPlayer.duration
-            delay(400L)
+            delay(300L)
         }
     }
 
-    val activeLyricText = linkedLyrics?.let { lyrics ->
-        val idx = LyricsParser.activeLineIndex(lyrics.lines, positionMs, lyrics.offsetMs)
-        lyrics.lines.getOrNull(idx)?.text
+    val activeLineIndex = linkedLyrics?.let { lyrics ->
+        LyricsParser.activeLineIndex(lyrics.lines, positionMs, mv.lyricsOffsetMs)
+    } ?: -1
+    val activeLyricLine = linkedLyrics?.lines?.getOrNull(activeLineIndex)
+    val activeTranslation = if (showTranslation && activeLyricLine != null) {
+        linkedLyrics?.let { LyricsParser.findMatchedText(it.translationLines, activeLyricLine.timeMs, activeLineIndex) }
+    } else {
+        null
     }
 
     Box(
@@ -339,30 +383,62 @@ private fun MvVideoStage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
-                    onClick = onToggleFullscreen,
-                    modifier = Modifier.testTag("mv_fullscreen_toggle"),
-                ) {
-                    Icon(
-                        imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        contentDescription = if (isFullscreen) strings.mvExitFullscreen else strings.mvFullscreen,
-                        tint = Color.White,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (linkedLyrics != null) {
+                        TextButton(onClick = { onAdjustOffset(-500L) }) {
+                            Text("-0.5s", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = onResetOffset, modifier = Modifier.testTag("mv_offset_reset")) {
+                            Text(
+                                "%.1fs".format(mv.lyricsOffsetMs / 1000.0),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        TextButton(onClick = { onAdjustOffset(500L) }) {
+                            Text("+0.5s", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    IconButton(onClick = onImportMvLyrics, modifier = Modifier.testTag("mv_import_lyrics")) {
+                        Icon(Icons.Rounded.FileOpen, contentDescription = strings.mvImportLyrics, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.testTag("mv_fullscreen_toggle"),
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = if (isFullscreen) strings.mvExitFullscreen else strings.mvFullscreen,
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
 
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (!activeLyricText.isNullOrBlank()) {
-                    Text(
-                        text = activeLyricText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
+                if (activeLyricLine != null && activeLyricLine.text.isNotBlank()) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.48f), RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = activeLyricLine.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (!activeTranslation.isNullOrBlank()) {
+                            Text(
+                                text = activeTranslation,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
                 Row(
@@ -371,9 +447,11 @@ private fun MvVideoStage(
                 ) {
                     IconButton(
                         onClick = {
-                            isPlaying = !isPlaying
+                            val next = !isPlaying
+                            if (next) onPauseAudioForVideo()
+                            isPlaying = next
                             runCatching {
-                                if (isPlaying) exoPlayer?.play() else exoPlayer?.pause()
+                                if (next) exoPlayer?.play() else exoPlayer?.pause()
                             }
                         },
                         modifier = Modifier.testTag("mv_play_pause"),
@@ -385,10 +463,15 @@ private fun MvVideoStage(
                         )
                     }
                     Slider(
-                        value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
+                        value = (if (isSeeking) dragPosMs else positionMs).toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
                         onValueChange = {
-                            positionMs = it.toLong()
-                            runCatching { exoPlayer?.seekTo(positionMs) }
+                            isSeeking = true
+                            dragPosMs = it.toLong()
+                        },
+                        onValueChangeFinished = {
+                            isSeeking = false
+                            positionMs = dragPosMs
+                            runCatching { exoPlayer?.seekTo(dragPosMs) }
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
                         modifier = Modifier.weight(1f),

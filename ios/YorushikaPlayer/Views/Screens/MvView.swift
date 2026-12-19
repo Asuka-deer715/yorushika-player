@@ -1,3 +1,4 @@
+import AVFoundation
 import AVKit
 import SwiftUI
 import YorushikaCore
@@ -8,10 +9,25 @@ struct MvView: View {
     @Bindable var store: YorushikaAppStore
     let onBack: () -> Void
     let onImportMv: () -> Void
+    let onImportMvLyrics: (String) -> Void
     @State private var avPlayer: AVPlayer?
+    @State private var timeObserver: Any?
+    @State private var mvPositionSeconds: Double = 0
 
     var body: some View {
         let activeMv = store.activeMvId.flatMap { id in store.mvItems.first { $0.id == id } } ?? store.mvItems.first
+        let activeLyrics = activeMv.flatMap { store.loadLyricsForMv($0) }
+        let activeLineIdx: Int? = activeLyrics.flatMap { lyrics in
+            LyricsParser.activeLineIndex(in: lyrics.lines, positionSeconds: mvPositionSeconds, offsetSeconds: activeMv?.lyricsOffsetSeconds ?? 0)
+        }
+        let activeLine: LyricLine? = {
+            guard let lyrics = activeLyrics, let idx = activeLineIdx, idx >= 0, idx < lyrics.lines.count else { return nil }
+            return lyrics.lines[idx]
+        }()
+        let activeTranslation: String? = {
+            guard store.showTranslation, let lyrics = activeLyrics, let idx = activeLineIdx, let line = activeLine else { return nil }
+            return LyricsParser.findMatchedText(in: lyrics.translationLines, targetTimeSeconds: line.timeSeconds, fallbackIndex: idx)
+        }()
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -40,26 +56,69 @@ struct MvView: View {
                 }
 
                 if let activeMv {
-                    ZStack(alignment: .bottom) {
-                        VideoPlayer(player: avPlayer)
-                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .onAppear { loadVideo(activeMv) }
-                            .onChange(of: activeMv.id) { _, _ in loadVideo(activeMv) }
-                            .onDisappear { avPlayer?.pause() }
+                    VStack(spacing: 8) {
+                        ZStack(alignment: .bottom) {
+                            VideoPlayer(player: avPlayer)
+                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .onAppear { loadVideo(activeMv) }
+                                .onChange(of: activeMv.id) { _, _ in loadVideo(activeMv) }
+                                .onChange(of: store.audioPlayGeneration) { _, _ in
+                                    // D01: immediately pause MV if main audio starts playing
+                                    avPlayer?.pause()
+                                }
+                                .onChange(of: store.effectiveVolume) { _, newVol in
+                                    avPlayer?.volume = newVol
+                                }
+                                .onDisappear { tearDownPlayer() }
 
-                        if let linkedId = activeMv.linkedTrackId,
-                           let lyrics = store.lyricsByTrackId[linkedId],
-                           let firstLine = lyrics.lines.first?.text {
-                            Text(firstLine)
-                                .font(.caption)
-                                .foregroundStyle(.white)
+                            if let line = activeLine, !line.text.isEmpty {
+                                VStack(spacing: 2) {
+                                    Text(line.text)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.white)
+                                        .multilineTextAlignment(.center)
+                                    if let trans = activeTranslation, !trans.isEmpty {
+                                        Text(trans)
+                                            .font(.caption2)
+                                            .foregroundStyle(.white.opacity(0.82))
+                                            .multilineTextAlignment(.center)
+                                    }
+                                }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(.black.opacity(0.5))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .padding(.bottom, 10)
+                                .padding(.vertical, 5)
+                                .background(.black.opacity(0.55))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .padding(.bottom, 12)
+                            }
                         }
+
+                        // G05 & G11: independent MV lyrics timing offset + MV-specific LRC import
+                        HStack(spacing: 10) {
+                            if activeLyrics != nil {
+                                Button("-0.5s") { store.adjustMvLyricsOffset(mvId: activeMv.id, by: -0.5) }
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(palette.primary)
+                                Button("\(String(format: "%.1fs", activeMv.lyricsOffsetSeconds)) · \(strings.tapResetZero)") {
+                                    store.resetMvLyricsOffset(mvId: activeMv.id)
+                                }
+                                .font(.caption)
+                                .foregroundStyle(palette.muted)
+                                Button("+0.5s") { store.adjustMvLyricsOffset(mvId: activeMv.id, by: 0.5) }
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(palette.primary)
+                            }
+                            Spacer()
+                            Button {
+                                onImportMvLyrics(activeMv.id)
+                            } label: {
+                                Label(strings.mvImportLyrics, systemImage: "doc.badge.plus")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(palette.primary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 4)
                     }
                 }
 
@@ -119,13 +178,36 @@ struct MvView: View {
         }
     }
 
+    private func tearDownPlayer() {
+        if let token = timeObserver, let player = avPlayer {
+            player.removeTimeObserver(token)
+        }
+        timeObserver = nil
+        avPlayer?.pause()
+    }
+
     private func loadVideo(_ mv: MvItem) {
+        tearDownPlayer()
+        mvPositionSeconds = 0
         var stale = false
         let resolvedURL: URL? = mv.bookmarkData.flatMap {
             try? URL(resolvingBookmarkData: $0, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
         } ?? URL(string: mv.filePath)
         guard let url = resolvedURL else { return }
         _ = url.startAccessingSecurityScopedResource()
-        avPlayer = AVPlayer(url: url)
+        let player = AVPlayer(url: url)
+        player.volume = store.effectiveVolume
+        let interval = CMTime(seconds: 0.25, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+            let s = time.seconds
+            if s.isFinite && s >= 0 {
+                mvPositionSeconds = s
+            }
+            if player.timeControlStatus == .playing && store.isPlaying {
+                // D01: pause main audio whenever MV starts playing
+                store.pauseForVideo()
+            }
+        }
+        avPlayer = player
     }
 }
