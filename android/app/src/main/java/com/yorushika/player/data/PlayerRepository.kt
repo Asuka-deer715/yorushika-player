@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.CatalogViewMode
+import com.yorushika.player.core.CustomHomeCover
 import com.yorushika.player.core.GalleryItem
 import com.yorushika.player.core.GalleryRoom
 import com.yorushika.player.core.LyricBookmark
@@ -13,10 +14,12 @@ import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.MvItem
+import com.yorushika.player.core.OnlineLinkPlatform
 import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlaybackScene
 import com.yorushika.player.core.Playlist
+import com.yorushika.player.core.SavedOnlineLink
 import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.StoryData
 import com.yorushika.player.core.StoryUnlockRecord
@@ -95,6 +98,22 @@ interface PlayerRepository {
     fun saveSeekThumbPreset(preset: SeekThumbPreset) = Unit
     fun loadSeekCustomColors(): Pair<String, String> = "" to ""
     fun saveSeekCustomColors(playedHex: String, remainingHex: String) = Unit
+
+    // Wave 3B persistence
+    fun loadDefaultArtistPrefix(): String = "ヨルシカ"
+    fun saveDefaultArtistPrefix(prefix: String) = Unit
+    fun loadHomeCoverCarouselEnabled(): Boolean = true
+    fun saveHomeCoverCarouselEnabled(enabled: Boolean) = Unit
+    fun loadHiddenHomeCoverIds(): Set<String> = emptySet()
+    fun saveHiddenHomeCoverIds(ids: Set<String>) = Unit
+    fun loadCustomHomeCovers(): List<CustomHomeCover> = emptyList()
+    fun saveCustomHomeCovers(covers: List<CustomHomeCover>) = Unit
+    fun loadUserAvatarUri(): String = ""
+    fun saveUserAvatarUri(uri: String) = Unit
+    fun loadUserDisplayName(): String = "Yorushika"
+    fun saveUserDisplayName(name: String) = Unit
+    fun loadSavedOnlineLinks(): List<SavedOnlineLink> = emptyList()
+    fun saveSavedOnlineLinks(links: List<SavedOnlineLink>) = Unit
 }
 
 internal fun normalizeLyricsCacheKey(artist: String, title: String): String {
@@ -142,6 +161,13 @@ class InMemoryPlayerRepository(
     private var theme451Unlocked = false
     private var seekThumbPreset = SeekThumbPreset.DEFAULT_DOT
     private var seekCustomColors: Pair<String, String> = "" to ""
+    private var defaultArtistPrefix = "ヨルシカ"
+    private var homeCoverCarouselEnabled = true
+    private var hiddenHomeCoverIds: Set<String> = emptySet()
+    private var customHomeCovers: List<CustomHomeCover> = emptyList()
+    private var userAvatarUri = ""
+    private var userDisplayName = "Yorushika"
+    private var savedOnlineLinks: List<SavedOnlineLink> = emptyList()
 
     override fun loadTracks(): List<MediaTrack> = tracks.values.sortedBy { it.addedAtMs }
     override fun upsertTrack(track: MediaTrack) { tracks[track.id] = track }
@@ -233,6 +259,20 @@ class InMemoryPlayerRepository(
     override fun saveSeekCustomColors(playedHex: String, remainingHex: String) {
         seekCustomColors = playedHex to remainingHex
     }
+    override fun loadDefaultArtistPrefix(): String = defaultArtistPrefix
+    override fun saveDefaultArtistPrefix(prefix: String) { defaultArtistPrefix = prefix }
+    override fun loadHomeCoverCarouselEnabled(): Boolean = homeCoverCarouselEnabled
+    override fun saveHomeCoverCarouselEnabled(enabled: Boolean) { homeCoverCarouselEnabled = enabled }
+    override fun loadHiddenHomeCoverIds(): Set<String> = hiddenHomeCoverIds
+    override fun saveHiddenHomeCoverIds(ids: Set<String>) { hiddenHomeCoverIds = ids }
+    override fun loadCustomHomeCovers(): List<CustomHomeCover> = customHomeCovers
+    override fun saveCustomHomeCovers(covers: List<CustomHomeCover>) { customHomeCovers = covers }
+    override fun loadUserAvatarUri(): String = userAvatarUri
+    override fun saveUserAvatarUri(uri: String) { userAvatarUri = uri }
+    override fun loadUserDisplayName(): String = userDisplayName
+    override fun saveUserDisplayName(name: String) { userDisplayName = name }
+    override fun loadSavedOnlineLinks(): List<SavedOnlineLink> = savedOnlineLinks
+    override fun saveSavedOnlineLinks(links: List<SavedOnlineLink>) { savedOnlineLinks = links }
 }
 
 class SqlitePlayerRepository(context: Context) :
@@ -886,6 +926,102 @@ class SqlitePlayerRepository(context: Context) :
     override fun saveSeekCustomColors(playedHex: String, remainingHex: String) {
         setPref("seek_played_color", playedHex.trim())
         setPref("seek_remaining_color", remainingHex.trim())
+    }
+
+    override fun loadDefaultArtistPrefix(): String =
+        getPref("default_artist_prefix")?.takeIf { it.isNotBlank() } ?: "ヨルシカ"
+
+    override fun saveDefaultArtistPrefix(prefix: String) =
+        setPref("default_artist_prefix", prefix.trim().ifEmpty { "ヨルシカ" })
+
+    override fun loadHomeCoverCarouselEnabled(): Boolean =
+        getPref("home_cover_carousel_enabled")?.toBooleanStrictOrNull() ?: true
+
+    override fun saveHomeCoverCarouselEnabled(enabled: Boolean) =
+        setPref("home_cover_carousel_enabled", enabled.toString())
+
+    override fun loadHiddenHomeCoverIds(): Set<String> = loadStringSetPref("hidden_home_cover_ids")
+
+    override fun saveHiddenHomeCoverIds(ids: Set<String>) = saveStringSetPref("hidden_home_cover_ids", ids)
+
+    override fun loadCustomHomeCovers(): List<CustomHomeCover> {
+        val raw = getPref("custom_home_covers") ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    val uri = obj.optString("imageUri").trim()
+                    if (id.isNotEmpty() && uri.isNotEmpty()) {
+                        add(CustomHomeCover(id = id, imageUri = uri, title = obj.optString("title")))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    override fun saveCustomHomeCovers(covers: List<CustomHomeCover>) {
+        val arr = JSONArray()
+        covers.forEach {
+            arr.put(JSONObject().put("id", it.id).put("imageUri", it.imageUri).put("title", it.title))
+        }
+        setPref("custom_home_covers", arr.toString())
+    }
+
+    override fun loadUserAvatarUri(): String = getPref("user_avatar_uri").orEmpty()
+
+    override fun saveUserAvatarUri(uri: String) = setPref("user_avatar_uri", uri.trim())
+
+    override fun loadUserDisplayName(): String =
+        getPref("user_display_name")?.takeIf { it.isNotBlank() } ?: "Yorushika"
+
+    override fun saveUserDisplayName(name: String) =
+        setPref("user_display_name", name.trim().ifEmpty { "Yorushika" })
+
+    override fun loadSavedOnlineLinks(): List<SavedOnlineLink> {
+        val raw = getPref("saved_online_links") ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val key = obj.optString("key").trim()
+                    val plat = runCatching { OnlineLinkPlatform.valueOf(obj.optString("platform")) }.getOrNull() ?: continue
+                    val remoteId = obj.optString("remoteId").trim()
+                    val url = obj.optString("url").trim()
+                    if (key.isEmpty() || remoteId.isEmpty() || url.isEmpty()) continue
+                    add(
+                        SavedOnlineLink(
+                            key = key,
+                            platform = plat,
+                            remoteId = remoteId,
+                            url = url,
+                            title = obj.optString("title").ifBlank { remoteId },
+                            part = obj.optInt("part", 1).coerceAtLeast(1),
+                            addedAtMs = obj.optLong("addedAtMs", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    override fun saveSavedOnlineLinks(links: List<SavedOnlineLink>) {
+        val arr = JSONArray()
+        links.forEach {
+            arr.put(
+                JSONObject()
+                    .put("key", it.key)
+                    .put("platform", it.platform.name)
+                    .put("remoteId", it.remoteId)
+                    .put("url", it.url)
+                    .put("title", it.title)
+                    .put("part", it.part)
+                    .put("addedAtMs", it.addedAtMs),
+            )
+        }
+        setPref("saved_online_links", arr.toString())
     }
 
     private fun loadStringSetPref(key: String): Set<String> {

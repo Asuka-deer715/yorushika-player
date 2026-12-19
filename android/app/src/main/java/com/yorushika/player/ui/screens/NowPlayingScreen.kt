@@ -114,8 +114,8 @@ fun NowPlayingScreen(
     onToggleMute: () -> Unit = {},
     onPlayFromQueue: (String) -> Unit = {},
     onBookmarkActiveLine: (String, Long) -> Unit = { _, _ -> },
-    onSearchOnlineLyrics: () -> Unit = {},
-    onApplyOnlineLyric: (OnlineLyricCandidate) -> Unit = {},
+    onSearchOnlineLyrics: (String?) -> Unit = {},
+    onApplyOnlineLyric: (OnlineLyricCandidate, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onExportLyricCard: (List<String>) -> Unit = {},
     onCyclePlaybackScene: () -> Unit = {},
     onOpenLinkedMv: (String) -> Unit = {},
@@ -135,6 +135,8 @@ fun NowPlayingScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showVolumeBar by remember { mutableStateOf(false) }
     var showImportTrackDialog by remember { mutableStateOf(false) }
+    var showOnlineLyricPanel by remember(track?.id) { mutableStateOf(false) }
+    var onlineLyricKeyword by remember(track?.id) { mutableStateOf(track?.title.orEmpty()) }
     var isSeeking by remember(track?.id) { mutableStateOf(false) }
     var dragPositionMs by remember(track?.id) { mutableLongStateOf(state.positionMs) }
 
@@ -290,7 +292,12 @@ fun NowPlayingScreen(
                             )
                         }
                         IconButton(
-                            onClick = onSearchOnlineLyrics,
+                            onClick = {
+                                showOnlineLyricPanel = !showOnlineLyricPanel
+                                if (showOnlineLyricPanel && state.onlineLyricResults.isEmpty()) {
+                                    onSearchOnlineLyrics(onlineLyricKeyword.ifBlank { null })
+                                }
+                            },
                             enabled = track != null && !state.onlineLyricLoading,
                             modifier = Modifier.testTag("now_playing_search_online_lyrics"),
                         ) {
@@ -306,7 +313,7 @@ fun NowPlayingScreen(
                     }
                 }
 
-            if (state.onlineLyricResults.isNotEmpty()) {
+            if (showOnlineLyricPanel || state.onlineLyricResults.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -314,29 +321,66 @@ fun NowPlayingScreen(
                         .fillMaxWidth()
                         .padding(vertical = 6.dp),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(strings.onlineLyricsCandidates, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        state.onlineLyricResults.take(3).forEach { candidate ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onApplyOnlineLyric(candidate) }
-                                    .padding(vertical = 6.dp)
-                                    .testTag("online_lyric_candidate_${candidate.id}"),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "${candidate.title} · ${candidate.artist}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = if (candidate.syncedLrc.isNotBlank()) strings.syncedTag else strings.plainTag,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = onlineLyricKeyword,
+                                onValueChange = { onlineLyricKeyword = it },
+                                placeholder = { Text(strings.lyricsSearchKeywordHint) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("online_lyric_keyword_input"),
+                            )
+                            TextButton(
+                                onClick = { onSearchOnlineLyrics(onlineLyricKeyword.ifBlank { null }) },
+                                enabled = !state.onlineLyricLoading,
+                                modifier = Modifier.testTag("online_lyric_keyword_search"),
+                            ) { Text(strings.search) }
+                        }
+                        if (state.onlineLyricResults.isNotEmpty()) {
+                            Text(strings.onlineLyricsCandidates, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            state.onlineLyricResults.take(4).forEach { candidate ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .testTag("online_lyric_candidate_${candidate.id}"),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "${candidate.title} · ${candidate.artist}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = if (candidate.syncedLrc.isNotBlank()) strings.syncedTag else strings.plainTag,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (candidate.syncedLrc.isNotBlank() || candidate.plainLyrics.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = { onApplyOnlineLyric(candidate, true, false) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier.testTag("online_lyric_apply_lrc_${candidate.id}"),
+                                            ) { Text(strings.applyLyricsOnlyAction, style = MaterialTheme.typography.labelSmall) }
+                                        }
+                                        if (candidate.coverUrl.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = { onApplyOnlineLyric(candidate, false, true) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier.testTag("online_lyric_apply_cover_${candidate.id}"),
+                                            ) { Text(strings.applyCoverOnlyAction, style = MaterialTheme.typography.labelSmall) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

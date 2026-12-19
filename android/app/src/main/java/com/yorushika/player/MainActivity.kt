@@ -26,8 +26,11 @@ import com.yorushika.player.ui.theme.coverDrawableForKey
 import java.io.File
 import java.io.FileOutputStream
 import com.yorushika.player.data.AndroidKeystoreCredentialStore
+import com.yorushika.player.data.AudioFileCache
 import com.yorushika.player.data.audioAccessible
 import com.yorushika.player.data.SqlitePlayerRepository
+import com.yorushika.player.data.saveCroppedSquareImage
+import com.yorushika.player.data.scanAudioDocumentTree
 import com.yorushika.player.playback.PlaybackEngine
 import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.playback.YorushikaPlaybackService
@@ -95,6 +98,44 @@ class MainActivity : ComponentActivity() {
             resolveDisplayName(uri) to uri.toString()
         }
         playerController.importMvVideos(imported)
+    }
+
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        playerController.setFolderScanning(true)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val scan = scanAudioDocumentTree(treeUri)
+            val newIds = playerController.importScannedFolder(scan.files, scan.failedFolders)
+            if (newIds.isNotEmpty()) {
+                playerController.autoEnrichTracks(newIds)
+            }
+        }
+    }
+
+    private val avatarPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            val saved = saveCroppedSquareImage(uri, "user_avatar_${System.currentTimeMillis()}.jpg", maxSizePx = 512)
+            if (!saved.isNullOrBlank()) {
+                playerController.setUserAvatar(saved)
+            }
+        }
+    }
+
+    private val homeCoverPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            val saved = uris.mapNotNull { uri ->
+                val path = saveCroppedSquareImage(uri, "hc_${System.currentTimeMillis()}_${uri.hashCode()}.jpg", maxSizePx = 720)
+                if (path != null) path to resolveDisplayName(uri).substringBeforeLast('.') else null
+            }
+            if (saved.isNotEmpty()) {
+                playerController.addCustomHomeCovers(saved)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -211,10 +252,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         val credentialStore = AndroidKeystoreCredentialStore(this)
+        val audioCache = AudioFileCache(File(cacheDir, "audio_cache"))
         playerController = PlayerController(
             repository = repository,
             engine = engine,
             credentialStore = credentialStore,
+            audioFileCache = audioCache,
         )
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -284,6 +327,9 @@ class MainActivity : ComponentActivity() {
             YorushikaApp(
                 controller = playerController,
                 onRequestImportAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                onRequestImportFolder = { folderPicker.launch(null) },
+                onRequestPickAvatar = { avatarPicker.launch(arrayOf("image/*")) },
+                onRequestPickHomeCovers = { homeCoverPicker.launch(arrayOf("image/*")) },
                 onRequestImportLyrics = { trackType ->
                     pendingMvLyricsId = null
                     pendingLyricTrackType = trackType

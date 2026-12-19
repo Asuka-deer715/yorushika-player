@@ -1,14 +1,19 @@
 package com.yorushika.player.online
 
+import com.yorushika.player.core.MemberStatus
 import com.yorushika.player.core.OnlineAccountState
 import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaybackResolution
+import com.yorushika.player.core.OnlinePlaylistCategory
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.OnlineTrackLyrics
+import com.yorushika.player.core.OnlineTrackMatcher
+import com.yorushika.player.core.QrLoginMode
 import com.yorushika.player.core.QrLoginSession
 import com.yorushika.player.core.QrLoginStatus
 import com.yorushika.player.core.QrPollResult
+import com.yorushika.player.core.WechatQrParser
 import com.yorushika.player.data.SecureCredentialStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,6 +30,15 @@ data class NeteaseAccountProfile(
     val userId: Long,
     val nickname: String,
     val vipType: Int,
+)
+
+data class AccountVerificationResult(
+    val platform: OnlinePlatform,
+    val loggedIn: Boolean,
+    val nickname: String = "",
+    val userId: String = "",
+    val memberStatus: MemberStatus = MemberStatus.UNKNOWN,
+    val statusError: String = "",
 )
 
 data class HttpRawResponse(
@@ -49,9 +63,13 @@ interface OnlineMusicService {
     fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary?
     fun resolveStreamUrl(track: OnlineTrack): String?
     fun fetchTrackLyrics(track: OnlineTrack): OnlineTrackLyrics? = null
+    fun fetchSingleTrack(platform: OnlinePlatform, remoteId: String): OnlineTrack? = null
     fun verifyNeteaseAccount(): NeteaseAccountProfile? = null
+    fun verifyAccountStatus(platform: OnlinePlatform): AccountVerificationResult? = null
     fun fetchNeteaseUserPlaylists(userId: Long): List<OnlinePlaylistSummary> = emptyList()
+    fun fetchUserPlaylists(platform: OnlinePlatform): List<OnlinePlaylistSummary> = emptyList()
     fun createQrLogin(platform: OnlinePlatform): QrLoginSession? = null
+    fun createQrLogin(platform: OnlinePlatform, mode: QrLoginMode): QrLoginSession? = createQrLogin(platform)
     fun pollQrLogin(session: QrLoginSession): QrPollResult = QrPollResult(QrLoginStatus.ERROR)
 }
 
@@ -154,28 +172,219 @@ class MultiPlatformOnlineMusicService(
         val cookie = credentialStore.loadCookie(OnlinePlatform.NETEASE)
         val payload = JSONObject().put("uid", userId).put("limit", 100).put("offset", 0)
         val body = eapiPost("/api/user/playlist", payload, cookie) ?: return emptyList()
-        return runCatching {
-            val arr = JSONObject(body).optJSONArray("playlist") ?: return emptyList()
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val pl = arr.getJSONObject(i)
-                    val id = pl.optLong("id", 0L)
-                    if (id <= 0L) continue
-                    add(
-                        OnlinePlaylistSummary(
-                            id = "netease_pl:$id",
-                            platform = OnlinePlatform.NETEASE,
-                            remoteId = id.toString(),
-                            name = pl.optString("name", "网易云歌单 #$id"),
-                            creator = pl.optJSONObject("creator")?.optString("nickname").orEmpty(),
-                            coverUrl = normalizeImageUrl(pl.optString("coverImgUrl")),
-                            trackCount = pl.optInt("trackCount", 0),
-                            tracks = emptyList(),
-                        ),
-                    )
+        return parseNeteaseUserPlaylistsJson(body, userId)
+    }
+
+    override fun verifyAccountStatus(platform: OnlinePlatform): AccountVerificationResult {
+        val cookie = credentialStore.loadCookie(platform)
+        if (cookie.isBlank()) {
+            return AccountVerificationResult(platform = platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+        }
+        val customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
+        return when (platform) {
+            OnlinePlatform.NETEASE -> {
+                val body = if (customBase.isNotEmpty()) {
+                    httpGet("$customBase/login/status", mapOf("Cookie" to cookie, "User-Agent" to DESKTOP_UA))
+                } else {
+                    eapiPost("/api/nuser/account/get", JSONObject(), cookie)
+                } ?: return AccountVerificationResult(
+                    platform = platform,
+                    loggedIn = false,
+                    memberStatus = MemberStatus.UNKNOWN,
+                    statusError = "账号状态暂无法确认",
+                )
+                runCatching {
+                    val root = JSONObject(body)
+                    val container = root.optJSONObject("data") ?: root
+                    val account = container.optJSONObject("account")
+                    val profile = container.optJSONObject("profile")
+                    val uid = account?.optLong("id", 0L)?.takeIf { it > 0L }
+                        ?: profile?.optLong("userId", 0L) ?: 0L
+                    if (uid <= 0L) {
+                        AccountVerificationResult(platform = platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+                    } else {
+                        val nick = profile?.optString("nickname").orEmpty().ifBlank { "网易云用户 #$uid" }
+                        val vipType = profile?.optInt("vipType", account?.optInt("vipType", 0) ?: 0)
+                            ?: account?.optInt("vipType", 0) ?: 0
+                        AccountVerificationResult(
+                            platform = platform,
+                            loggedIn = true,
+                            nickname = nick,
+                            userId = uid.toString(),
+                            memberStatus = if (vipType > 0) MemberStatus.YES else MemberStatus.NO,
+                        )
+                    }
+                }.getOrElse {
+                    AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
                 }
             }
-        }.getOrDefault(emptyList())
+
+            OnlinePlatform.QQ -> {
+                if (customBase.isNotEmpty()) {
+                    val headers = mapOf("Cookie" to cookie, "X-QQ-Session" to cookie, "User-Agent" to DESKTOP_UA)
+                    val statusBody = httpGet("$customBase/login/status", headers)
+                        ?: return AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                    val vipBody = httpGet("$customBase/user/vip", headers)
+                    val member = vipBody?.let(::parseQqMemberStatus) ?: MemberStatus.UNKNOWN
+                    return runCatching {
+                        val root = JSONObject(statusBody)
+                        val profile = root.optJSONObject("data")?.optJSONObject("profile")
+                        if (profile != null) {
+                            val nick = profile.optString("nick").ifBlank { profile.optString("nickname", "QQ 音乐用户") }
+                            val uin = profile.optString("uin").ifBlank { extractCookieValue(cookie, "uin").removePrefix("o") }
+                            AccountVerificationResult(platform, loggedIn = true, nickname = nick, userId = uin, memberStatus = member)
+                        } else {
+                            AccountVerificationResult(platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+                        }
+                    }.getOrElse {
+                        AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                    }
+                }
+                val uin = extractCookieValue(cookie, "uin")
+                    .ifBlank { extractCookieValue(cookie, "p_uin") }
+                    .removePrefix("o")
+                val hasKey = extractCookieValue(cookie, "qm_keyst").isNotBlank() ||
+                    extractCookieValue(cookie, "p_skey").isNotBlank()
+                if (uin.isBlank() || !hasKey) {
+                    return AccountVerificationResult(platform = platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+                }
+                val url = "https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=$uin&reqfrom=1&reqtype=0&format=json"
+                val body = httpGet(url, mapOf("Referer" to "https://y.qq.com/", "Cookie" to cookie, "User-Agent" to DESKTOP_UA))
+                    ?: return AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                runCatching {
+                    val data = JSONObject(body).optJSONObject("data")
+                    val creator = data?.optJSONObject("creator")
+                    if (creator != null) {
+                        val nick = creator.optString("nick").ifBlank { "QQ 音乐用户" }
+                        val member = parseQqMemberStatus(body)
+                        AccountVerificationResult(platform, loggedIn = true, nickname = nick, userId = uin, memberStatus = member)
+                    } else {
+                        AccountVerificationResult(platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+                    }
+                }.getOrElse {
+                    AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                }
+            }
+
+            OnlinePlatform.KUGOU -> {
+                val headers = mapOf("Cookie" to cookie, "Referer" to "https://www.kugou.com/", "User-Agent" to DESKTOP_UA)
+                if (customBase.isNotEmpty()) {
+                    val detailBody = httpGet("$customBase/user/detail", headers)
+                        ?: return AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                    val vipBody = httpGet("$customBase/user/vip/detail", headers)
+                    val member = vipBody?.let(::parseKugouMemberStatus) ?: MemberStatus.UNKNOWN
+                    return runCatching {
+                        val d = JSONObject(detailBody).optJSONObject("data")
+                        if (d != null) {
+                            val nick = d.optString("nickname").ifBlank { d.optString("nick_name", "酷狗用户") }
+                            val uid = d.optString("userid").ifBlank { extractCookieValue(cookie, "userid") }
+                            AccountVerificationResult(platform, loggedIn = true, nickname = nick, userId = uid, memberStatus = member)
+                        } else {
+                            AccountVerificationResult(platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+                        }
+                    }.getOrElse {
+                        AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                    }
+                }
+                val token = extractCookieValue(cookie, "token")
+                val uid = extractCookieValue(cookie, "userid")
+                if (token.isBlank() || uid.isBlank()) {
+                    return AccountVerificationResult(platform = platform, loggedIn = false, memberStatus = MemberStatus.UNKNOWN)
+                }
+                val body = httpGet("http://mobilecdn.kugou.com/api/v3/user/info?userid=$uid&format=json", headers)
+                    ?: return AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                runCatching {
+                    val d = JSONObject(body).optJSONObject("data")
+                    val nick = d?.optString("nickname").orEmpty().ifBlank { "酷狗用户 #$uid" }
+                    val member = parseKugouMemberStatus(body)
+                    AccountVerificationResult(platform, loggedIn = true, nickname = nick, userId = uid, memberStatus = member)
+                }.getOrElse {
+                    AccountVerificationResult(platform = platform, loggedIn = false, statusError = "账号状态暂无法确认")
+                }
+            }
+        }
+    }
+
+    override fun fetchUserPlaylists(platform: OnlinePlatform): List<OnlinePlaylistSummary> {
+        val cookie = credentialStore.loadCookie(platform)
+        if (cookie.isBlank()) return emptyList()
+        val customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
+        return when (platform) {
+            OnlinePlatform.NETEASE -> {
+                val profile = verifyNeteaseAccount() ?: return emptyList()
+                fetchNeteaseUserPlaylists(profile.userId)
+            }
+            OnlinePlatform.QQ -> {
+                val headers = mapOf("Referer" to "https://y.qq.com/", "Cookie" to cookie, "X-QQ-Session" to cookie, "User-Agent" to DESKTOP_UA)
+                if (customBase.isNotEmpty()) {
+                    val body = httpGet("$customBase/user/playlist", headers) ?: return emptyList()
+                    val likedBody = httpGet("$customBase/user/liked-songs?offset=0&limit=1", headers)
+                    return parseQqUserPlaylistsJson(body, likedBody)
+                }
+                val uin = extractCookieValue(cookie, "uin").ifBlank { extractCookieValue(cookie, "p_uin") }.removePrefix("o")
+                if (uin.isBlank()) return emptyList()
+                val url = "https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=$uin&reqfrom=1&reqtype=0&format=json"
+                val body = httpGet(url, headers) ?: return emptyList()
+                parseQqUserPlaylistsJson(body, null)
+            }
+            OnlinePlatform.KUGOU -> {
+                val headers = mapOf("Referer" to "https://www.kugou.com/", "Cookie" to cookie, "User-Agent" to DESKTOP_UA)
+                val myUid = extractCookieValue(cookie, "userid")
+                val url = if (customBase.isNotEmpty()) {
+                    "$customBase/user/playlist?pagesize=100"
+                } else {
+                    "https://gateway.kugou.com/v7/get_all_list?userid=$myUid&pagesize=100"
+                }
+                val body = httpGet(url, headers) ?: return emptyList()
+                parseKugouUserPlaylistsJson(body, myUid)
+            }
+        }
+    }
+
+    override fun fetchSingleTrack(platform: OnlinePlatform, remoteId: String): OnlineTrack? {
+        val cleanId = remoteId.trim()
+        if (cleanId.isEmpty()) return null
+        val cookie = credentialStore.loadCookie(platform)
+        val customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
+        return when (platform) {
+            OnlinePlatform.NETEASE -> fetchNeteaseSongsByIds(listOf(cleanId), cookie, customBase).firstOrNull()
+            OnlinePlatform.QQ -> {
+                val reqJson = JSONObject().put(
+                    "songinfo",
+                    JSONObject()
+                        .put("module", "music.pf_song_detail_svr")
+                        .put("method", "get_song_detail_yqq")
+                        .put("param", JSONObject().put("song_mid", cleanId)),
+                ).toString()
+                val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?data=${URLEncoder.encode(reqJson, "UTF-8")}"
+                val body = httpGet(url, mapOf("Referer" to "https://y.qq.com/", "Cookie" to cookie, "User-Agent" to DESKTOP_UA))
+                    ?: return null
+                runCatching {
+                    val info = JSONObject(body).optJSONObject("songinfo")?.optJSONObject("data")?.optJSONObject("track_info")
+                        ?: return null
+                    val name = info.optString("name").ifBlank { info.optString("title") }.trim()
+                    if (name.isEmpty()) return null
+                    val singers = info.optJSONArray("singer")
+                    val artist = if (singers != null && singers.length() > 0) {
+                        (0 until singers.length()).joinToString(" / ") { singers.getJSONObject(it).optString("name") }
+                    } else {
+                        "ヨルシカ"
+                    }
+                    val albumObj = info.optJSONObject("album")
+                    OnlineTrack(
+                        id = "qq:$cleanId",
+                        platform = OnlinePlatform.QQ,
+                        remoteId = cleanId,
+                        title = name,
+                        artist = artist.ifBlank { "ヨルシカ" },
+                        album = albumObj?.optString("name").orEmpty(),
+                        durationMs = info.optLong("interval", 240L) * 1000L,
+                        coverUrl = qqAlbumCoverUrl(albumObj?.optString("mid")),
+                    )
+                }.getOrNull()
+            }
+            OnlinePlatform.KUGOU -> null
+        }
     }
 
     override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary? {
@@ -392,13 +601,7 @@ class MultiPlatformOnlineMusicService(
                     eapiPost("/api/song/enhance/player/url/v1", payload, cookie)
                 } ?: return null
 
-                runCatching {
-                    val data = JSONObject(body).optJSONArray("data") ?: return null
-                    if (data.length() == 0) return null
-                    val item = data.getJSONObject(0)
-                    val url = item.optString("url")
-                    if (url.startsWith("http://") || url.startsWith("https://")) url else null
-                }.getOrNull()
+                extractNeteasePlayableUrl(body, track.durationMs)
             }
             OnlinePlatform.QQ -> {
                 if (customBase.isNotEmpty()) {
@@ -438,7 +641,10 @@ class MultiPlatformOnlineMusicService(
                     val dataObj = JSONObject(body).optJSONObject("req_0")?.optJSONObject("data") ?: return null
                     val sip = dataObj.optJSONArray("sip")?.optString(0)?.takeIf { it.startsWith("http") }
                         ?: "https://ws.stream.qqmusic.qq.com/"
-                    val purl = dataObj.optJSONArray("midurlinfo")?.optJSONObject(0)?.optString("purl").orEmpty()
+                    val info = dataObj.optJSONArray("midurlinfo")?.optJSONObject(0) ?: return null
+                    val isTry = info.optInt("is_try", 0) == 1 || info.optInt("try_begin", 0) > 0
+                    if (OnlineTrackMatcher.isTrialStream(0L, track.durationMs, isExplicitTryFlag = isTry)) return null
+                    val purl = info.optString("purl").orEmpty()
                     if (purl.isNotBlank()) "$sip$purl" else null
                 }.getOrNull()
             }
@@ -456,6 +662,9 @@ class MultiPlatformOnlineMusicService(
                 val body = httpGet(url, headers) ?: return null
                 runCatching {
                     val obj = JSONObject(body)
+                    val isTry = obj.optInt("is_try", 0) == 1 || obj.optInt("privilege", 0) == 10 && obj.optLong("timeLength", 0L) in 1L..45L
+                    val returnedMs = obj.optLong("timeLength", 0L) * 1000L
+                    if (OnlineTrackMatcher.isTrialStream(returnedMs, track.durationMs, isExplicitTryFlag = isTry)) return null
                     obj.optString("url").takeIf { it.startsWith("http") }
                         ?: obj.optJSONArray("url")?.optString(0)?.takeIf { it.startsWith("http") }
                 }.getOrNull()
@@ -463,56 +672,230 @@ class MultiPlatformOnlineMusicService(
         }
     }
 
-    override fun createQrLogin(platform: OnlinePlatform): QrLoginSession? = when (platform) {
-        OnlinePlatform.NETEASE -> {
-            val raw = eapiPostRaw("/api/login/qrcode/unikey", JSONObject().put("type", 1), "") ?: return null
-            val unikey = runCatching { JSONObject(raw.bodyText).optString("unikey") }.getOrDefault("")
-            if (unikey.isBlank()) null else QrLoginSession(
-                platform = OnlinePlatform.NETEASE,
-                sessionKey = unikey,
-                qrUrl = "https://music.163.com/login?codekey=$unikey",
-                status = QrLoginStatus.WAITING_SCAN,
-            )
+    override fun createQrLogin(platform: OnlinePlatform): QrLoginSession? =
+        createQrLogin(platform, QrLoginMode.DEFAULT)
+
+    override fun createQrLogin(platform: OnlinePlatform, mode: QrLoginMode): QrLoginSession? {
+        if (mode == QrLoginMode.WECHAT && (platform == OnlinePlatform.QQ || platform == OnlinePlatform.KUGOU)) {
+            return createWechatQrLogin(platform)
         }
-        OnlinePlatform.QQ -> {
-            val rand = Math.random()
-            val url = "https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=$rand&daid=383&pt_3rd_aid=100497308"
-            val raw = defaultHttpRaw(
-                method = "GET",
-                url = url,
-                headers = mapOf("Referer" to "https://xui.ptlogin2.qq.com/", "User-Agent" to DESKTOP_UA),
-                followRedirects = false,
-            ) ?: return null
-            val qrsig = extractSetCookieValue(raw.setCookies(), "qrsig")
-            if (qrsig.isBlank() || raw.bodyBytes.isEmpty()) null else QrLoginSession(
-                platform = OnlinePlatform.QQ,
-                sessionKey = qrsig,
-                qrImageBase64 = Base64.getEncoder().encodeToString(raw.bodyBytes),
-                status = QrLoginStatus.WAITING_SCAN,
-            )
-        }
-        OnlinePlatform.KUGOU -> {
-            val mid = md5Hex("yorushika-kg-${UUID.randomUUID()}")
-            val uuid = md5Hex("yorushika-uuid-${UUID.randomUUID()}")
-            val params = mutableMapOf(
-                "appid" to "1001",
-                "clientver" to "1000",
-                "mid" to mid,
-                "plat" to "4",
-                "qrcode_txt" to "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=1001&",
-                "srcappid" to "2919",
-                "type" to "1",
-                "uuid" to uuid,
-                "clienttime" to System.currentTimeMillis().toString(),
-            )
-            params["signature"] = kugouWebSign(params)
-            val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
-            val body = httpGet("https://login-user.kugou.com/v2/qrcode?$query", mapOf("User-Agent" to DESKTOP_UA)) ?: return null
-            parseKugouQrCreateJson(body, mid, uuid)
+        return when (platform) {
+            OnlinePlatform.NETEASE -> {
+                val raw = eapiPostRaw("/api/login/qrcode/unikey", JSONObject().put("type", 1), "") ?: return null
+                val unikey = runCatching { JSONObject(raw.bodyText).optString("unikey") }.getOrDefault("")
+                if (unikey.isBlank()) null else QrLoginSession(
+                    platform = OnlinePlatform.NETEASE,
+                    sessionKey = unikey,
+                    qrUrl = "https://music.163.com/login?codekey=$unikey",
+                    status = QrLoginStatus.WAITING_SCAN,
+                    mode = QrLoginMode.DEFAULT,
+                )
+            }
+            OnlinePlatform.QQ -> {
+                val rand = Math.random()
+                val url = "https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=$rand&daid=383&pt_3rd_aid=100497308"
+                val raw = defaultHttpRaw(
+                    method = "GET",
+                    url = url,
+                    headers = mapOf("Referer" to "https://xui.ptlogin2.qq.com/", "User-Agent" to DESKTOP_UA),
+                    followRedirects = false,
+                ) ?: return null
+                val qrsig = extractSetCookieValue(raw.setCookies(), "qrsig")
+                if (qrsig.isBlank() || raw.bodyBytes.isEmpty()) null else QrLoginSession(
+                    platform = OnlinePlatform.QQ,
+                    sessionKey = qrsig,
+                    qrImageBase64 = Base64.getEncoder().encodeToString(raw.bodyBytes),
+                    status = QrLoginStatus.WAITING_SCAN,
+                    mode = QrLoginMode.DEFAULT,
+                )
+            }
+            OnlinePlatform.KUGOU -> {
+                val mid = md5Hex("yorushika-kg-${UUID.randomUUID()}")
+                val uuid = md5Hex("yorushika-uuid-${UUID.randomUUID()}")
+                val params = mutableMapOf(
+                    "appid" to "1001",
+                    "clientver" to "1000",
+                    "mid" to mid,
+                    "plat" to "4",
+                    "qrcode_txt" to "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=1001&",
+                    "srcappid" to "2919",
+                    "type" to "1",
+                    "uuid" to uuid,
+                    "clienttime" to System.currentTimeMillis().toString(),
+                )
+                params["signature"] = kugouWebSign(params)
+                val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+                val body = httpGet("https://login-user.kugou.com/v2/qrcode?$query", mapOf("User-Agent" to DESKTOP_UA)) ?: return null
+                parseKugouQrCreateJson(body, mid, uuid)
+            }
         }
     }
 
-    override fun pollQrLogin(session: QrLoginSession): QrPollResult = when (session.platform) {
+    private fun createWechatQrLogin(platform: OnlinePlatform): QrLoginSession? {
+        val customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
+        if (customBase.isNotEmpty()) {
+            if (platform == OnlinePlatform.KUGOU) {
+                val body = httpGet("$customBase/login/wx/create", mapOf("User-Agent" to DESKTOP_UA)) ?: return null
+                val parsed = WechatQrParser.parseQrJson(body) ?: return null
+                return QrLoginSession(
+                    platform = OnlinePlatform.KUGOU,
+                    sessionKey = parsed.uuid,
+                    qrImageBase64 = parsed.imageBase64,
+                    extraToken = "custom_wx",
+                    status = QrLoginStatus.WAITING_SCAN,
+                    mode = QrLoginMode.WECHAT,
+                )
+            }
+            if (platform == OnlinePlatform.QQ) {
+                val keyBody = httpGet("$customBase/login/qr/key?channel=wechat", mapOf("User-Agent" to DESKTOP_UA)) ?: return null
+                val unikey = runCatching { JSONObject(keyBody).optJSONObject("data")?.optString("unikey").orEmpty() }.getOrDefault("")
+                if (unikey.isBlank()) return null
+                val imgBody = httpGet("$customBase/login/qr/create?key=${URLEncoder.encode(unikey, "UTF-8")}", mapOf("User-Agent" to DESKTOP_UA)) ?: return null
+                val qrImg = runCatching { JSONObject(imgBody).optJSONObject("data")?.optString("qrimg").orEmpty() }.getOrDefault("")
+                val cleanB64 = qrImg.substringAfter("base64,", qrImg).trim()
+                if (cleanB64.isBlank()) return null
+                return QrLoginSession(
+                    platform = OnlinePlatform.QQ,
+                    sessionKey = unikey,
+                    qrImageBase64 = cleanB64,
+                    extraToken = "custom_wx",
+                    status = QrLoginStatus.WAITING_SCAN,
+                    mode = QrLoginMode.WECHAT,
+                )
+            }
+        }
+        val pageUrl = when (platform) {
+            OnlinePlatform.QQ -> {
+                val redirectHtml = httpGet("https://y.qq.com/portal/wx_redirect.html", mapOf("User-Agent" to DESKTOP_UA))
+                    ?: return null
+                val appId = Regex("""strAppid\s*:\s*["'](wx[0-9a-f]{16})["']""")
+                    .find(redirectHtml)
+                    ?.groupValues
+                    ?.get(1)
+                    ?: return null
+                val redirect = "https%3A%2F%2Fy.qq.com%2Fportal%2Fwx_redirect.html%3Flogin_type%3D2%26surl%3Dhttps%253A%252F%252Fy.qq.com%252F"
+                "https://open.weixin.qq.com/connect/qrconnect?appid=$appId&redirect_uri=$redirect&response_type=code&scope=snsapi_login&state=STATE#wechat_redirect"
+            }
+            OnlinePlatform.KUGOU -> "https://openplat-user.kugou.com/weixin/index.php?ktype=0"
+            OnlinePlatform.NETEASE -> return null
+        }
+        val html = httpGet(pageUrl, mapOf("User-Agent" to DESKTOP_UA)) ?: return null
+        val uuid = Regex("""/connect/qrcode/([A-Za-z0-9_=-]{6,200})""").find(html)?.groupValues?.get(1) ?: return null
+        val imgRaw = defaultHttpRaw(
+            method = "GET",
+            url = "https://open.weixin.qq.com/connect/qrcode/$uuid",
+            headers = mapOf("Referer" to "https://open.weixin.qq.com/", "User-Agent" to DESKTOP_UA),
+        ) ?: return null
+        if (imgRaw.bodyBytes.isEmpty()) return null
+        return QrLoginSession(
+            platform = platform,
+            sessionKey = uuid,
+            qrUrl = "https://open.weixin.qq.com/connect/confirm?uuid=$uuid",
+            qrImageBase64 = Base64.getEncoder().encodeToString(imgRaw.bodyBytes),
+            extraToken = "direct_wx",
+            status = QrLoginStatus.WAITING_SCAN,
+            mode = QrLoginMode.WECHAT,
+        )
+    }
+
+    private fun pollWechatQrLogin(session: QrLoginSession): QrPollResult {
+        val customBase = credentialStore.loadAccountStates()[session.platform]?.customApiBaseUrl.orEmpty()
+        if (session.extraToken == "custom_wx" && customBase.isNotEmpty()) {
+            if (session.platform == OnlinePlatform.QQ) {
+                val raw = defaultHttpRaw("GET", "$customBase/login/qr/check?key=${URLEncoder.encode(session.sessionKey, "UTF-8")}", headers = mapOf("User-Agent" to DESKTOP_UA))
+                    ?: return QrPollResult(QrLoginStatus.ERROR)
+                return runCatching {
+                    val code = JSONObject(raw.bodyText).optInt("code", 800)
+                    when (code) {
+                        801 -> QrPollResult(QrLoginStatus.WAITING_SCAN)
+                        802 -> QrPollResult(QrLoginStatus.SCANNED_CONFIRM)
+                        800 -> QrPollResult(QrLoginStatus.EXPIRED)
+                        803 -> {
+                            val cookie = extractSetCookieValue(raw.setCookies(), "qqmusic_session")
+                                .ifBlank { parseCookieMap(raw.setCookies()).entries.joinToString("; ") { (k, v) -> "$k=$v" } }
+                            if (cookie.isNotBlank()) QrPollResult(QrLoginStatus.CONFIRMED, cookie = cookie) else QrPollResult(QrLoginStatus.ERROR)
+                        }
+                        else -> QrPollResult(QrLoginStatus.ERROR)
+                    }
+                }.getOrElse { QrPollResult(QrLoginStatus.ERROR) }
+            }
+            if (session.platform == OnlinePlatform.KUGOU) {
+                val body = httpGet("$customBase/login/wx/check?uuid=${URLEncoder.encode(session.sessionKey, "UTF-8")}&timestamp=${System.currentTimeMillis()}", mapOf("User-Agent" to DESKTOP_UA))
+                    ?: return QrPollResult(QrLoginStatus.ERROR)
+                val parsed = WechatQrParser.parsePoll(body)
+                val status = WechatQrParser.toQrLoginStatus(parsed)
+                if (status != QrLoginStatus.CONFIRMED) return QrPollResult(status)
+                val exchange = httpGet("$customBase/login/openplat?code=${URLEncoder.encode(parsed.code, "UTF-8")}", mapOf("User-Agent" to DESKTOP_UA))
+                    ?: return QrPollResult(QrLoginStatus.ERROR)
+                return parseKugouOpenplatJson(exchange)
+            }
+        }
+        val pollUrl = "https://lp.open.weixin.qq.com/connect/l/qrconnect?uuid=${URLEncoder.encode(session.sessionKey, "UTF-8")}&_=${System.currentTimeMillis()}"
+        val body = httpGet(pollUrl, mapOf("Referer" to "https://open.weixin.qq.com/", "User-Agent" to DESKTOP_UA))
+            ?: return QrPollResult(QrLoginStatus.ERROR)
+        val parsed = WechatQrParser.parsePoll(body)
+        val status = WechatQrParser.toQrLoginStatus(parsed)
+        if (status != QrLoginStatus.CONFIRMED) return QrPollResult(status)
+        return when (session.platform) {
+            OnlinePlatform.QQ -> exchangeQqWechatCode(parsed.code)
+            OnlinePlatform.KUGOU -> exchangeKugouWechatCode(parsed.code)
+            OnlinePlatform.NETEASE -> QrPollResult(QrLoginStatus.ERROR)
+        }
+    }
+
+    private fun exchangeQqWechatCode(code: String): QrPollResult {
+        val payload = JSONObject()
+            .put("comm", JSONObject().put("platform", "yqq").put("format", "json"))
+            .put(
+                "req",
+                JSONObject()
+                    .put("module", "QQConnectLogin.LoginServer")
+                    .put("method", "WXLogin")
+                    .put("param", JSONObject().put("code", code)),
+            )
+            .toString()
+        val res = defaultHttpRaw(
+            method = "POST",
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            formBody = payload,
+            headers = mapOf("Content-Type" to "application/json", "Referer" to "https://y.qq.com/", "User-Agent" to DESKTOP_UA),
+        ) ?: return QrPollResult(QrLoginStatus.ERROR)
+        return runCatching {
+            val data = JSONObject(res.bodyText).optJSONObject("req")?.optJSONObject("data")
+            val musickey = data?.optString("musickey").orEmpty()
+            val musicid = data?.optLong("musicid", 0L) ?: 0L
+            val nick = data?.optString("nick").orEmpty()
+            if (musickey.isNotBlank()) {
+                QrPollResult(QrLoginStatus.CONFIRMED, cookie = "uin=$musicid; qm_keyst=$musickey", nickname = nick)
+            } else {
+                QrPollResult(QrLoginStatus.ERROR)
+            }
+        }.getOrElse { QrPollResult(QrLoginStatus.ERROR) }
+    }
+
+    private fun exchangeKugouWechatCode(code: String): QrPollResult {
+        val mid = md5Hex("yorushika-wx-${UUID.randomUUID()}")
+        val params = mutableMapOf(
+            "appid" to "1001",
+            "clientver" to "1000",
+            "code" to code,
+            "mid" to mid,
+            "plat" to "4",
+            "srcappid" to "2919",
+            "clienttime" to System.currentTimeMillis().toString(),
+        )
+        params["signature"] = kugouWebSign(params)
+        val query = params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        val body = httpGet("https://login-user.kugou.com/v2/login_by_openplat?$query", mapOf("User-Agent" to DESKTOP_UA))
+            ?: return QrPollResult(QrLoginStatus.ERROR)
+        return parseKugouOpenplatJson(body)
+    }
+
+    override fun pollQrLogin(session: QrLoginSession): QrPollResult {
+        if (session.mode == QrLoginMode.WECHAT) {
+            return pollWechatQrLogin(session)
+        }
+        return when (session.platform) {
         OnlinePlatform.NETEASE -> {
             val raw = eapiPostRaw(
                 "/api/login/qrcode/client/login",
@@ -563,6 +946,7 @@ class MultiPlatformOnlineMusicService(
                 ?: return QrPollResult(QrLoginStatus.ERROR)
             parseKugouQrPollJson(body)
         }
+    }
     }
 
     private fun exchangeQqCheckSigForSession(checkSigUrl: String, fallbackNick: String): QrPollResult {
@@ -828,6 +1212,225 @@ class MultiPlatformOnlineMusicService(
             return encrypted.joinToString("") { "%02X".format(it) }
         }
 
+        fun extractNeteasePlayableUrl(json: String, expectedDurationMs: Long = 0L): String? = runCatching {
+            val data = JSONObject(json).optJSONArray("data") ?: return null
+            if (data.length() == 0) return null
+            val item = data.getJSONObject(0)
+            val hasTrial = item.optJSONObject("freeTrialInfo") != null
+            val returnedMs = item.optLong("time", 0L)
+            if (OnlineTrackMatcher.isTrialStream(returnedMs, expectedDurationMs, hasFreeTrialInfo = hasTrial)) {
+                return null
+            }
+            val url = item.optString("url")
+            if (url.startsWith("http://") || url.startsWith("https://")) url else null
+        }.getOrNull()
+
+        fun parseKugouOpenplatJson(json: String): QrPollResult = runCatching {
+            val root = JSONObject(json)
+            val data = root.optJSONObject("data") ?: return QrPollResult(QrLoginStatus.ERROR)
+            val token = data.optString("token").trim()
+            val uid = data.optString("userid").trim()
+            val nick = data.optString("nickname").orEmpty()
+            if (token.isNotEmpty() && uid.matches(Regex("""^\d{1,20}$"""))) {
+                QrPollResult(QrLoginStatus.CONFIRMED, cookie = "token=$token; userid=$uid", nickname = nick)
+            } else {
+                QrPollResult(QrLoginStatus.ERROR)
+            }
+        }.getOrElse { QrPollResult(QrLoginStatus.ERROR) }
+
+        fun parseQqMemberStatus(json: String): MemberStatus = runCatching {
+            val root = JSONObject(json)
+            val data = root.optJSONObject("data") ?: root
+            val level = data.optString("vipLevel").ifBlank { root.optString("vipLevel") }.lowercase()
+            when (level) {
+                "super", "green" -> return MemberStatus.YES
+                "free" -> return MemberStatus.NO
+            }
+            val creator = data.optJSONObject("creator")
+            val vipInfo = creator?.optJSONObject("vipinfo") ?: creator?.optJSONObject("vip")
+            if (vipInfo != null) {
+                val v = vipInfo.optInt("vip", -1)
+                if (v > 0) return MemberStatus.YES
+                if (v == 0) return MemberStatus.NO
+            }
+            MemberStatus.UNKNOWN
+        }.getOrDefault(MemberStatus.UNKNOWN)
+
+        fun parseKugouMemberStatus(json: String): MemberStatus = runCatching {
+            val root = JSONObject(json)
+            val data = root.optJSONObject("data") ?: root
+            val busiFirst = data.optJSONArray("busi_vip")?.optJSONObject(0)
+            val raw: Any? = when {
+                data.has("is_vip") && !data.isNull("is_vip") -> data.opt("is_vip")
+                data.has("vip_type") && !data.isNull("vip_type") -> data.opt("vip_type")
+                busiFirst != null && busiFirst.has("is_vip") && !busiFirst.isNull("is_vip") -> busiFirst.opt("is_vip")
+                else -> null
+            }
+            when (raw) {
+                is Boolean -> if (raw) MemberStatus.YES else MemberStatus.NO
+                is Number -> if (raw.toInt() > 0) MemberStatus.YES else MemberStatus.NO
+                else -> MemberStatus.UNKNOWN
+            }
+        }.getOrDefault(MemberStatus.UNKNOWN)
+
+        fun parseNeteaseUserPlaylistsJson(json: String, userId: Long): List<OnlinePlaylistSummary> = runCatching {
+            val arr = JSONObject(json).optJSONArray("playlist") ?: return emptyList()
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val pl = arr.getJSONObject(i)
+                    val id = pl.optLong("id", 0L)
+                    if (id <= 0L) continue
+                    val specialType = pl.optInt("specialType", 0)
+                    val creatorObj = pl.optJSONObject("creator")
+                    val creatorUid = creatorObj?.optLong("userId", 0L) ?: 0L
+                    val cat = when {
+                        specialType == 5 -> OnlinePlaylistCategory.LIKED
+                        creatorUid == userId -> OnlinePlaylistCategory.CREATED
+                        else -> OnlinePlaylistCategory.COLLECTED
+                    }
+                    add(
+                        OnlinePlaylistSummary(
+                            id = "netease_pl:$id",
+                            platform = OnlinePlatform.NETEASE,
+                            remoteId = id.toString(),
+                            name = pl.optString("name", "网易云歌单 #$id"),
+                            creator = creatorObj?.optString("nickname").orEmpty(),
+                            coverUrl = normalizeImageUrl(pl.optString("coverImgUrl")),
+                            trackCount = pl.optInt("trackCount", 0),
+                            tracks = emptyList(),
+                            category = cat,
+                        ),
+                    )
+                }
+            }
+            list.sortedBy { it.category.ordinal }
+        }.getOrDefault(emptyList())
+
+        fun parseQqUserPlaylistsJson(json: String, likedJson: String? = null): List<OnlinePlaylistSummary> = runCatching {
+            val root = JSONObject(json)
+            val seen = HashSet<String>()
+            val out = mutableListOf<OnlinePlaylistSummary>()
+            if (!likedJson.isNullOrBlank()) {
+                runCatching {
+                    val likedObj = JSONObject(likedJson)
+                    if (likedObj.optInt("code", 0) == 200) {
+                        val total = likedObj.optInt("total", likedObj.optJSONArray("songs")?.length() ?: 0)
+                        seen.add("liked")
+                        out += OnlinePlaylistSummary(
+                            id = "qq_pl:liked",
+                            platform = OnlinePlatform.QQ,
+                            remoteId = "liked",
+                            name = "我喜欢",
+                            trackCount = total,
+                            category = OnlinePlaylistCategory.LIKED,
+                        )
+                    }
+                }
+            }
+            val apiPlaylist = root.optJSONArray("playlist")
+            if (apiPlaylist != null) {
+                for (i in 0 until apiPlaylist.length()) {
+                    val x = apiPlaylist.getJSONObject(i)
+                    val dirNum = x.optInt("dirid", 0)
+                    val tid = x.optLong("tid", 0L).takeIf { it > 0L }?.toString().orEmpty()
+                    val rid = tid.ifBlank { if (dirNum > 0) "dir:$dirNum" else x.optString("id") }.trim()
+                    val name = x.optString("diss_name").ifBlank { x.optString("dissname").ifBlank { x.optString("name") } }.trim()
+                    if (rid.isEmpty() || name.isEmpty() || !seen.add(rid)) continue
+                    val isLiked = dirNum == 201 || name == "我喜欢"
+                    if (isLiked && "liked" in seen) continue
+                    val isCreated = !isLiked && (x.optBoolean("is_created", false) || x.optBoolean("owned", false) || dirNum > 0)
+                    val cat = when {
+                        isLiked -> OnlinePlaylistCategory.LIKED
+                        isCreated -> OnlinePlaylistCategory.CREATED
+                        else -> OnlinePlaylistCategory.COLLECTED
+                    }
+                    out += OnlinePlaylistSummary(
+                        id = "qq_pl:$rid",
+                        platform = OnlinePlatform.QQ,
+                        remoteId = rid,
+                        name = name,
+                        coverUrl = normalizeImageUrl(x.optString("picurl").ifBlank { x.optString("logo") }),
+                        trackCount = x.optInt("song_cnt", x.optInt("songnum", x.optInt("count", 0))),
+                        category = cat,
+                    )
+                }
+            }
+            val data = root.optJSONObject("data")
+            if (data != null) {
+                val mymusic = data.optJSONArray("mymusic")
+                if (mymusic != null && mymusic.length() > 0) {
+                    val liked = mymusic.getJSONObject(0)
+                    val rid = liked.optString("id").trim()
+                    if (rid.isNotEmpty() && seen.add(rid)) {
+                        out += OnlinePlaylistSummary(
+                            id = "qq_pl:$rid",
+                            platform = OnlinePlatform.QQ,
+                            remoteId = rid,
+                            name = liked.optString("title").ifBlank { "我喜欢" },
+                            coverUrl = normalizeImageUrl(liked.optString("laypic")),
+                            trackCount = liked.optInt("num0", 0),
+                            category = OnlinePlaylistCategory.LIKED,
+                        )
+                    }
+                }
+                val mydiss = data.optJSONObject("mydiss")?.optJSONArray("list")
+                if (mydiss != null) {
+                    for (i in 0 until mydiss.length()) {
+                        val x = mydiss.getJSONObject(i)
+                        val rid = x.optString("dissid").trim()
+                        val name = x.optString("title").trim()
+                        if (rid.isNotEmpty() && name.isNotEmpty() && seen.add(rid)) {
+                            out += OnlinePlaylistSummary(
+                                id = "qq_pl:$rid",
+                                platform = OnlinePlatform.QQ,
+                                remoteId = rid,
+                                name = name,
+                                coverUrl = normalizeImageUrl(x.optString("picurl")),
+                                trackCount = x.optString("subtitle").filter { it.isDigit() }.toIntOrNull() ?: 0,
+                                category = OnlinePlaylistCategory.CREATED,
+                            )
+                        }
+                    }
+                }
+            }
+            out.sortedBy { it.category.ordinal }
+        }.getOrDefault(emptyList())
+
+        fun parseKugouUserPlaylistsJson(json: String, myUid: String = ""): List<OnlinePlaylistSummary> = runCatching {
+            val root = JSONObject(json)
+            val data = root.opt("data")
+            val rows = when (data) {
+                is JSONArray -> data
+                is JSONObject -> data.optJSONArray("info") ?: data.optJSONArray("list") ?: data.optJSONArray("listinfo") ?: data.optJSONArray("lists")
+                else -> null
+            } ?: return emptyList()
+            val out = mutableListOf<OnlinePlaylistSummary>()
+            for (i in 0 until rows.length()) {
+                val x = rows.getJSONObject(i)
+                val rid = x.optString("global_collection_id").ifBlank { x.optString("listid").ifBlank { x.optString("id") } }.trim()
+                val name = x.optString("name").ifBlank { x.optString("list_name").ifBlank { x.optString("title") } }.trim()
+                if (rid.isEmpty() || name.isEmpty()) continue
+                val isLiked = x.optInt("listid", -1) == 2 || x.optInt("type", -1) == 1 || name == "我喜欢"
+                val creatorId = x.optString("list_create_userid").ifBlank { x.optString("userid") }
+                val isCreated = !isLiked && (x.optInt("source", 0) == 1 || (myUid.isNotEmpty() && creatorId == myUid) || x.optInt("is_create", 0) == 1)
+                val cat = when {
+                    isLiked -> OnlinePlaylistCategory.LIKED
+                    isCreated -> OnlinePlaylistCategory.CREATED
+                    else -> OnlinePlaylistCategory.COLLECTED
+                }
+                out += OnlinePlaylistSummary(
+                    id = "kugou_pl:$rid",
+                    platform = OnlinePlatform.KUGOU,
+                    remoteId = rid,
+                    name = name,
+                    coverUrl = normalizeImageUrl(x.optString("pic").ifBlank { x.optString("imgurl") }),
+                    trackCount = x.optInt("count", x.optInt("song_count", x.optInt("songnum", 0))),
+                    category = cat,
+                )
+            }
+            out.sortedBy { it.category.ordinal }
+        }.getOrDefault(emptyList())
+
         fun resolveWithFailover(
             service: OnlineMusicService,
             track: OnlineTrack,
@@ -850,10 +1453,24 @@ class MultiPlatformOnlineMusicService(
 
             val ranked = SourceRouting.rankPlatforms(accounts, preferredOrder, respectUserOrder)
                 .filterNot { it == track.platform || it in excludePlatforms }
-            val query = "${track.title} ${track.artist}".trim()
             for (fallbackPlatform in ranked) {
-                val candidates = runCatching { service.searchTracks(fallbackPlatform, query) }.getOrDefault(emptyList())
-                for (candidate in candidates.take(3)) {
+                val queries = OnlineTrackMatcher.buildSearchQueries(track.title, track.artist, fallbackPlatform)
+                val pooled = mutableListOf<OnlineTrack>()
+                for (q in queries.take(2)) {
+                    val found = runCatching { service.searchTracks(fallbackPlatform, q) }.getOrDefault(emptyList())
+                    pooled += found
+                    if (OnlineTrackMatcher.recoveryTrackCandidates(pooled, track.title, track.artist, track.album, track.durationMs).isNotEmpty()) {
+                        break
+                    }
+                }
+                val strictCandidates = OnlineTrackMatcher.recoveryTrackCandidates(
+                    tracks = pooled,
+                    title = track.title,
+                    artist = track.artist,
+                    albumHint = track.album,
+                    expectedDurationMs = track.durationMs,
+                )
+                for (candidate in strictCandidates.take(3)) {
                     val url = runCatching { service.resolveStreamUrl(candidate) }.getOrNull()
                     if (!url.isNullOrBlank()) {
                         return OnlinePlaybackResolution(

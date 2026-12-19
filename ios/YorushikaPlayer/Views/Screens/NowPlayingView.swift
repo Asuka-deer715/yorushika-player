@@ -12,6 +12,8 @@ struct NowPlayingView: View {
     @State private var showQueueSheet = false
     @State private var showVolumeBar = false
     @State private var showImportTrackDialog = false
+    @State private var showOnlineLyricPanel = false
+    @State private var onlineLyricKeyword = ""
     @State private var isDraggingSlider = false
     @State private var dragPositionSeconds: Double = 0
     @State private var manualLyricScroll = false
@@ -139,7 +141,14 @@ struct NowPlayingView: View {
                         }
 
                         Button {
-                            Task { await store.searchOnlineLyricsForCurrent() }
+                            showOnlineLyricPanel.toggle()
+                            if showOnlineLyricPanel {
+                                if onlineLyricKeyword.isEmpty { onlineLyricKeyword = track?.title ?? "" }
+                                if store.onlineLyricResults.isEmpty {
+                                    let q = onlineLyricKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    Task { await store.searchOnlineLyricsForCurrent(customQuery: q.isEmpty ? nil : q) }
+                                }
+                            }
                         } label: {
                             Image(systemName: "icloud.and.arrow.down")
                                 .font(.body)
@@ -162,28 +171,65 @@ struct NowPlayingView: View {
                     }
                 }
 
-                if !store.onlineLyricResults.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(strings.onlineLyricsCandidatesTitle)
+                if showOnlineLyricPanel || !store.onlineLyricResults.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            TextField(strings.lyricsSearchKeywordHint, text: $onlineLyricKeyword)
+                                .font(.caption)
+                                .padding(8)
+                                .background(palette.background)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            Button(strings.searchTitle) {
+                                let q = onlineLyricKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+                                Task { await store.searchOnlineLyricsForCurrent(customQuery: q.isEmpty ? nil : q) }
+                            }
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.primary)
-                        ForEach(store.onlineLyricResults.prefix(3)) { cand in
-                            Button {
-                                store.applyOnlineLyricCandidate(cand)
-                            } label: {
-                                HStack {
-                                    Text("\(cand.title) · \(cand.artist)")
-                                        .font(.caption)
-                                        .foregroundStyle(palette.text)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(cand.syncedLrc.isEmpty ? strings.plainTextBadge : strings.syncedLrcBadge)
-                                        .font(.caption2)
-                                        .foregroundStyle(palette.primary)
+                            .disabled(store.onlineLyricLoading)
+                        }
+                        if !store.onlineLyricResults.isEmpty {
+                            Text(strings.onlineLyricsCandidatesTitle)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.primary)
+                            ForEach(store.onlineLyricResults.prefix(4)) { cand in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text("\(cand.title) · \(cand.artist)")
+                                            .font(.caption)
+                                            .foregroundStyle(palette.text)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(cand.syncedLrc.isEmpty ? strings.plainTextBadge : strings.syncedLrcBadge)
+                                            .font(.caption2)
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                    HStack(spacing: 8) {
+                                        if !cand.syncedLrc.isEmpty || !cand.plainLyrics.isEmpty {
+                                            Button(strings.applyLyricsOnlyAction) {
+                                                store.applyOnlineLyricCandidate(cand, applyLyrics: true, applyCover: false)
+                                            }
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .overlay(Capsule().stroke(palette.primary, lineWidth: 1))
+                                            .foregroundStyle(palette.primary)
+                                            .buttonStyle(.plain)
+                                        }
+                                        if !cand.coverUrl.isEmpty {
+                                            Button(strings.applyCoverOnlyAction) {
+                                                store.applyOnlineLyricCandidate(cand, applyLyrics: false, applyCover: true)
+                                            }
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                                            .foregroundStyle(palette.text)
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
                                 }
-                                .padding(.vertical, 4)
+                                .padding(.vertical, 3)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(10)

@@ -214,8 +214,96 @@ public enum SecondaryDestination: String, Identifiable, Hashable, Sendable {
     case mv
     case online
     case search
+    case profile
 
     public var id: String { rawValue }
+}
+
+public enum QrLoginMode: String, Codable, Equatable, Sendable {
+    case `default`
+    case wechat
+}
+
+public enum MemberStatus: String, Codable, Equatable, Sendable {
+    case yes
+    case no
+    case unknown
+}
+
+public enum OnlinePlaylistCategory: String, Codable, Equatable, Sendable {
+    case liked
+    case created
+    case collected
+}
+
+public enum OnlineLinkPlatform: String, Codable, Equatable, Sendable {
+    case netease
+    case qq
+    case bilibili
+}
+
+public struct SavedOnlineLink: Identifiable, Codable, Equatable, Sendable {
+    public let key: String
+    public let platform: OnlineLinkPlatform
+    public let remoteId: String
+    public let url: String
+    public var title: String
+    public let part: Int
+    public let addedAt: Date
+
+    public var id: String { key }
+
+    public init(
+        key: String,
+        platform: OnlineLinkPlatform,
+        remoteId: String,
+        url: String,
+        title: String,
+        part: Int = 1,
+        addedAt: Date = Date()
+    ) {
+        self.key = key
+        self.platform = platform
+        self.remoteId = remoteId
+        self.url = url
+        self.title = title
+        self.part = part
+        self.addedAt = addedAt
+    }
+}
+
+public struct CustomHomeCover: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let imagePath: String
+    public var title: String
+
+    public init(id: String = UUID().uuidString, imagePath: String, title: String = "") {
+        self.id = id
+        self.imagePath = imagePath
+        self.title = title
+    }
+}
+
+public struct FolderImportReport: Equatable, Sendable {
+    public let scanning: Bool
+    public let importedCount: Int
+    public let duplicateCount: Int
+    public let failedCount: Int
+    public let failedFolders: [String]
+
+    public init(
+        scanning: Bool = false,
+        importedCount: Int = 0,
+        duplicateCount: Int = 0,
+        failedCount: Int = 0,
+        failedFolders: [String] = []
+    ) {
+        self.scanning = scanning
+        self.importedCount = importedCount
+        self.duplicateCount = duplicateCount
+        self.failedCount = failedCount
+        self.failedFolders = failedFolders
+    }
 }
 
 public enum AppLanguage: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -306,19 +394,28 @@ public struct OnlineAccountState: Codable, Equatable, Sendable {
     public var nickname: String
     public var customApiBaseUrl: String
     public var hasMemberHint: Bool
+    public var memberStatus: MemberStatus
+    public var statusError: String
+    public var statusCheckedAt: Date?
 
     public init(
         platform: OnlinePlatform,
         connected: Bool = false,
         nickname: String = "",
         customApiBaseUrl: String = "",
-        hasMemberHint: Bool = false
+        hasMemberHint: Bool = false,
+        memberStatus: MemberStatus = .unknown,
+        statusError: String = "",
+        statusCheckedAt: Date? = nil
     ) {
         self.platform = platform
         self.connected = connected
         self.nickname = nickname
         self.customApiBaseUrl = customApiBaseUrl
         self.hasMemberHint = hasMemberHint
+        self.memberStatus = memberStatus
+        self.statusError = statusError
+        self.statusCheckedAt = statusCheckedAt
     }
 }
 
@@ -368,6 +465,7 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
     public let coverUrl: String
     public let trackCount: Int
     public let tracks: [OnlineTrack]
+    public let category: OnlinePlaylistCategory
 
     public init(
         id: String,
@@ -377,7 +475,8 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
         creator: String = "",
         coverUrl: String = "",
         trackCount: Int = 0,
-        tracks: [OnlineTrack] = []
+        tracks: [OnlineTrack] = [],
+        category: OnlinePlaylistCategory = .created
     ) {
         self.id = id
         self.platform = platform
@@ -387,6 +486,7 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
         self.coverUrl = coverUrl
         self.trackCount = trackCount
         self.tracks = tracks
+        self.category = category
     }
 
     public init(from decoder: Decoder) throws {
@@ -399,6 +499,7 @@ public struct OnlinePlaylistSummary: Identifiable, Codable, Equatable, Sendable 
         coverUrl = try c.decodeIfPresent(String.self, forKey: .coverUrl) ?? ""
         trackCount = try c.decodeIfPresent(Int.self, forKey: .trackCount) ?? 0
         tracks = try c.decodeIfPresent([OnlineTrack].self, forKey: .tracks) ?? []
+        category = try c.decodeIfPresent(OnlinePlaylistCategory.self, forKey: .category) ?? .created
     }
 }
 
@@ -458,6 +559,7 @@ public struct QrLoginSession: Identifiable, Equatable, Sendable {
     public var status: QrLoginStatus
     public var message: String
     public var nickname: String
+    public var mode: QrLoginMode
 
     public init(
         id: String = UUID().uuidString,
@@ -468,7 +570,8 @@ public struct QrLoginSession: Identifiable, Equatable, Sendable {
         extraToken: String = "",
         status: QrLoginStatus = .loading,
         message: String = "",
-        nickname: String = ""
+        nickname: String = "",
+        mode: QrLoginMode = .default
     ) {
         self.id = id
         self.platform = platform
@@ -479,6 +582,7 @@ public struct QrLoginSession: Identifiable, Equatable, Sendable {
         self.status = status
         self.message = message
         self.nickname = nickname
+        self.mode = mode
     }
 }
 
@@ -890,6 +994,7 @@ public struct OnlineLyricCandidate: Identifiable, Equatable, Sendable {
     public let plainLyrics: String
     public let translationLrc: String
     public let romajiLrc: String
+    public let coverUrl: String
 
     public init(
         id: Int,
@@ -900,7 +1005,8 @@ public struct OnlineLyricCandidate: Identifiable, Equatable, Sendable {
         syncedLrc: String,
         plainLyrics: String,
         translationLrc: String = "",
-        romajiLrc: String = ""
+        romajiLrc: String = "",
+        coverUrl: String = ""
     ) {
         self.id = id
         self.title = title
@@ -911,6 +1017,7 @@ public struct OnlineLyricCandidate: Identifiable, Equatable, Sendable {
         self.plainLyrics = plainLyrics
         self.translationLrc = translationLrc
         self.romajiLrc = romajiLrc
+        self.coverUrl = coverUrl
     }
 }
 
@@ -1001,6 +1108,13 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
     public var lastTrackId: String?
     public var lastPositionSeconds: Double
     public var lastQueueIds: [String]
+    public var defaultArtistPrefix: String
+    public var homeCoverCarouselEnabled: Bool
+    public var hiddenHomeCoverIds: [String]
+    public var customHomeCovers: [CustomHomeCover]
+    public var userAvatarPath: String
+    public var userDisplayName: String
+    public var savedOnlineLinks: [SavedOnlineLink]
 
     public init(
         tracks: [MediaTrack] = [],
@@ -1039,7 +1153,14 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         lastPositiveVolume: Float = 0.75,
         lastTrackId: String? = nil,
         lastPositionSeconds: Double = 0,
-        lastQueueIds: [String] = []
+        lastQueueIds: [String] = [],
+        defaultArtistPrefix: String = "ヨルシカ",
+        homeCoverCarouselEnabled: Bool = true,
+        hiddenHomeCoverIds: [String] = [],
+        customHomeCovers: [CustomHomeCover] = [],
+        userAvatarPath: String = "",
+        userDisplayName: String = "Yorushika",
+        savedOnlineLinks: [SavedOnlineLink] = []
     ) {
         self.tracks = tracks
         self.playlists = playlists
@@ -1078,6 +1199,13 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         self.lastTrackId = lastTrackId
         self.lastPositionSeconds = lastPositionSeconds
         self.lastQueueIds = lastQueueIds
+        self.defaultArtistPrefix = defaultArtistPrefix
+        self.homeCoverCarouselEnabled = homeCoverCarouselEnabled
+        self.hiddenHomeCoverIds = hiddenHomeCoverIds
+        self.customHomeCovers = customHomeCovers
+        self.userAvatarPath = userAvatarPath
+        self.userDisplayName = userDisplayName
+        self.savedOnlineLinks = savedOnlineLinks
     }
 
     public init(from decoder: Decoder) throws {
@@ -1119,5 +1247,12 @@ public struct PersistedAppState: Codable, Equatable, Sendable {
         lastTrackId = try c.decodeIfPresent(String.self, forKey: .lastTrackId)
         lastPositionSeconds = try c.decodeIfPresent(Double.self, forKey: .lastPositionSeconds) ?? 0
         lastQueueIds = try c.decodeIfPresent([String].self, forKey: .lastQueueIds) ?? []
+        defaultArtistPrefix = try c.decodeIfPresent(String.self, forKey: .defaultArtistPrefix) ?? "ヨルシカ"
+        homeCoverCarouselEnabled = try c.decodeIfPresent(Bool.self, forKey: .homeCoverCarouselEnabled) ?? true
+        hiddenHomeCoverIds = try c.decodeIfPresent([String].self, forKey: .hiddenHomeCoverIds) ?? []
+        customHomeCovers = try c.decodeIfPresent([CustomHomeCover].self, forKey: .customHomeCovers) ?? []
+        userAvatarPath = try c.decodeIfPresent(String.self, forKey: .userAvatarPath) ?? ""
+        userDisplayName = try c.decodeIfPresent(String.self, forKey: .userDisplayName) ?? "Yorushika"
+        savedOnlineLinks = try c.decodeIfPresent([SavedOnlineLink].self, forKey: .savedOnlineLinks) ?? []
     }
 }

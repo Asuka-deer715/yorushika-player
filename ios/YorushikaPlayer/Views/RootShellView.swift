@@ -7,6 +7,9 @@ struct RootShellView: View {
     @Bindable var store: YorushikaAppStore
     @State private var selectedRelease: YorushikaRelease?
     @State private var importingAudio = false
+    @State private var importingFolder = false
+    @State private var pickingAvatar = false
+    @State private var pickingHomeCovers = false
     @State private var importingLyrics = false
     @State private var pendingLyricTrackType: LyricTrackType = .original
     @State private var pendingMvLyricsId: String?
@@ -156,6 +159,33 @@ struct RootShellView: View {
                 store.importGalleryImageURLs(urls)
             }
         }
+        .fileImporter(
+            isPresented: $importingFolder,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let folder = urls.first {
+                store.importFolderURL(folder)
+            }
+        }
+        .fileImporter(
+            isPresented: $pickingAvatar,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let first = urls.first {
+                store.setUserAvatar(from: first)
+            }
+        }
+        .fileImporter(
+            isPresented: $pickingHomeCovers,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                store.addCustomHomeCoverURLs(urls)
+            }
+        }
     }
 
     @ViewBuilder
@@ -204,6 +234,13 @@ struct RootShellView: View {
                 }
             case .online:
                 OnlineView(store: store, onBack: { store.secondaryDestination = nil })
+            case .profile:
+                ProfileView(
+                    store: store,
+                    onBack: { store.secondaryDestination = nil },
+                    onPickAvatar: { pickingAvatar = true },
+                    onPickHomeCovers: { pickingHomeCovers = true }
+                )
             }
         } else {
             switch store.activeTab {
@@ -217,7 +254,11 @@ struct RootShellView: View {
                     }
                 )
             case .library:
-                LibraryView(store: store, onImportAudio: { importingAudio = true })
+                LibraryView(
+                    store: store,
+                    onImportAudio: { importingAudio = true },
+                    onImportFolder: { importingFolder = true }
+                )
             case .catalog:
                 CatalogView(store: store, selectedRelease: $selectedRelease)
             case .playlists:

@@ -57,6 +57,7 @@ import com.yorushika.player.ui.screens.MvScreen
 import com.yorushika.player.ui.screens.NowPlayingScreen
 import com.yorushika.player.ui.screens.OnlineScreen
 import com.yorushika.player.ui.screens.PlaylistsScreen
+import com.yorushika.player.ui.screens.ProfileScreen
 import com.yorushika.player.ui.screens.SettingsScreen
 import com.yorushika.player.ui.screens.StoryScreen
 import com.yorushika.player.ui.theme.YorushikaTheme
@@ -66,6 +67,9 @@ fun YorushikaApp(
     controller: PlayerController,
     onRequestImportAudio: () -> Unit,
     onRequestImportLyrics: (LyricTrackType) -> Unit,
+    onRequestImportFolder: () -> Unit = {},
+    onRequestPickAvatar: () -> Unit = {},
+    onRequestPickHomeCovers: () -> Unit = {},
     onRequestImportMvLyrics: (String, LyricTrackType) -> Unit = { _, _ -> },
     onRequestImportGalleryImage: () -> Unit = {},
     onRequestImportMv: () -> Unit = {},
@@ -177,6 +181,20 @@ fun YorushikaApp(
                     ) { (secondary, tab, _) ->
                         when (secondary) {
                             SecondaryDestination.SEARCH -> GlobalSearchScreen(state, controller, ::runNetwork)
+                            SecondaryDestination.PROFILE -> ProfileScreen(
+                                state = state,
+                                onBack = { controller.openSecondary(null) },
+                                onPickAvatar = onRequestPickAvatar,
+                                onResetAvatar = controller::resetUserAvatar,
+                                onSetDisplayName = controller::setUserDisplayName,
+                                onToggleCarousel = controller::setHomeCoverCarouselEnabled,
+                                onToggleOfficialCover = controller::toggleOfficialHomeCover,
+                                onPickCustomHomeCovers = onRequestPickHomeCovers,
+                                onMoveCustomHomeCover = controller::moveCustomHomeCover,
+                                onRemoveCustomHomeCover = controller::removeCustomHomeCover,
+                                onResetHomeCovers = controller::resetHomeCovers,
+                                onOpenSecondary = controller::openSecondary,
+                            )
                             SecondaryDestination.STORY -> StoryScreen(
                                 state = state,
                                 onBack = { controller.openSecondary(null) },
@@ -208,7 +226,7 @@ fun YorushikaApp(
                             SecondaryDestination.BOOKMARKS -> BookmarksScreen(
                                 state = state,
                                 onBack = { controller.openSecondary(null) },
-                                onPlayBookmark = controller::playFromBookmark,
+                                onPlayBookmark = { bm -> runNetwork { controller.playFromBookmark(bm) } },
                                 onDeleteBookmark = controller::deleteBookmark,
                             )
                             SecondaryDestination.MV -> MvScreen(
@@ -237,10 +255,16 @@ fun YorushikaApp(
                                 onToggleRespectOrder = controller::toggleRespectUserSourceOrder,
                                 onSaveCredential = { p, c, n, u -> runNetwork { controller.saveOnlineCredential(p, c, n, u) } },
                                 onClearCredential = controller::clearOnlineCredential,
-                                onStartQrLogin = { p -> runNetwork { controller.startQrLogin(p) } },
+                                onStartQrLogin = { p, mode -> runNetwork { controller.startQrLogin(p, mode) } },
                                 onPollQrLogin = { runNetwork { controller.pollQrLoginOnce() } },
                                 onCancelQrLogin = controller::cancelQrLogin,
                                 onNotifyStatus = controller::notifyStatus,
+                                onCheckAllStatus = { runNetwork { controller.checkAllOnlineAccountStatuses() } },
+                                onRefreshAccountPlaylists = { p -> runNetwork { controller.refreshAccountPlaylists(p) } },
+                                onAddOnlineLink = { raw, title -> controller.addOnlineLink(raw, title) },
+                                onRemoveOnlineLink = controller::removeOnlineLink,
+                                onPlayOnlineLink = { link -> runNetwork { controller.playSavedOnlineLink(link) } },
+                                onApplyLyricsFromLink = { link -> runNetwork { controller.applyLyricsFromSavedLink(link) } },
                             )
                             null -> when (tab) {
                                 AppTab.HOME -> HomeScreen(
@@ -262,6 +286,7 @@ fun YorushikaApp(
                                     state = state,
                                     controller = controller,
                                     onImportAudio = onRequestImportAudio,
+                                    onImportFolder = onRequestImportFolder,
                                     onPlayTrack = { id, queue -> runNetwork { controller.playTrack(id, queue) } },
                                 )
                                 AppTab.CATALOG -> CatalogScreen(
@@ -314,6 +339,9 @@ fun YorushikaApp(
                                     onSelectSeekThumbPreset = controller::setSeekThumbPreset,
                                     onSelectSeekCustomColors = controller::setSeekCustomColors,
                                     onResetSeekCustomColors = controller::resetSeekCustomColors,
+                                    onSetDefaultArtistPrefix = controller::setDefaultArtistPrefix,
+                                    onClearAudioCache = controller::clearAudioCache,
+                                    onOpenHomeCarouselManager = { controller.openSecondary(SecondaryDestination.PROFILE) },
                                 )
                             }
                         }
@@ -350,8 +378,8 @@ fun YorushikaApp(
                         onToggleMute = controller::toggleMute,
                         onPlayFromQueue = { id -> runNetwork { controller.playFromQueue(id) } },
                         onBookmarkActiveLine = controller::addLyricBookmark,
-                        onSearchOnlineLyrics = { runNetwork { controller.searchOnlineLyricsForCurrent() } },
-                        onApplyOnlineLyric = controller::applyOnlineLyricCandidate,
+                        onSearchOnlineLyrics = { q -> runNetwork { controller.searchOnlineLyricsForCurrent(q) } },
+                        onApplyOnlineLyric = { c, applyLrc, applyCover -> controller.applyOnlineLyricCandidate(c, applyLrc, applyCover) },
                         onExportLyricCard = onExportLyricCard,
                         onCyclePlaybackScene = controller::cyclePlaybackScene,
                         onOpenLinkedMv = { mvId ->

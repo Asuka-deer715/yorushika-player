@@ -7,7 +7,10 @@ struct LibraryView: View {
     @Environment(\.yorushikaStrings) private var strings
     @Bindable var store: YorushikaAppStore
     let onImportAudio: () -> Void
+    var onImportFolder: () -> Void = {}
     @State private var managing = false
+    @State private var editingPrefix = false
+    @State private var prefixDraft = ""
     @State private var selected = Set<String>()
     @State private var pendingRemoval = Set<String>()
     @State private var pendingPlaylist: [String] = []
@@ -22,16 +25,37 @@ struct LibraryView: View {
         let visible = store.filteredTracks
         let ids = visible.map(\.id)
         VStack(spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(strings.libraryTitle).font(.system(.title, design: .serif).weight(.medium))
                 Spacer()
                 Button(managing ? strings.doneAction : strings.libraryOrganize) {
                     managing.toggle()
                     selected.removeAll()
                 }
+                .font(.caption.weight(.medium))
+                Button(strings.importFolderAction, action: onImportFolder)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                 Button(strings.importAction, action: onImportAudio)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                     .foregroundStyle(palette.onPrimary).background(palette.primary, in: Capsule())
+            }
+            if let report = store.folderImportReport {
+                HStack(spacing: 8) {
+                    if report.scanning {
+                        ProgressView()
+                        Text(strings.folderScanning).font(.caption).foregroundStyle(palette.muted)
+                    } else {
+                        Text(strings.folderScanSummary(report.importedCount, report.duplicateCount, report.failedCount))
+                            .font(.caption).foregroundStyle(palette.text)
+                        Spacer()
+                        Button(strings.doneAction) { store.dismissFolderImportReport() }.font(.caption)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
             }
             if managing { batchActions(ids) }
             if let feedback {
@@ -67,6 +91,11 @@ struct LibraryView: View {
             TextField(strings.renameTrackHint, text: $title)
             Button(strings.saveAction) { store.renameTrack(id, newTitle: title) }
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(strings.cancel, role: .cancel) {}
+        }
+        .alert(strings.defaultPrefixTitle, isPresented: $editingPrefix) {
+            TextField(strings.defaultPrefixHint, text: $prefixDraft)
+            Button(strings.saveAction) { store.setDefaultArtistPrefix(prefixDraft) }
             Button(strings.cancel, role: .cancel) {}
         }
         .alert(strings.removeConfirmTitle, isPresented: Binding(
@@ -157,6 +186,10 @@ struct LibraryView: View {
                             feedback = strings.libraryChecked
                         }
                     }.font(.caption).disabled(store.checkingFiles)
+                    Button("\(strings.defaultPrefixTitle): \(store.defaultArtistPrefix)") {
+                        prefixDraft = store.defaultArtistPrefix
+                        editingPrefix = true
+                    }.font(.caption)
                     if store.checkingFiles { ProgressView() }
                 }
             }

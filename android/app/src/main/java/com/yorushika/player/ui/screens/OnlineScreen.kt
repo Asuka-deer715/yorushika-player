@@ -68,12 +68,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.VerifiedUser
 import com.yorushika.player.core.LocalAppStrings
+import com.yorushika.player.core.MemberStatus
+import com.yorushika.player.core.OnlineLinkPlatform
 import com.yorushika.player.core.OnlinePlatform
+import com.yorushika.player.core.OnlinePlaylistCategory
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.PlayerUiState
+import com.yorushika.player.core.QrLoginMode
 import com.yorushika.player.core.QrLoginStatus
+import com.yorushika.player.core.SavedOnlineLink
 import com.yorushika.player.ui.components.QrCodeRenderer
 import com.yorushika.player.ui.components.SquareCoverArtwork
 import kotlinx.coroutines.delay
@@ -92,14 +103,22 @@ fun OnlineScreen(
     onToggleRespectOrder: (Boolean) -> Unit,
     onSaveCredential: (OnlinePlatform, String, String, String) -> Unit,
     onClearCredential: (OnlinePlatform) -> Unit,
-    onStartQrLogin: (OnlinePlatform) -> Unit = {},
+    onStartQrLogin: (OnlinePlatform, QrLoginMode) -> Unit = { _, _ -> },
     onPollQrLogin: () -> Unit = {},
     onCancelQrLogin: () -> Unit = {},
     onNotifyStatus: (String) -> Unit = {},
+    onCheckAllStatus: () -> Unit = {},
+    onRefreshAccountPlaylists: (OnlinePlatform) -> Unit = {},
+    onAddOnlineLink: (String, String) -> Boolean = { _, _ -> false },
+    onRemoveOnlineLink: (String) -> Unit = {},
+    onPlayOnlineLink: (SavedOnlineLink) -> Unit = {},
+    onApplyLyricsFromLink: (SavedOnlineLink) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     var playlistIdInput by remember { mutableStateOf("") }
+    var onlineLinkInput by remember { mutableStateOf("") }
+    var onlineLinkTitleInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
     var editingCredentialPlatform by remember { mutableStateOf<OnlinePlatform?>(null) }
 
@@ -174,11 +193,25 @@ fun OnlineScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.platformLabel(activePlat),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = strings.platformLabel(activePlat),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (activeAcc?.connected == true) {
+                                    val vipLabel = when (activeAcc.memberStatus) {
+                                        MemberStatus.YES -> strings.vipBadgeYes
+                                        MemberStatus.NO -> strings.vipBadgeNo
+                                        MemberStatus.UNKNOWN -> strings.vipBadgeUnknown
+                                    }
+                                    Text(
+                                        text = vipLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (activeAcc.memberStatus == MemberStatus.YES) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                             Text(
                                 text = if (activeAcc?.connected == true) activeAcc.nickname.ifEmpty { strings.onlineConnected } else strings.onlineGuest,
                                 style = MaterialTheme.typography.labelMedium,
@@ -186,10 +219,26 @@ fun OnlineScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (!activeAcc?.statusError.isNullOrBlank()) {
+                                Text(
+                                    text = activeAcc?.statusError.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onCheckAllStatus,
+                                enabled = !state.checkingOnlineStatus,
+                                modifier = Modifier.testTag("online_check_all_status"),
+                            ) {
+                                Icon(Icons.Rounded.VerifiedUser, contentDescription = strings.checkAllStatusAction, modifier = Modifier.size(18.dp))
+                            }
                             Button(
-                                onClick = { onStartQrLogin(activePlat) },
+                                onClick = { onStartQrLogin(activePlat, QrLoginMode.DEFAULT) },
                                 modifier = Modifier.testTag("online_qr_login_button"),
                             ) {
                                 Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -262,7 +311,7 @@ fun OnlineScreen(
                                         color = if (acc?.connected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     IconButton(
-                                        onClick = { onStartQrLogin(platform) },
+                                        onClick = { onStartQrLogin(platform, QrLoginMode.DEFAULT) },
                                         modifier = Modifier.testTag("online_qr_${platform.name}"),
                                     ) {
                                         Icon(Icons.Rounded.QrCode2, contentDescription = strings.qrLoginAction, modifier = Modifier.size(18.dp))
@@ -315,87 +364,6 @@ fun OnlineScreen(
                         modifier = Modifier.testTag("online_search_button"),
                     ) {
                         Icon(Icons.Rounded.Search, contentDescription = strings.search)
-                    }
-                }
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = strings.onlinePlaylistImportTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = playlistIdInput,
-                                onValueChange = { playlistIdInput = it },
-                                label = { Text(strings.formatEnterPlaylistId(strings.platformShortLabel(state.onlineActivePlatform))) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("online_playlist_id_input"),
-                            )
-                            Button(
-                                onClick = { onFetchPlaylist(playlistIdInput) },
-                                enabled = playlistIdInput.isNotBlank() && !state.onlineLoading,
-                                modifier = Modifier.testTag("online_playlist_fetch_button"),
-                            ) {
-                                Text(strings.onlineLoadButton)
-                            }
-                        }
-                        state.onlinePlaylists.forEach { pl ->
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SquareCoverArtwork(
-                                    coverUrl = pl.coverUrl,
-                                    fallbackCoverKey = null,
-                                    contentDescription = pl.name,
-                                    modifier = Modifier.size(48.dp),
-                                    maxSizePx = 192,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${pl.name} (${strings.platformShortLabel(pl.platform)})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = strings.formatTracksCount(pl.tracks.size.takeIf { it > 0 } ?: pl.trackCount) +
-                                            if (pl.creator.isNotBlank()) " · ${pl.creator}" else "",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = { onImportPlaylistToLocal(pl) },
-                                    modifier = Modifier.testTag("online_import_pl_${pl.remoteId}"),
-                                ) {
-                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(strings.onlineImportLocalButton)
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -462,6 +430,234 @@ fun OnlineScreen(
                                 contentDescription = strings.play,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = strings.onlinePlaylistImportTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            )
+                            TextButton(
+                                onClick = { onRefreshAccountPlaylists(state.onlineActivePlatform) },
+                                enabled = !state.onlineLoading,
+                                modifier = Modifier.testTag("online_refresh_account_playlists"),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.refreshPlaylistsAction)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = playlistIdInput,
+                                onValueChange = { playlistIdInput = it },
+                                label = { Text(strings.formatEnterPlaylistId(strings.platformShortLabel(state.onlineActivePlatform))) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("online_playlist_id_input"),
+                            )
+                            Button(
+                                onClick = { onFetchPlaylist(playlistIdInput) },
+                                enabled = playlistIdInput.isNotBlank() && !state.onlineLoading,
+                                modifier = Modifier.testTag("online_playlist_fetch_button"),
+                            ) {
+                                Text(strings.onlineLoadButton)
+                            }
+                        }
+                        state.onlinePlaylists.forEach { pl ->
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SquareCoverArtwork(
+                                    coverUrl = pl.coverUrl,
+                                    fallbackCoverKey = null,
+                                    contentDescription = pl.name,
+                                    modifier = Modifier.size(48.dp),
+                                    maxSizePx = 192,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${pl.name} (${strings.platformShortLabel(pl.platform)})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val catLabel = when (pl.category) {
+                                        OnlinePlaylistCategory.LIKED -> strings.playlistCatLiked
+                                        OnlinePlaylistCategory.CREATED -> strings.playlistCatCreated
+                                        OnlinePlaylistCategory.COLLECTED -> strings.playlistCatCollected
+                                    }
+                                    Text(
+                                        text = "$catLabel · " + strings.formatTracksCount(pl.tracks.size.takeIf { it > 0 } ?: pl.trackCount) +
+                                            if (pl.creator.isNotBlank()) " · ${pl.creator}" else "",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onImportPlaylistToLocal(pl) },
+                                    modifier = Modifier.testTag("online_import_pl_${pl.remoteId}"),
+                                ) {
+                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.onlineImportLocalButton)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wave 3B-5: Saved Online Links Library (NetEase / QQ songmid / Bilibili BV + part)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_links_section"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "${strings.onlineLinksTitle} (${state.savedOnlineLinks.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = onlineLinkInput,
+                            onValueChange = { onlineLinkInput = it },
+                            label = { Text(strings.onlineLinkPlaceholder) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("online_link_input"),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = onlineLinkTitleInput,
+                                onValueChange = { onlineLinkTitleInput = it },
+                                label = { Text(strings.onlineLinkTitleHint) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("online_link_title_input"),
+                            )
+                            Button(
+                                onClick = {
+                                    if (onAddOnlineLink(onlineLinkInput, onlineLinkTitleInput)) {
+                                        onlineLinkInput = ""
+                                        onlineLinkTitleInput = ""
+                                    }
+                                },
+                                enabled = onlineLinkInput.isNotBlank(),
+                                modifier = Modifier.testTag("online_link_save_button"),
+                            ) {
+                                Text(strings.saveOnlineLinkAction)
+                            }
+                        }
+                        if (state.savedOnlineLinks.isEmpty()) {
+                            Text(
+                                text = strings.onlineLinksEmptyHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            state.savedOnlineLinks.forEach { link ->
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .testTag("online_link_row_${link.key}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = link.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${link.platform.raw.uppercase()} · ${link.remoteId}" + if (link.part > 1) " · P${link.part}" else "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (link.platform == OnlineLinkPlatform.BILIBILI) {
+                                        IconButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                                                }
+                                            },
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = strings.openExternalLinkAction, modifier = Modifier.size(18.dp))
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = { onPlayOnlineLink(link) },
+                                            modifier = Modifier.testTag("online_link_play_${link.key}"),
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = strings.play, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                        if (state.currentTrack != null) {
+                                            IconButton(
+                                                onClick = { onApplyLyricsFromLink(link) },
+                                                modifier = Modifier.testTag("online_link_lyrics_${link.key}"),
+                                            ) {
+                                                Icon(Icons.Rounded.Lyrics, contentDescription = strings.applyLyricsToCurrentAction, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveOnlineLink(link.key) },
+                                        modifier = Modifier.testTag("online_link_delete_${link.key}"),
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -596,10 +792,14 @@ fun OnlineScreen(
                 }
                 val statusHint = when (qrSession.status) {
                     QrLoginStatus.LOADING -> strings.qrLoading
-                    QrLoginStatus.WAITING_SCAN -> when (qrSession.platform) {
-                        OnlinePlatform.NETEASE -> strings.qrWaitScanNetease
-                        OnlinePlatform.QQ -> strings.qrWaitScanQq
-                        OnlinePlatform.KUGOU -> strings.qrWaitScanKugou
+                    QrLoginStatus.WAITING_SCAN -> if (qrSession.mode == QrLoginMode.WECHAT) {
+                        strings.qrWaitScanWechat
+                    } else {
+                        when (qrSession.platform) {
+                            OnlinePlatform.NETEASE -> strings.qrWaitScanNetease
+                            OnlinePlatform.QQ -> strings.qrWaitScanQq
+                            OnlinePlatform.KUGOU -> strings.qrWaitScanKugou
+                        }
                     }
                     QrLoginStatus.SCANNED_CONFIRM -> if (qrSession.nickname.isNotBlank()) {
                         "${qrSession.nickname} · ${strings.qrScannedConfirm}"
@@ -645,6 +845,23 @@ fun OnlineScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
+
+                            if (qrSession.platform == OnlinePlatform.QQ || qrSession.platform == OnlinePlatform.KUGOU) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = qrSession.mode == QrLoginMode.DEFAULT,
+                                        onClick = { onStartQrLogin(qrSession.platform, QrLoginMode.DEFAULT) },
+                                        label = { Text(strings.qrModeNative) },
+                                        modifier = Modifier.testTag("online_qr_mode_native"),
+                                    )
+                                    FilterChip(
+                                        selected = qrSession.mode == QrLoginMode.WECHAT,
+                                        onClick = { onStartQrLogin(qrSession.platform, QrLoginMode.WECHAT) },
+                                        label = { Text(strings.qrModeWechat) },
+                                        modifier = Modifier.testTag("online_qr_mode_wechat"),
+                                    )
+                                }
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -726,7 +943,7 @@ fun OnlineScreen(
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = { onStartQrLogin(qrSession.platform) },
+                                    onClick = { onStartQrLogin(qrSession.platform, qrSession.mode) },
                                     modifier = Modifier.testTag("online_qr_refresh"),
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))

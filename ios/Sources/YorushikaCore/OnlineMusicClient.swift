@@ -18,6 +18,31 @@ public struct NeteaseAccountProfile: Equatable, Sendable {
     }
 }
 
+public struct AccountVerificationResult: Equatable, Sendable {
+    public let platform: OnlinePlatform
+    public let loggedIn: Bool
+    public let nickname: String
+    public let userId: String
+    public let memberStatus: MemberStatus
+    public let statusError: String
+
+    public init(
+        platform: OnlinePlatform,
+        loggedIn: Bool,
+        nickname: String = "",
+        userId: String = "",
+        memberStatus: MemberStatus = .unknown,
+        statusError: String = ""
+    ) {
+        self.platform = platform
+        self.loggedIn = loggedIn
+        self.nickname = nickname
+        self.userId = userId
+        self.memberStatus = memberStatus
+        self.statusError = statusError
+    }
+}
+
 public protocol OnlineLyricsServicing: Sendable {
     func search(trackTitle: String, artist: String) async -> [OnlineLyricCandidate]
 }
@@ -27,17 +52,27 @@ public protocol OnlineMusicServicing: Sendable {
     func fetchPlaylist(platform: OnlinePlatform, playlistId: String) async -> OnlinePlaylistSummary?
     func resolveStreamUrl(track: OnlineTrack) async -> String?
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics?
+    func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack?
     func verifyNeteaseAccount() async -> NeteaseAccountProfile?
+    func verifyAccountStatus(platform: OnlinePlatform) async -> AccountVerificationResult?
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary]
+    func fetchUserPlaylists(platform: OnlinePlatform) async -> [OnlinePlaylistSummary]
     func createQrLogin(platform: OnlinePlatform) async -> QrLoginSession?
+    func createQrLogin(platform: OnlinePlatform, mode: QrLoginMode) async -> QrLoginSession?
     func pollQrLogin(session: QrLoginSession) async -> QrPollResult
 }
 
 public extension OnlineMusicServicing {
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? { nil }
+    func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack? { nil }
     func verifyNeteaseAccount() async -> NeteaseAccountProfile? { nil }
+    func verifyAccountStatus(platform: OnlinePlatform) async -> AccountVerificationResult? { nil }
     func fetchNeteaseUserPlaylists(userId: Int) async -> [OnlinePlaylistSummary] { [] }
+    func fetchUserPlaylists(platform: OnlinePlatform) async -> [OnlinePlaylistSummary] { [] }
     func createQrLogin(platform: OnlinePlatform) async -> QrLoginSession? { nil }
+    func createQrLogin(platform: OnlinePlatform, mode: QrLoginMode) async -> QrLoginSession? {
+        await createQrLogin(platform: platform)
+    }
     func pollQrLogin(session: QrLoginSession) async -> QrPollResult { QrPollResult(status: .error) }
 }
 
@@ -202,27 +237,175 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         guard userId > 0 else { return [] }
         let cookie = credentialStore.loadCookie(platform: .netease)
         let payload = "{\"uid\":\(userId),\"limit\":100,\"offset\":0}"
-        guard let body = await eapiPost(apiPath: "/api/user/playlist", payloadJson: payload, cookie: cookie),
-              let data = body.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = root["playlist"] as? [[String: Any]]
-        else { return [] }
-        return list.compactMap { pl in
-            guard let idNum = pl["id"] as? Int, idNum > 0 else { return nil }
-            let name = (pl["name"] as? String) ?? "网易云歌单 #\(idNum)"
-            let creator = (pl["creator"] as? [String: Any])?["nickname"] as? String ?? ""
-            let coverUrl = Self.normalizeImageUrl(pl["coverImgUrl"] as? String)
-            let trackCount = (pl["trackCount"] as? Int) ?? 0
-            return OnlinePlaylistSummary(
-                id: "netease_pl:\(idNum)",
-                platform: .netease,
-                remoteId: String(idNum),
-                name: name,
-                creator: creator,
-                coverUrl: coverUrl,
-                trackCount: trackCount,
-                tracks: []
+        guard let body = await eapiPost(apiPath: "/api/user/playlist", payloadJson: payload, cookie: cookie) else { return [] }
+        return Self.parseNeteaseUserPlaylistsJson(body, userId: userId)
+    }
+
+    public func verifyAccountStatus(platform: OnlinePlatform) async -> AccountVerificationResult? {
+        let cookie = credentialStore.loadCookie(platform: platform)
+        guard !cookie.isEmpty else {
+            return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+        }
+        let customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
+        switch platform {
+        case .netease:
+            let body: String?
+            if !customBase.isEmpty {
+                body = await fetchText("\(customBase)/login/status", referer: "https://music.163.com/", cookie: cookie)
+            } else {
+                body = await eapiPost(apiPath: "/api/nuser/account/get", payloadJson: "{}", cookie: cookie)
+            }
+            guard let body, let data = body.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return AccountVerificationResult(platform: platform, loggedIn: false, statusError: "账号状态暂无法确认")
+            }
+            let container = (root["data"] as? [String: Any]) ?? root
+            let account = container["account"] as? [String: Any]
+            let profile = container["profile"] as? [String: Any]
+            let uid = (account?["id"] as? Int) ?? (profile?["userId"] as? Int) ?? 0
+            guard uid > 0 else {
+                return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+            }
+            let nick = (profile?["nickname"] as? String) ?? "网易云用户 #\(uid)"
+            let vip = (profile?["vipType"] as? Int) ?? (account?["vipType"] as? Int) ?? 0
+            return AccountVerificationResult(
+                platform: platform,
+                loggedIn: true,
+                nickname: nick,
+                userId: String(uid),
+                memberStatus: vip > 0 ? .yes : .no
             )
+
+        case .qq:
+            if !customBase.isEmpty {
+                guard let statusBody = await fetchText("\(customBase)/login/status", referer: "https://y.qq.com/", cookie: cookie),
+                      let data = statusBody.data(using: .utf8),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    return AccountVerificationResult(platform: platform, loggedIn: false, statusError: "账号状态暂无法确认")
+                }
+                let vipBody = await fetchText("\(customBase)/user/vip", referer: "https://y.qq.com/", cookie: cookie)
+                let member = vipBody.map(Self.parseQqMemberStatus) ?? .unknown
+                if let profile = (root["data"] as? [String: Any])?["profile"] as? [String: Any] {
+                    let nick = (profile["nick"] as? String) ?? (profile["nickname"] as? String) ?? "QQ 音乐用户"
+                    let uin = (profile["uin"] as? String) ?? Self.extractCookieValue(cookie, name: "uin")
+                    return AccountVerificationResult(platform: platform, loggedIn: true, nickname: nick, userId: uin, memberStatus: member)
+                }
+                return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+            }
+            let rawUin = Self.extractCookieValue(cookie, name: "uin").isEmpty
+                ? Self.extractCookieValue(cookie, name: "p_uin")
+                : Self.extractCookieValue(cookie, name: "uin")
+            let uin = rawUin.hasPrefix("o") ? String(rawUin.dropFirst()) : rawUin
+            let hasKey = !Self.extractCookieValue(cookie, name: "qm_keyst").isEmpty || !Self.extractCookieValue(cookie, name: "p_skey").isEmpty
+            guard !uin.isEmpty, hasKey else {
+                return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+            }
+            let url = "https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=\(uin)&reqfrom=1&reqtype=0&format=json"
+            guard let body = await fetchText(url, referer: "https://y.qq.com/", cookie: cookie),
+                  let data = body.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return AccountVerificationResult(platform: platform, loggedIn: false, statusError: "账号状态暂无法确认")
+            }
+            if let creator = (root["data"] as? [String: Any])?["creator"] as? [String: Any] {
+                let nick = (creator["nick"] as? String) ?? "QQ 音乐用户"
+                return AccountVerificationResult(platform: platform, loggedIn: true, nickname: nick, userId: uin, memberStatus: Self.parseQqMemberStatus(body))
+            }
+            return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+
+        case .kugou:
+            if !customBase.isEmpty {
+                guard let detailBody = await fetchText("\(customBase)/user/detail", referer: "https://www.kugou.com/", cookie: cookie),
+                      let data = detailBody.data(using: .utf8),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    return AccountVerificationResult(platform: platform, loggedIn: false, statusError: "账号状态暂无法确认")
+                }
+                let vipBody = await fetchText("\(customBase)/user/vip/detail", referer: "https://www.kugou.com/", cookie: cookie)
+                let member = vipBody.map(Self.parseKugouMemberStatus) ?? .unknown
+                if let d = root["data"] as? [String: Any] {
+                    let nick = (d["nickname"] as? String) ?? (d["nick_name"] as? String) ?? "酷狗用户"
+                    let uid = (d["userid"] as? Int).map(String.init) ?? (d["userid"] as? String) ?? Self.extractCookieValue(cookie, name: "userid")
+                    return AccountVerificationResult(platform: platform, loggedIn: true, nickname: nick, userId: uid, memberStatus: member)
+                }
+                return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+            }
+            let token = Self.extractCookieValue(cookie, name: "token")
+            let uid = Self.extractCookieValue(cookie, name: "userid")
+            guard !token.isEmpty, !uid.isEmpty else {
+                return AccountVerificationResult(platform: platform, loggedIn: false, memberStatus: .unknown)
+            }
+            guard let body = await fetchText("http://mobilecdn.kugou.com/api/v3/user/info?userid=\(uid)&format=json", referer: "https://www.kugou.com/", cookie: cookie),
+                  let data = body.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return AccountVerificationResult(platform: platform, loggedIn: false, statusError: "账号状态暂无法确认")
+            }
+            let nick = ((root["data"] as? [String: Any])?["nickname"] as? String) ?? "酷狗用户 #\(uid)"
+            return AccountVerificationResult(platform: platform, loggedIn: true, nickname: nick, userId: uid, memberStatus: Self.parseKugouMemberStatus(body))
+        }
+    }
+
+    public func fetchUserPlaylists(platform: OnlinePlatform) async -> [OnlinePlaylistSummary] {
+        let cookie = credentialStore.loadCookie(platform: platform)
+        guard !cookie.isEmpty else { return [] }
+        let customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
+        switch platform {
+        case .netease:
+            guard let profile = await verifyNeteaseAccount() else { return [] }
+            return await fetchNeteaseUserPlaylists(userId: profile.userId)
+        case .qq:
+            if !customBase.isEmpty {
+                guard let body = await fetchText("\(customBase)/user/playlist", referer: "https://y.qq.com/", cookie: cookie) else { return [] }
+                let likedBody = await fetchText("\(customBase)/user/liked-songs?offset=0&limit=1", referer: "https://y.qq.com/", cookie: cookie)
+                return Self.parseQqUserPlaylistsJson(body, likedJson: likedBody)
+            }
+            let rawUin = Self.extractCookieValue(cookie, name: "uin").isEmpty ? Self.extractCookieValue(cookie, name: "p_uin") : Self.extractCookieValue(cookie, name: "uin")
+            let uin = rawUin.hasPrefix("o") ? String(rawUin.dropFirst()) : rawUin
+            guard !uin.isEmpty,
+                  let body = await fetchText("https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=\(uin)&reqfrom=1&reqtype=0&format=json", referer: "https://y.qq.com/", cookie: cookie)
+            else { return [] }
+            return Self.parseQqUserPlaylistsJson(body)
+        case .kugou:
+            let myUid = Self.extractCookieValue(cookie, name: "userid")
+            let url = customBase.isEmpty
+                ? "https://gateway.kugou.com/v7/get_all_list?userid=\(myUid)&pagesize=100"
+                : "\(customBase)/user/playlist?pagesize=100"
+            guard let body = await fetchText(url, referer: "https://www.kugou.com/", cookie: cookie) else { return [] }
+            return Self.parseKugouUserPlaylistsJson(body, myUid: myUid)
+        }
+    }
+
+    public func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack? {
+        let cleanId = remoteId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else { return nil }
+        let cookie = credentialStore.loadCookie(platform: platform)
+        let customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
+        switch platform {
+        case .netease:
+            return await fetchNeteaseSongsByIds([cleanId], cookie: cookie, customBase: customBase).first
+        case .qq:
+            let req = "{\"songinfo\":{\"module\":\"music.pf_song_detail_svr\",\"method\":\"get_song_detail_yqq\",\"param\":{\"song_mid\":\"\(cleanId)\"}}}"
+            guard let enc = req.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                  let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(enc)", referer: "https://y.qq.com/", cookie: cookie),
+                  let data = body.data(using: .utf8),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let info = ((root["songinfo"] as? [String: Any])?["data"] as? [String: Any])?["track_info"] as? [String: Any]
+            else { return nil }
+            let name = ((info["name"] as? String) ?? (info["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let singers = (info["singer"] as? [[String: Any]]) ?? []
+            let artist = singers.compactMap { $0["name"] as? String }.joined(separator: " / ")
+            let albumObj = info["album"] as? [String: Any]
+            return OnlineTrack(
+                id: "qq:\(cleanId)",
+                platform: .qq,
+                remoteId: cleanId,
+                title: name,
+                artist: artist.isEmpty ? "ヨルシカ" : artist,
+                album: (albumObj?["name"] as? String) ?? "",
+                durationSeconds: Double((info["interval"] as? Int) ?? 240),
+                coverUrl: Self.qqAlbumCoverUrl(albumObj?["mid"] as? String)
+            )
+        case .kugou:
+            return nil
         }
     }
 
@@ -388,20 +571,20 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         case .netease:
             if !customBase.isEmpty {
                 if let body = await fetchText("\(customBase)/song/url/v1?id=\(track.remoteId)&level=exhigh", referer: "https://music.163.com/", cookie: cookie),
-                   let url = Self.extractNeteaseUrl(from: body) {
+                   let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
                     return url
                 }
             }
             for level in ["exhigh", "standard"] {
                 let payload = "{\"ids\":\"[\(track.remoteId)]\",\"level\":\"\(level)\",\"encodeType\":\"mp3\"}"
                 if let body = await eapiPost(apiPath: "/api/song/enhance/player/url/v1", payloadJson: payload, cookie: cookie),
-                   let url = Self.extractNeteaseUrl(from: body) {
+                   let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
                     return url
                 }
             }
             let legacyUrl = "https://music.163.com/api/song/enhance/player/url?ids=[\(track.remoteId)]&br=320000"
             if let body = await fetchText(legacyUrl, referer: "https://music.163.com/", cookie: cookie),
-               let url = Self.extractNeteaseUrl(from: body) {
+               let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
                 return url
             }
             return nil
@@ -430,6 +613,10 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                   let purl = midInfo["purl"] as? String,
                   !purl.isEmpty
             else { return nil }
+            let isTry = ((midInfo["is_try"] as? Int) ?? 0) == 1 || ((midInfo["try_begin"] as? Int) ?? 0) > 0
+            if OnlineTrackMatcher.isTrialStream(returnedSeconds: 0, expectedSeconds: track.durationSeconds, isExplicitTryFlag: isTry) {
+                return nil
+            }
             let sip = (d["sip"] as? [String])?.first ?? "https://ws.stream.qqmusic.qq.com/"
             return purl.hasPrefix("http") ? purl : "\(sip)\(purl)"
 
@@ -441,6 +628,11 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                   let data = body.data(using: .utf8),
                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             else { return nil }
+            let timeLen = Double((root["timeLength"] as? Int) ?? 0)
+            let isTry = ((root["is_try"] as? Int) ?? 0) == 1 || (((root["privilege"] as? Int) ?? 0) == 10 && timeLen > 0 && timeLen <= 45)
+            if OnlineTrackMatcher.isTrialStream(returnedSeconds: timeLen, expectedSeconds: track.durationSeconds, isExplicitTryFlag: isTry) {
+                return nil
+            }
             if let direct = root["url"] as? String, direct.hasPrefix("http") { return direct }
             if let arr = root["url"] as? [String], let first = arr.first, first.hasPrefix("http") { return first }
             return nil
@@ -462,10 +654,24 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         }
         let ranked = SourceRouting.rankPlatforms(accounts: accounts, preferredOrder: preferredOrder, respectUserOrder: respectUserOrder)
             .filter { $0 != track.platform && !excludePlatforms.contains($0) }
-        let query = "\(track.title) \(track.artist)".trimmingCharacters(in: .whitespaces)
         for fallback in ranked {
-            let candidates = await service.searchTracks(platform: fallback, query: query)
-            for candidate in candidates.prefix(3) {
+            let queries = OnlineTrackMatcher.buildSearchQueries(title: track.title, artist: track.artist, platform: fallback)
+            var pooled: [OnlineTrack] = []
+            for q in queries.prefix(2) {
+                let found = await service.searchTracks(platform: fallback, query: q)
+                pooled.append(contentsOf: found)
+                if !OnlineTrackMatcher.recoveryTrackCandidates(pooled, title: track.title, artist: track.artist, albumHint: track.album, expectedSeconds: track.durationSeconds).isEmpty {
+                    break
+                }
+            }
+            let strict = OnlineTrackMatcher.recoveryTrackCandidates(
+                pooled,
+                title: track.title,
+                artist: track.artist,
+                albumHint: track.album,
+                expectedSeconds: track.durationSeconds
+            )
+            for candidate in strict.prefix(3) {
                 if let url = await service.resolveStreamUrl(track: candidate), !url.isEmpty {
                     return OnlinePlaybackResolution(track: candidate, resolvedPlatform: fallback, streamUrl: url, fallbackFrom: track.platform)
                 }
@@ -474,14 +680,177 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         return nil
     }
 
-    private static func extractNeteaseUrl(from json: String) -> String? {
+    public static func extractNeteaseUrl(from json: String, expectedSeconds: Double = 0) -> String? {
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let arr = root["data"] as? [[String: Any]],
-              let url = arr.first?["url"] as? String,
+              let first = arr.first,
+              let url = first["url"] as? String,
               url.hasPrefix("http")
         else { return nil }
+        let hasTrial = first["freeTrialInfo"] is [String: Any]
+        let returnedSec = ((first["time"] as? Double) ?? Double((first["time"] as? Int) ?? 0)) / 1000.0
+        if OnlineTrackMatcher.isTrialStream(returnedSeconds: returnedSec, expectedSeconds: expectedSeconds, hasFreeTrialInfo: hasTrial) {
+            return nil
+        }
         return url
+    }
+
+    public static func parseQqMemberStatus(_ json: String) -> MemberStatus {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .unknown }
+        let d = (root["data"] as? [String: Any]) ?? root
+        let level = ((d["vipLevel"] as? String) ?? (root["vipLevel"] as? String) ?? "").lowercased()
+        if level == "super" || level == "green" { return .yes }
+        if level == "free" { return .no }
+        if let creator = d["creator"] as? [String: Any],
+           let vipInfo = (creator["vipinfo"] as? [String: Any]) ?? (creator["vip"] as? [String: Any]),
+           let v = vipInfo["vip"] as? Int {
+            return v > 0 ? .yes : .no
+        }
+        return .unknown
+    }
+
+    public static func parseKugouMemberStatus(_ json: String) -> MemberStatus {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .unknown }
+        let d = (root["data"] as? [String: Any]) ?? root
+        let busiFirst = (d["busi_vip"] as? [[String: Any]])?.first
+        let raw: Any? = d["is_vip"] ?? d["vip_type"] ?? busiFirst?["is_vip"]
+        if let b = raw as? Bool { return b ? .yes : .no }
+        if let n = raw as? Int { return n > 0 ? .yes : .no }
+        return .unknown
+    }
+
+    public static func parseNeteaseUserPlaylistsJson(_ json: String, userId: Int) -> [OnlinePlaylistSummary] {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = root["playlist"] as? [[String: Any]] else { return [] }
+        let items: [OnlinePlaylistSummary] = list.compactMap { pl in
+            guard let idNum = pl["id"] as? Int, idNum > 0 else { return nil }
+            let specialType = (pl["specialType"] as? Int) ?? 0
+            let creatorObj = pl["creator"] as? [String: Any]
+            let creatorUid = (creatorObj?["userId"] as? Int) ?? 0
+            let cat: OnlinePlaylistCategory
+            if specialType == 5 { cat = .liked }
+            else if creatorUid == userId { cat = .created }
+            else { cat = .collected }
+            return OnlinePlaylistSummary(
+                id: "netease_pl:\(idNum)",
+                platform: .netease,
+                remoteId: String(idNum),
+                name: (pl["name"] as? String) ?? "网易云歌单 #\(idNum)",
+                creator: (creatorObj?["nickname"] as? String) ?? "",
+                coverUrl: Self.normalizeImageUrl(pl["coverImgUrl"] as? String),
+                trackCount: (pl["trackCount"] as? Int) ?? 0,
+                tracks: [],
+                category: cat
+            )
+        }
+        let rank: [OnlinePlaylistCategory: Int] = [.liked: 0, .created: 1, .collected: 2]
+        return items.sorted { (rank[$0.category] ?? 2) < (rank[$1.category] ?? 2) }
+    }
+
+    public static func parseQqUserPlaylistsJson(_ json: String, likedJson: String? = nil) -> [OnlinePlaylistSummary] {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        var seen = Set<String>()
+        var out: [OnlinePlaylistSummary] = []
+        if let likedJson, let ld = likedJson.data(using: .utf8),
+           let lroot = try? JSONSerialization.jsonObject(with: ld) as? [String: Any],
+           (lroot["code"] as? Int) == 200 {
+            let total = (lroot["total"] as? Int) ?? (lroot["songs"] as? [[String: Any]])?.count ?? 0
+            seen.insert("liked")
+            out.append(OnlinePlaylistSummary(id: "qq_pl:liked", platform: .qq, remoteId: "liked", name: "我喜欢", trackCount: total, category: .liked))
+        }
+        if let apiList = root["playlist"] as? [[String: Any]] {
+            for x in apiList {
+                let dirNum = (x["dirid"] as? Int) ?? 0
+                let tid = (x["tid"] as? Int).flatMap { $0 > 0 ? String($0) : nil } ?? ""
+                let rid = !tid.isEmpty ? tid : (dirNum > 0 ? "dir:\(dirNum)" : ((x["id"] as? String) ?? ""))
+                let name = ((x["diss_name"] as? String) ?? (x["dissname"] as? String) ?? (x["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !rid.isEmpty, !name.isEmpty, seen.insert(rid).inserted else { continue }
+                let isLiked = dirNum == 201 || name == "我喜欢"
+                if isLiked && seen.contains("liked") { continue }
+                let isCreated = !isLiked && ((x["is_created"] as? Bool) == true || (x["owned"] as? Bool) == true || dirNum > 0)
+                let cat: OnlinePlaylistCategory = isLiked ? .liked : (isCreated ? .created : .collected)
+                out.append(OnlinePlaylistSummary(
+                    id: "qq_pl:\(rid)",
+                    platform: .qq,
+                    remoteId: rid,
+                    name: name,
+                    coverUrl: normalizeImageUrl((x["picurl"] as? String) ?? (x["logo"] as? String)),
+                    trackCount: (x["song_cnt"] as? Int) ?? (x["songnum"] as? Int) ?? (x["count"] as? Int) ?? 0,
+                    category: cat
+                ))
+            }
+        }
+        if let d = root["data"] as? [String: Any] {
+            if let mymusic = (d["mymusic"] as? [[String: Any]])?.first,
+               let rid = (mymusic["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !rid.isEmpty, seen.insert(rid).inserted {
+                out.append(OnlinePlaylistSummary(
+                    id: "qq_pl:\(rid)",
+                    platform: .qq,
+                    remoteId: rid,
+                    name: (mymusic["title"] as? String) ?? "我喜欢",
+                    coverUrl: normalizeImageUrl(mymusic["laypic"] as? String),
+                    trackCount: (mymusic["num0"] as? Int) ?? 0,
+                    category: .liked
+                ))
+            }
+            if let mydiss = (d["mydiss"] as? [String: Any])?["list"] as? [[String: Any]] {
+                for x in mydiss {
+                    let rid = (x["dissid"] as? String) ?? (x["dissid"] as? Int).map(String.init) ?? ""
+                    let name = ((x["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !rid.isEmpty, !name.isEmpty, seen.insert(rid).inserted else { continue }
+                    out.append(OnlinePlaylistSummary(
+                        id: "qq_pl:\(rid)",
+                        platform: .qq,
+                        remoteId: rid,
+                        name: name,
+                        coverUrl: normalizeImageUrl(x["picurl"] as? String),
+                        trackCount: Int(((x["subtitle"] as? String) ?? "").filter(\.isNumber)) ?? 0,
+                        category: .created
+                    ))
+                }
+            }
+        }
+        let rank: [OnlinePlaylistCategory: Int] = [.liked: 0, .created: 1, .collected: 2]
+        return out.sorted { (rank[$0.category] ?? 2) < (rank[$1.category] ?? 2) }
+    }
+
+    public static func parseKugouUserPlaylistsJson(_ json: String, myUid: String = "") -> [OnlinePlaylistSummary] {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        let rows: [[String: Any]]
+        if let arr = root["data"] as? [[String: Any]] {
+            rows = arr
+        } else if let obj = root["data"] as? [String: Any] {
+            rows = (obj["info"] as? [[String: Any]]) ?? (obj["list"] as? [[String: Any]]) ?? (obj["listinfo"] as? [[String: Any]]) ?? (obj["lists"] as? [[String: Any]]) ?? []
+        } else {
+            return []
+        }
+        let items: [OnlinePlaylistSummary] = rows.compactMap { x in
+            let rid = ((x["global_collection_id"] as? String) ?? (x["listid"] as? Int).map(String.init) ?? (x["id"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = ((x["name"] as? String) ?? (x["list_name"] as? String) ?? (x["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !rid.isEmpty, !name.isEmpty else { return nil }
+            let isLiked = (x["listid"] as? Int) == 2 || (x["type"] as? Int) == 1 || name == "我喜欢"
+            let creatorId = (x["list_create_userid"] as? Int).map(String.init) ?? (x["list_create_userid"] as? String) ?? ""
+            let isCreated = !isLiked && ((x["source"] as? Int) == 1 || (!myUid.isEmpty && creatorId == myUid) || (x["is_create"] as? Int) == 1)
+            let cat: OnlinePlaylistCategory = isLiked ? .liked : (isCreated ? .created : .collected)
+            return OnlinePlaylistSummary(
+                id: "kugou_pl:\(rid)",
+                platform: .kugou,
+                remoteId: rid,
+                name: name,
+                coverUrl: normalizeImageUrl((x["pic"] as? String) ?? (x["imgurl"] as? String)),
+                trackCount: (x["count"] as? Int) ?? (x["song_count"] as? Int) ?? (x["songnum"] as? Int) ?? 0,
+                category: cat
+            )
+        }
+        let rank: [OnlinePlaylistCategory: Int] = [.liked: 0, .created: 1, .collected: 2]
+        return items.sorted { (rank[$0.category] ?? 2) < (rank[$1.category] ?? 2) }
     }
 
     private static func parseNeteaseSongObject(_ obj: [String: Any]) -> OnlineTrack? {
@@ -753,6 +1122,13 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
     }
 
     public func createQrLogin(platform: OnlinePlatform) async -> QrLoginSession? {
+        await createQrLogin(platform: platform, mode: .default)
+    }
+
+    public func createQrLogin(platform: OnlinePlatform, mode: QrLoginMode) async -> QrLoginSession? {
+        if mode == .wechat && (platform == .qq || platform == .kugou) {
+            return await createWechatQrLogin(platform: platform)
+        }
         switch platform {
         case .netease:
             guard let (body, _) = await eapiPostWithHeaders(apiPath: "/api/login/qrcode/unikey", payloadJson: "{\"type\":1}", cookie: ""),
@@ -764,7 +1140,8 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 platform: .netease,
                 sessionKey: unikey,
                 qrUrl: "https://music.163.com/login?codekey=\(unikey)",
-                status: .waitingScan
+                status: .waitingScan,
+                mode: .default
             )
 
         case .qq:
@@ -783,7 +1160,8 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 platform: .qq,
                 sessionKey: qrsig,
                 qrImageBase64: rawData.base64EncodedString(),
-                status: .waitingScan
+                status: .waitingScan,
+                mode: .default
             )
 
         case .kugou:
@@ -809,7 +1187,153 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         }
     }
 
+    private func createWechatQrLogin(platform: OnlinePlatform) async -> QrLoginSession? {
+        let customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
+        if !customBase.isEmpty {
+            if platform == .kugou,
+               let body = await fetchText("\(customBase)/login/wx/create", referer: "https://www.kugou.com/", cookie: ""),
+               let parsed = WechatQrParser.parseQrJson(body) {
+                return QrLoginSession(platform: .kugou, sessionKey: parsed.uuid, qrImageBase64: parsed.imageBase64, extraToken: "custom_wx", status: .waitingScan, mode: .wechat)
+            }
+            if platform == .qq,
+               let keyBody = await fetchText("\(customBase)/login/qr/key?channel=wechat", referer: "https://y.qq.com/", cookie: ""),
+               let kd = keyBody.data(using: .utf8),
+               let kr = try? JSONSerialization.jsonObject(with: kd) as? [String: Any],
+               let unikey = (kr["data"] as? [String: Any])?["unikey"] as? String, !unikey.isEmpty,
+               let enc = unikey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let imgBody = await fetchText("\(customBase)/login/qr/create?key=\(enc)", referer: "https://y.qq.com/", cookie: ""),
+               let idata = imgBody.data(using: .utf8),
+               let ir = try? JSONSerialization.jsonObject(with: idata) as? [String: Any],
+               let qrImg = (ir["data"] as? [String: Any])?["qrimg"] as? String {
+                let clean = qrImg.components(separatedBy: "base64,").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !clean.isEmpty {
+                    return QrLoginSession(platform: .qq, sessionKey: unikey, qrImageBase64: clean, extraToken: "custom_wx", status: .waitingScan, mode: .wechat)
+                }
+            }
+        }
+        let pageUrl: String
+        switch platform {
+        case .qq:
+            guard let redirectHtml = await fetchText("https://y.qq.com/portal/wx_redirect.html", referer: "https://y.qq.com/", cookie: ""),
+                  let idRegex = try? NSRegularExpression(pattern: #"strAppid\s*:\s*["'](wx[0-9a-f]{16})["']"#),
+                  let idMatch = idRegex.firstMatch(in: redirectHtml, range: NSRange(redirectHtml.startIndex..., in: redirectHtml)),
+                  let idRange = Range(idMatch.range(at: 1), in: redirectHtml) else { return nil }
+            let appId = String(redirectHtml[idRange])
+            let redirect = "https%3A%2F%2Fy.qq.com%2Fportal%2Fwx_redirect.html%3Flogin_type%3D2%26surl%3Dhttps%253A%252F%252Fy.qq.com%252F"
+            pageUrl = "https://open.weixin.qq.com/connect/qrconnect?appid=\(appId)&redirect_uri=\(redirect)&response_type=code&scope=snsapi_login&state=STATE#wechat_redirect"
+        case .kugou:
+            pageUrl = "https://openplat-user.kugou.com/weixin/index.php?ktype=0"
+        case .netease:
+            return nil
+        }
+        guard let html = await fetchText(pageUrl, referer: "https://open.weixin.qq.com/", cookie: ""),
+              let regex = try? NSRegularExpression(pattern: #"/connect/qrcode/([A-Za-z0-9_=-]{6,200})"#),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html) else { return nil }
+        let uuid = String(html[range])
+        guard let (rawImg, _) = await rawRequest(method: "GET", urlString: "https://open.weixin.qq.com/connect/qrcode/\(uuid)", headers: ["Referer": "https://open.weixin.qq.com/", "User-Agent": Self.desktopUA]),
+              !rawImg.isEmpty else { return nil }
+        return QrLoginSession(
+            platform: platform,
+            sessionKey: uuid,
+            qrUrl: "https://open.weixin.qq.com/connect/confirm?uuid=\(uuid)",
+            qrImageBase64: rawImg.base64EncodedString(),
+            extraToken: "direct_wx",
+            status: .waitingScan,
+            mode: .wechat
+        )
+    }
+
+    private func pollWechatQrLogin(session: QrLoginSession) async -> QrPollResult {
+        let customBase = credentialStore.loadAccountStates()[session.platform]?.customApiBaseUrl ?? ""
+        let ts = Int(Date().timeIntervalSince1970 * 1000)
+        if session.extraToken == "custom_wx", !customBase.isEmpty {
+            let enc = session.sessionKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? session.sessionKey
+            if session.platform == .qq {
+                guard let (data, resp) = await rawRequest(method: "GET", urlString: "\(customBase)/login/qr/check?key=\(enc)", headers: ["User-Agent": Self.desktopUA]),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    return QrPollResult(status: .error)
+                }
+                let code = (root["code"] as? Int) ?? 800
+                switch code {
+                case 801: return QrPollResult(status: .waitingScan)
+                case 802: return QrPollResult(status: .scannedConfirm)
+                case 800: return QrPollResult(status: .expired)
+                case 803:
+                    let cookies = Self.extractSetCookies(from: resp)
+                    let cookie = cookies["qqmusic_session"] ?? cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+                    return cookie.isEmpty ? QrPollResult(status: .error) : QrPollResult(status: .confirmed, cookie: cookie)
+                default: return QrPollResult(status: .error)
+                }
+            }
+            if session.platform == .kugou {
+                guard let body = await fetchText("\(customBase)/login/wx/check?uuid=\(enc)&timestamp=\(ts)", referer: "https://www.kugou.com/", cookie: "") else {
+                    return QrPollResult(status: .error)
+                }
+                let parsed = WechatQrParser.parsePoll(body)
+                let status = WechatQrParser.toQrLoginStatus(parsed)
+                guard status == .confirmed else { return QrPollResult(status: status) }
+                guard let exBody = await fetchText("\(customBase)/login/openplat?code=\(parsed.code)", referer: "https://www.kugou.com/", cookie: "") else {
+                    return QrPollResult(status: .error)
+                }
+                return Self.parseKugouOpenplatJson(exBody)
+            }
+        }
+        let encUuid = session.sessionKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? session.sessionKey
+        guard let body = await fetchText("https://lp.open.weixin.qq.com/connect/l/qrconnect?uuid=\(encUuid)&_=\(ts)", referer: "https://open.weixin.qq.com/", cookie: "") else {
+            return QrPollResult(status: .error)
+        }
+        let parsed = WechatQrParser.parsePoll(body)
+        let status = WechatQrParser.toQrLoginStatus(parsed)
+        guard status == .confirmed else { return QrPollResult(status: status) }
+        switch session.platform {
+        case .qq:
+            let payload = "{\"comm\":{\"platform\":\"yqq\",\"format\":\"json\"},\"req\":{\"module\":\"QQConnectLogin.LoginServer\",\"method\":\"WXLogin\",\"param\":{\"code\":\"\(parsed.code)\"}}}"
+            guard let (data, _) = await rawRequest(method: "POST", urlString: "https://u.y.qq.com/cgi-bin/musicu.fcg", body: payload.data(using: .utf8), headers: ["Content-Type": "application/json", "Referer": "https://y.qq.com/", "User-Agent": Self.desktopUA]),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let d = (root["req"] as? [String: Any])?["data"] as? [String: Any],
+                  let musickey = d["musickey"] as? String, !musickey.isEmpty else {
+                return QrPollResult(status: .error)
+            }
+            let musicid = (d["musicid"] as? Int) ?? 0
+            let nick = (d["nick"] as? String) ?? ""
+            return QrPollResult(status: .confirmed, cookie: "uin=\(musicid); qm_keyst=\(musickey)", nickname: nick)
+        case .kugou:
+            let mid = Self.md5Hex("yorushika-ios-wx-\(UUID().uuidString)")
+            var params: [String: String] = [
+                "appid": "1001", "clientver": "1000", "code": parsed.code, "mid": mid,
+                "plat": "4", "srcappid": "2919", "clienttime": String(ts)
+            ]
+            params["signature"] = Self.kugouWebSign(params)
+            let q = Self.encodeQuery(params)
+            guard let exBody = await fetchText("https://login-user.kugou.com/v2/login_by_openplat?\(q)", referer: "https://www.kugou.com/", cookie: "") else {
+                return QrPollResult(status: .error)
+            }
+            return Self.parseKugouOpenplatJson(exBody)
+        case .netease:
+            return QrPollResult(status: .error)
+        }
+    }
+
+    public static func parseKugouOpenplatJson(_ json: String) -> QrPollResult {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let d = root["data"] as? [String: Any],
+              let token = (d["token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
+            return QrPollResult(status: .error)
+        }
+        let uid = (d["userid"] as? Int).map(String.init) ?? ((d["userid"] as? String) ?? "")
+        guard uid.range(of: #"^\d{1,20}$"#, options: .regularExpression) != nil else {
+            return QrPollResult(status: .error)
+        }
+        let nick = (d["nickname"] as? String) ?? ""
+        return QrPollResult(status: .confirmed, cookie: "token=\(token); userid=\(uid)", nickname: nick)
+    }
+
     public func pollQrLogin(session: QrLoginSession) async -> QrPollResult {
+        if session.mode == .wechat {
+            return await pollWechatQrLogin(session: session)
+        }
         switch session.platform {
         case .netease:
             let payload = "{\"key\":\"\(session.sessionKey)\",\"type\":1}"

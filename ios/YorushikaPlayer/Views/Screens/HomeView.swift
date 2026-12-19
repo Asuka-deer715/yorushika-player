@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import YorushikaCore
 
 struct HomeView: View {
@@ -10,6 +11,7 @@ struct HomeView: View {
 
     @Environment(\.scenePhase) private var phase
     @State private var quote = 0
+    @State private var slideIndex = 0
     @State private var preview: YorushikaRelease?
 
     private func greeting(_ date: Date) -> String {
@@ -90,25 +92,107 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 12) {
-                    Image("ic_elma")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 40, height: 40)
-                        .clipShape(Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Yorushika")
-                            .font(.system(.title3).weight(.bold))
-                            .foregroundStyle(palette.text)
-                        TimelineView(.everyMinute) { context in
-                            Text(greeting(context.date) + " · " + HomeTools.formatDate(context.date, language: store.appLanguage))
-                                .font(.caption).foregroundStyle(palette.muted)
+                    Button { store.secondaryDestination = .profile } label: {
+                        HStack(spacing: 12) {
+                            Group {
+                                if !store.userAvatarPath.isEmpty, let img = UIImage(contentsOfFile: store.userAvatarPath) {
+                                    Image(uiImage: img).resizable().scaledToFill()
+                                } else {
+                                    Image("ic_elma").resizable().scaledToFill()
+                                }
+                            }
+                            .frame(width: 40, height: 40)
+                            .clipShape(Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.userDisplayName.isEmpty ? "Yorushika" : store.userDisplayName)
+                                    .font(.system(.title3).weight(.bold))
+                                    .foregroundStyle(palette.text)
+                                    .lineLimit(1)
+                                TimelineView(.everyMinute) { context in
+                                    Text(greeting(context.date) + " · " + HomeTools.formatDate(context.date, language: store.appLanguage))
+                                        .font(.caption).foregroundStyle(palette.muted)
+                                }
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     Spacer()
                     Button { store.secondaryDestination = .search } label: {
                         Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(strings.homeSearchLabel).tint(palette.primary)
+                }
+
+                // Wave 3B-2: Custom / Official Home Cover Carousel
+                let slides = HomeCarouselTools.buildSlides(
+                    hiddenIds: store.hiddenHomeCoverIds,
+                    customCovers: store.customHomeCovers,
+                    officialLabel: strings.officialCoverTag,
+                    customLabel: strings.customCoverLabel
+                )
+                if store.homeCoverCarouselEnabled, !slides.isEmpty {
+                    let safeIdx = min(max(0, slideIndex), slides.count - 1)
+                    let slide = slides[safeIdx]
+                    HStack(spacing: 14) {
+                        Button {
+                            if let rid = slide.releaseId, let rel = CatalogData.release(for: rid) {
+                                onOpenRelease(rel)
+                            } else {
+                                store.secondaryDestination = .profile
+                            }
+                        } label: {
+                            Group {
+                                if !slide.localImagePath.isEmpty, let img = UIImage(contentsOfFile: slide.localImagePath) {
+                                    Image(uiImage: img).resizable().scaledToFill()
+                                } else {
+                                    SquareCoverImage(assetName: slide.coverAssetName, size: 88, coverUrl: slide.remoteUrl)
+                                }
+                            }
+                            .frame(width: 88, height: 88)
+                            .clipped()
+                        }
+                        .buttonStyle(.plain)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(strings.homeCarouselTitle)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.primary)
+                            Text(slide.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.text)
+                                .lineLimit(1)
+                            if !slide.subtitle.isEmpty {
+                                Text(slide.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(1)
+                            }
+                            HStack(spacing: 12) {
+                                if slides.count > 1 {
+                                    Button("\(safeIdx + 1)/\(slides.count) · \(strings.homeCarouselNext)") {
+                                        slideIndex = (safeIdx + 1) % slides.count
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(palette.primary)
+                                }
+                                Button(strings.homeCarouselManage) {
+                                    store.secondaryDestination = .profile
+                                }
+                                .font(.caption)
+                                .foregroundStyle(palette.primary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .task(id: phase == .active && slides.count > 1 ? safeIdx : -1) {
+                        guard phase == .active, slides.count > 1 else { return }
+                        do { try await Task.sleep(for: .milliseconds(HomeCarouselTools.rotateIntervalMs)) } catch { return }
+                        slideIndex = (safeIdx + 1) % slides.count
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 10) {

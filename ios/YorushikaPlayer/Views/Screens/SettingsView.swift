@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var themeExpanded = false
     @State private var seekExpanded = false
     @State private var languageExpanded = false
+    @State private var editingPrefix = false
+    @State private var prefixDraft = ""
 
     private let playedColorSwatches = ["#86563B", "#356D8B", "#873B53", "#97C8CF", "#A66336", "#F3E4A2", "#E64A4F", "#2D6A4F"]
     private let remainingColorSwatches = ["#D9E4E2", "#DCE9EF", "#DFCDD0", "#2C404D", "#E0D4C3", "#223970", "#3B2B2E", "#CCCCCC"]
@@ -69,6 +71,16 @@ struct SettingsView: View {
                 settingsGroup(title: strings.groupLocalLibrary) {
                     navRow(title: strings.refreshFlacMetadata, subtitle: strings.refreshFlacSubtitle) {
                         store.refreshLocalMetadata()
+                    }
+                    rowDivider
+                    navRow(title: strings.defaultPrefixTitle, subtitle: store.defaultArtistPrefix) {
+                        prefixDraft = store.defaultArtistPrefix
+                        editingPrefix = true
+                    }
+                    rowDivider
+                    let cacheText = ByteCountFormatter.string(fromByteCount: store.audioCacheBytes, countStyle: .file)
+                    navRow(title: strings.audioCacheTitle, subtitle: "\(cacheText) · \(strings.clearCacheAction)") {
+                        store.clearAudioCache()
                     }
                 }
 
@@ -259,6 +271,11 @@ struct SettingsView: View {
                     }
 
                     rowDivider
+                    navRow(title: strings.homeCarouselTitle, subtitle: strings.homeCarouselManage) {
+                        store.secondaryDestination = .profile
+                    }
+
+                    rowDivider
                     navRow(title: strings.languageTitle, subtitle: store.appLanguage.label) {
                         withAnimation(.easeInOut(duration: 0.2)) { languageExpanded.toggle() }
                     }
@@ -291,6 +308,11 @@ struct SettingsView: View {
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 64)
+        }
+        .alert(strings.defaultPrefixTitle, isPresented: $editingPrefix) {
+            TextField(strings.defaultPrefixHint, text: $prefixDraft)
+            Button(strings.saveAction) { store.setDefaultArtistPrefix(prefixDraft) }
+            Button(strings.cancel, role: .cancel) {}
         }
     }
 

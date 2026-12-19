@@ -50,19 +50,23 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.yorushika.player.core.HomeTools
 import com.yorushika.player.core.GreetingSlot
 import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yorushika.player.R
 import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.HomeCarouselTools
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.core.YorushikaRelease
 import com.yorushika.player.ui.components.SquareCoverArtwork
+import androidx.compose.ui.layout.ContentScale
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -84,14 +88,35 @@ fun HomeScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 now = LocalDateTime.now()
-                delay(60_000)
+                withContext(Dispatchers.Default) { delay(60_000) }
             }
         }
     }
-    LaunchedEffect(lifecycle, quote, state.bookmarks) {
+    LaunchedEffect(lifecycle, state.bookmarks.size) {
         if (state.bookmarks.size > 1) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            delay(HomeTools.QUOTE_ROTATE_MS)
-            quote = HomeTools.nextQuoteIndex(quote, state.bookmarks.size)
+            while (true) {
+                withContext(Dispatchers.Default) { delay(HomeTools.QUOTE_ROTATE_MS) }
+                quote = HomeTools.nextQuoteIndex(quote, state.bookmarks.size)
+            }
+        }
+    }
+    val slides = remember(state.hiddenHomeCoverIds, state.customHomeCovers, state.appLanguage) {
+        HomeCarouselTools.buildSlides(
+            hiddenIds = state.hiddenHomeCoverIds,
+            customCovers = state.customHomeCovers,
+            officialLabel = strings.officialCoverTag,
+            customLabelFormatter = strings.customCoverLabel,
+        )
+    }
+    var slideIndex by remember(slides.size) { mutableIntStateOf(0) }
+    LaunchedEffect(lifecycle, slides.size, state.homeCoverCarouselEnabled) {
+        if (state.homeCoverCarouselEnabled && slides.size > 1) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    withContext(Dispatchers.Default) { delay(HomeCarouselTools.ROTATE_INTERVAL_MS) }
+                    slideIndex = (slideIndex + 1) % slides.size
+                }
+            }
         }
     }
     val date = remember(now, state.appLanguage) { HomeTools.formatDate(now.toLocalDate(), state.appLanguage) }
@@ -121,19 +146,42 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_elma),
-                        contentDescription = "Elma",
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onOpenSecondary(SecondaryDestination.PROFILE) }
+                        .testTag("home_open_profile"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape),
-                    )
+                    ) {
+                        if (state.userAvatarUri.isNotBlank()) {
+                            SquareCoverArtwork(
+                                coverUrl = state.userAvatarUri,
+                                fallbackCoverKey = null,
+                                contentDescription = state.userDisplayName,
+                                modifier = Modifier.fillMaxSize(),
+                                maxSizePx = 192,
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.ic_elma),
+                                contentDescription = state.userDisplayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Yorushika",
+                            text = state.userDisplayName.ifBlank { "Yorushika" },
                             style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = greeting + " · " + date,
@@ -144,6 +192,78 @@ fun HomeScreen(
                 }
                 IconButton({ onOpenSecondary(SecondaryDestination.SEARCH) }, Modifier.testTag("home_search")) {
                     Icon(Icons.Rounded.Search, strings.homeSearchLabel)
+                }
+            }
+        }
+
+        if (state.homeCoverCarouselEnabled && slides.isNotEmpty()) {
+            item {
+                val activeSlide = slides[slideIndex.coerceIn(0, slides.lastIndex)]
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_cover_carousel"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                activeSlide.releaseId?.let { rid ->
+                                    CatalogData.releases.firstOrNull { it.id == rid }?.let(onOpenCatalogRelease)
+                                } ?: onOpenSecondary(SecondaryDestination.PROFILE)
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SquareCoverArtwork(
+                            coverUrl = activeSlide.imageUri.ifBlank { activeSlide.remoteUrl },
+                            fallbackCoverKey = activeSlide.coverKey,
+                            contentDescription = activeSlide.title,
+                            modifier = Modifier.size(88.dp),
+                            maxSizePx = 384,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = strings.homeCarouselTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = activeSlide.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (activeSlide.subtitle.isNotBlank()) {
+                                Text(
+                                    text = activeSlide.subtitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (slides.size > 1) {
+                                    TextButton(
+                                        onClick = { slideIndex = (slideIndex + 1) % slides.size },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    ) {
+                                        Text("${slideIndex + 1}/${slides.size} · ${strings.homeCarouselNext}")
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { onOpenSecondary(SecondaryDestination.PROFILE) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                ) {
+                                    Text(strings.homeCarouselManage)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

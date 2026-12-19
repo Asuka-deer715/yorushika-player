@@ -81,8 +81,21 @@ public final class YorushikaAppStore {
     public var playlistQuery: String = ""
     public var statusMessage: String?
 
+    // Wave 3B state
+    public var defaultArtistPrefix: String = "ヨルシカ"
+    public var folderImportReport: FolderImportReport?
+    public var homeCoverCarouselEnabled: Bool = true
+    public var hiddenHomeCoverIds: Set<String> = []
+    public var customHomeCovers: [CustomHomeCover] = []
+    public var userAvatarPath: String = ""
+    public var userDisplayName: String = "Yorushika"
+    public var savedOnlineLinks: [SavedOnlineLink] = []
+    public var audioCacheBytes: Int64 = 0
+    public var checkingOnlineStatus: Bool = false
+
     private let engine: AudioPlaybackEngine
     private let stateFileURL: URL
+    private let audioFileCache: AudioFileCache
     private let lyricsService: OnlineLyricsServicing
     private let credentialStore: SecureCredentialStoring
     private let onlineMusicService: OnlineMusicServicing
@@ -103,7 +116,8 @@ public final class YorushikaAppStore {
         stateFileURL: URL? = nil,
         lyricsService: OnlineLyricsServicing = LrclibOnlineLyricsService(),
         credentialStore: SecureCredentialStoring? = nil,
-        onlineMusicService: OnlineMusicServicing? = nil
+        onlineMusicService: OnlineMusicServicing? = nil,
+        audioFileCache: AudioFileCache? = nil
     ) {
         self.engine = engine ?? AudioPlaybackEngine()
         self.lyricsService = lyricsService
@@ -124,9 +138,16 @@ public final class YorushikaAppStore {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             self.stateFileURL = folder.appendingPathComponent("state.json")
         }
+        let cacheDir = self.stateFileURL.deletingLastPathComponent().appendingPathComponent("audio_cache", isDirectory: true)
+        self.audioFileCache = audioFileCache ?? AudioFileCache(directory: cacheDir)
+        self.audioCacheBytes = self.audioFileCache.totalBytes()
         loadPersistedState()
         bindEngineCallbacks()
         Task { [weak self] in await self?.recheckMissingFiles() }
+    }
+
+    public var userMediaDirectory: URL {
+        stateFileURL.deletingLastPathComponent().appendingPathComponent("user_media", isDirectory: true)
     }
 
     public var currentTrack: MediaTrack? {
@@ -430,6 +451,13 @@ public final class YorushikaAppStore {
         volume = saved.volume
         muted = saved.muted
         lastPositiveVolume = saved.lastPositiveVolume
+        defaultArtistPrefix = saved.defaultArtistPrefix.isEmpty ? "ヨルシカ" : saved.defaultArtistPrefix
+        homeCoverCarouselEnabled = saved.homeCoverCarouselEnabled
+        hiddenHomeCoverIds = Set(saved.hiddenHomeCoverIds)
+        customHomeCovers = saved.customHomeCovers
+        userAvatarPath = saved.userAvatarPath
+        userDisplayName = saved.userDisplayName.isEmpty ? "Yorushika" : saved.userDisplayName
+        savedOnlineLinks = saved.savedOnlineLinks
 
         let validIds = Set(tracks.map(\.id))
         let restoredQueue = Array(saved.lastQueueIds.filter { validIds.contains($0) }.prefix(1000))
@@ -492,7 +520,14 @@ public final class YorushikaAppStore {
             lastPositiveVolume: lastPositiveVolume,
             lastTrackId: rememberProgress ? currentTrackId : nil,
             lastPositionSeconds: rememberProgress ? positionSeconds : 0,
-            lastQueueIds: rememberProgress ? Array(queueIds.prefix(1000)) : []
+            lastQueueIds: rememberProgress ? Array(queueIds.prefix(1000)) : [],
+            defaultArtistPrefix: defaultArtistPrefix,
+            homeCoverCarouselEnabled: homeCoverCarouselEnabled,
+            hiddenHomeCoverIds: Array(hiddenHomeCoverIds),
+            customHomeCovers: customHomeCovers,
+            userAvatarPath: userAvatarPath,
+            userDisplayName: userDisplayName,
+            savedOnlineLinks: savedOnlineLinks
         )
         if let encoded = try? JSONEncoder().encode(snapshot) {
             try? encoded.write(to: stateFileURL, options: [.atomic])
@@ -507,20 +542,220 @@ public final class YorushikaAppStore {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
             let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-            let baseName = LibraryTools.cleanImportedTitle(url.lastPathComponent)
-            let title = baseName.isEmpty ? strings.untitledTrack : baseName
+            let parsed = FolderScannerTools.parseArtistAndTitle(fileName: url.lastPathComponent, defaultArtistPrefix: defaultArtistPrefix)
+            let title = parsed.title.isEmpty ? strings.untitledTrack : parsed.title
             let track = MediaTrack(
                 title: title,
-                artist: "ヨルシカ",
+                artist: parsed.artist,
                 filePath: url.absoluteString,
                 bookmarkData: bookmark,
                 durationSeconds: 240,
-                releaseId: CatalogData.matchReleaseId(for: title)
+                releaseId: CatalogData.matchReleaseId(trackTitle: title, artist: parsed.artist)
             )
             tracks.append(track)
             addedCount += 1
         }
         statusMessage = strings.libraryImported(addedCount)
+        persist()
+    }
+
+    // MARK: - Wave 3B-1: Folder Scan Import, Default Prefix & Background Enrichment
+
+    public func setDefaultArtistPrefix(_ prefix: String) {
+        let clean = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaultArtistPrefix = clean.isEmpty ? "ヨルシカ" : clean
+        persist()
+    }
+
+    public func dismissFolderImportReport() {
+        folderImportReport = nil
+    }
+
+    public func importFolderURL(_ folderURL: URL) {
+        folderImportReport = FolderImportReport(scanning: true)
+        Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                FolderScanner.scanFolder(rootURL: folderURL)
+            }.value
+            guard let self else { return }
+            let newIds = self.importScannedFolderOutcome(outcome)
+            if !newIds.isEmpty {
+                await self.autoEnrichTracks(newIds)
+            }
+        }
+    }
+
+    @discardableResult
+    public func importScannedFolderOutcome(_ outcome: FolderScanOutcome) -> [String] {
+        var existingPaths = Set(tracks.map(\.filePath))
+        var addedIds: [String] = []
+        var duplicates = 0
+        for file in outcome.files {
+            let path = file.url.absoluteString
+            guard existingPaths.insert(path).inserted else {
+                duplicates += 1
+                continue
+            }
+            let parsed = FolderScannerTools.parseArtistAndTitle(fileName: file.displayName, defaultArtistPrefix: defaultArtistPrefix)
+            let title = parsed.title.isEmpty ? strings.untitledTrack : parsed.title
+            let track = MediaTrack(
+                title: title,
+                artist: parsed.artist,
+                filePath: path,
+                bookmarkData: file.bookmarkData,
+                durationSeconds: 240,
+                releaseId: CatalogData.matchReleaseId(trackTitle: title, artist: parsed.artist)
+            )
+            tracks.append(track)
+            addedIds.append(track.id)
+        }
+        folderImportReport = FolderImportReport(
+            scanning: false,
+            importedCount: addedIds.count,
+            duplicateCount: duplicates,
+            failedCount: outcome.failedFolders.count,
+            failedFolders: outcome.failedFolders
+        )
+        statusMessage = strings.folderScanSummary(addedIds.count, duplicates, outcome.failedFolders.count)
+        persist()
+        return addedIds
+    }
+
+    /// Background NetEase cover + lyrics enrichment: never overwrites existing coverUrl or lyrics; offline-safe.
+    public func autoEnrichTracks(_ trackIds: [String]) async {
+        guard !trackIds.isEmpty else { return }
+        let targetSet = Set(trackIds)
+        let targets = tracks.filter { targetSet.contains($0.id) && !$0.filePath.hasPrefix("online://") }.prefix(40)
+        var coversFilled = 0
+        var lyricsFilled = 0
+        for snapshot in targets {
+            let needCover = snapshot.coverUrl.isEmpty
+            let existingLrc = lyricsByTrackId[snapshot.id]
+            let needLyrics = existingLrc == nil || (existingLrc?.lines.isEmpty ?? true)
+            guard needCover || needLyrics else { continue }
+
+            let queries = OnlineTrackMatcher.buildSearchQueries(title: snapshot.title, artist: snapshot.artist, platform: .netease)
+            var matched: OnlineTrack?
+            for q in queries.prefix(2) {
+                let raw = await onlineMusicService.searchTracks(platform: .netease, query: q)
+                if let best = OnlineTrackMatcher.recoveryTrackCandidates(
+                    raw,
+                    title: snapshot.title,
+                    artist: snapshot.artist,
+                    albumHint: snapshot.album,
+                    expectedSeconds: snapshot.durationSeconds
+                ).first {
+                    matched = best
+                    break
+                }
+            }
+            guard let matched else { continue }
+            guard let idx = tracks.firstIndex(where: { $0.id == snapshot.id }) else { continue }
+            if tracks[idx].coverUrl.isEmpty && !matched.coverUrl.isEmpty {
+                tracks[idx].coverUrl = matched.coverUrl
+                coversFilled += 1
+            }
+            let currentLrc = lyricsByTrackId[snapshot.id]
+            if currentLrc == nil || (currentLrc?.lines.isEmpty ?? true) {
+                if let official = await onlineMusicService.fetchTrackLyrics(track: matched), !official.isEmpty {
+                    let lines = LyricsParser.parse(official.lrc)
+                    if !lines.isEmpty {
+                        let saved = LyricsData(
+                            trackId: snapshot.id,
+                            offsetSeconds: currentLrc?.offsetSeconds ?? 0,
+                            rawLrc: official.lrc,
+                            lines: lines,
+                            rawTranslation: official.translationLrc,
+                            translationLines: official.translationLrc.isEmpty ? [] : LyricsParser.parse(official.translationLrc),
+                            rawRomaji: official.romajiLrc,
+                            romajiLines: official.romajiLrc.isEmpty ? [] : LyricsParser.parse(official.romajiLrc)
+                        )
+                        lyricsByTrackId[snapshot.id] = saved
+                        cacheLyricsByTitle(artist: tracks[idx].artist, title: tracks[idx].title, lyrics: saved)
+                        lyricsFilled += 1
+                    }
+                }
+            }
+        }
+        if coversFilled > 0 || lyricsFilled > 0 {
+            statusMessage = strings.autoEnrichDone(coversFilled, lyricsFilled)
+            persist()
+        }
+    }
+
+    // MARK: - Wave 3B-2: Home Cover Carousel & Profile
+
+    public func setHomeCoverCarouselEnabled(_ enabled: Bool) {
+        homeCoverCarouselEnabled = enabled
+        persist()
+    }
+
+    public func toggleOfficialHomeCover(_ releaseId: String) {
+        if hiddenHomeCoverIds.contains(releaseId) {
+            hiddenHomeCoverIds.remove(releaseId)
+        } else {
+            hiddenHomeCoverIds.insert(releaseId)
+        }
+        persist()
+    }
+
+    public func addCustomHomeCoverURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let remaining = max(0, HomeCarouselTools.maxCustomCovers - customHomeCovers.count)
+        guard remaining > 0 else { return }
+        var added = false
+        for url in urls.prefix(remaining) {
+            let fileName = "hc_\(UUID().uuidString).jpg"
+            if let savedPath = FolderScanner.saveCroppedSquareImage(from: url, directory: userMediaDirectory, fileName: fileName, maxSizePx: 720) {
+                let title = url.deletingPathExtension().lastPathComponent
+                customHomeCovers.append(CustomHomeCover(imagePath: savedPath, title: title))
+                added = true
+            }
+        }
+        if added { persist() }
+    }
+
+    public func moveCustomHomeCover(_ id: String, delta: Int) {
+        customHomeCovers = HomeCarouselTools.moveCustomCover(customHomeCovers, id: id, delta: delta)
+        persist()
+    }
+
+    public func removeCustomHomeCover(_ id: String) {
+        if let item = customHomeCovers.first(where: { $0.id == id }) {
+            try? FileManager.default.removeItem(atPath: item.imagePath)
+        }
+        customHomeCovers.removeAll { $0.id == id }
+        persist()
+    }
+
+    public func resetHomeCovers() {
+        for item in customHomeCovers {
+            try? FileManager.default.removeItem(atPath: item.imagePath)
+        }
+        hiddenHomeCoverIds.removeAll()
+        customHomeCovers.removeAll()
+        homeCoverCarouselEnabled = true
+        persist()
+    }
+
+    public func setUserAvatar(from url: URL) {
+        if let saved = FolderScanner.saveCroppedSquareImage(from: url, directory: userMediaDirectory, fileName: "user_avatar.jpg", maxSizePx: 512) {
+            userAvatarPath = saved
+            persist()
+        }
+    }
+
+    public func resetUserAvatar() {
+        if !userAvatarPath.isEmpty {
+            try? FileManager.default.removeItem(atPath: userAvatarPath)
+        }
+        userAvatarPath = ""
+        persist()
+    }
+
+    public func setUserDisplayName(_ name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        userDisplayName = clean.isEmpty ? "Yorushika" : clean
         persist()
     }
 
@@ -1224,9 +1459,25 @@ public final class YorushikaAppStore {
         onlineLoading = true
         var found: OnlineTrack?
         for platform in sourcePriority {
-            let results = await onlineMusicService.searchTracks(platform: platform, query: query)
-            if let best = results.first(where: { CatalogData.sameSongTitle($0.title, displayTitle) }) ?? results.first {
-                found = best
+            let queries = OnlineTrackMatcher.buildSearchQueries(title: displayTitle, artist: artistHint, platform: platform)
+            var pooled: [OnlineTrack] = []
+            for q in queries.prefix(2) {
+                let results = await onlineMusicService.searchTracks(platform: platform, query: q)
+                pooled.append(contentsOf: results)
+                if let best = OnlineTrackMatcher.recoveryTrackCandidates(pooled, title: displayTitle, artist: artistHint, albumHint: release?.title ?? "").first {
+                    found = best
+                    break
+                }
+            }
+            if found != nil { break }
+            if let loose = pooled.first(where: {
+                CatalogData.sameSongTitle($0.title, displayTitle) &&
+                    !OnlineTrackMatcher.isUnwantedEdition(actualTitle: $0.title, actualAlbum: $0.album, wantedTitle: displayTitle, albumHint: release?.title ?? "")
+            }) ?? pooled.first(where: {
+                !OnlineTrackMatcher.isUnwantedEdition(actualTitle: $0.title, actualAlbum: $0.album, wantedTitle: displayTitle, albumHint: release?.title ?? "") &&
+                    OnlineTrackMatcher.splitArtists($0.artist).contains(OnlineTrackMatcher.canonicalArtist(artistHint))
+            }) {
+                found = loose
                 break
             }
         }
@@ -1284,10 +1535,44 @@ public final class YorushikaAppStore {
         persist()
     }
 
+    /// G15: Cross-source bookmark recovery: exact local ID -> matching local title -> strict online recovery at saved timestamp.
     public func playFromBookmark(_ bookmark: LyricBookmark) {
-        if tracks.contains(where: { $0.id == bookmark.trackId }) {
+        if tracks.contains(where: { $0.id == bookmark.trackId }) && !missingTrackIds.contains(bookmark.trackId) {
             playTrack(bookmark.trackId, startAt: bookmark.timeSeconds)
             nowPlayingPresented = true
+            return
+        }
+        if let localReplacement = tracks.first(where: {
+            !$0.filePath.hasPrefix("online://") &&
+            !missingTrackIds.contains($0.id) &&
+            CatalogData.sameSongTitle($0.title, bookmark.trackTitle)
+        }) {
+            playTrack(localReplacement.id, startAt: bookmark.timeSeconds)
+            nowPlayingPresented = true
+            return
+        }
+        statusMessage = strings.bookmarkRecoveringMsg
+        Task { [weak self] in
+            guard let self else { return }
+            var recovered: OnlineTrack?
+            for platform in self.sourcePriority {
+                let queries = OnlineTrackMatcher.buildSearchQueries(title: bookmark.trackTitle, artist: bookmark.artist, platform: platform)
+                var pooled: [OnlineTrack] = []
+                for q in queries.prefix(2) {
+                    pooled.append(contentsOf: await self.onlineMusicService.searchTracks(platform: platform, query: q))
+                    if let best = OnlineTrackMatcher.recoveryTrackCandidates(pooled, title: bookmark.trackTitle, artist: bookmark.artist).first {
+                        recovered = best
+                        break
+                    }
+                }
+                if recovered != nil { break }
+            }
+            if let recovered {
+                await self.playOnlineTrackWithFailover(recovered, startAt: bookmark.timeSeconds, singleTrack: true)
+                self.nowPlayingPresented = true
+            } else {
+                self.statusMessage = self.strings.streamUnavailable
+            }
         }
     }
 
@@ -1385,11 +1670,13 @@ public final class YorushikaAppStore {
         persist()
     }
 
-    public func searchOnlineLyricsForCurrent() async {
+    public func searchOnlineLyricsForCurrent(customQuery: String? = nil) async {
         guard let track = currentTrack else { return }
+        let keyword = (customQuery ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         onlineLyricLoading = true
         var officialCandidates: [OnlineLyricCandidate] = []
-        if let stub = parseOnlineTrackStub(track),
+        if keyword.isEmpty,
+           let stub = parseOnlineTrackStub(track),
            let official = await onlineMusicService.fetchTrackLyrics(track: stub),
            !official.isEmpty {
             officialCandidates.append(
@@ -1402,37 +1689,68 @@ public final class YorushikaAppStore {
                     syncedLrc: official.lrc,
                     plainLyrics: official.lrc,
                     translationLrc: official.translationLrc,
-                    romajiLrc: official.romajiLrc
+                    romajiLrc: official.romajiLrc,
+                    coverUrl: track.coverUrl
                 )
             )
         }
-        let lrclib = await lyricsService.search(trackTitle: track.title, artist: track.artist)
+        let queryTitle = keyword.isEmpty ? track.title : keyword
+        let queryArtist = keyword.isEmpty ? track.artist : ""
+        let lrclib = await lyricsService.search(trackTitle: queryTitle, artist: queryArtist)
+        if !keyword.isEmpty || lrclib.isEmpty {
+            let neteaseHits = await onlineMusicService.searchTracks(platform: .netease, query: "\(queryTitle) \(queryArtist)".trimmingCharacters(in: .whitespaces)).prefix(3)
+            for (idx, hit) in neteaseHits.enumerated() {
+                let lyr = await onlineMusicService.fetchTrackLyrics(track: hit)
+                if (lyr != nil && !(lyr?.isEmpty ?? true)) || !hit.coverUrl.isEmpty {
+                    officialCandidates.append(
+                        OnlineLyricCandidate(
+                            id: -100 - idx,
+                            title: "\(hit.title) (网易云)",
+                            artist: hit.artist,
+                            album: hit.album,
+                            durationSeconds: Int(hit.durationSeconds),
+                            syncedLrc: lyr?.lrc ?? "",
+                            plainLyrics: lyr?.lrc ?? "",
+                            translationLrc: lyr?.translationLrc ?? "",
+                            romajiLrc: lyr?.romajiLrc ?? "",
+                            coverUrl: hit.coverUrl
+                        )
+                    )
+                }
+            }
+        }
         let results = officialCandidates + lrclib
         onlineLyricLoading = false
         onlineLyricResults = results
-        statusMessage = results.isEmpty ? "未找到在线歌词候选" : "找到 \(results.count) 条在线歌词"
+        statusMessage = results.isEmpty ? strings.searchNoResult : "\(results.count)"
     }
 
-    public func applyOnlineLyricCandidate(_ candidate: OnlineLyricCandidate) {
-        let raw = candidate.syncedLrc.isEmpty ? candidate.plainLyrics : candidate.syncedLrc
-        guard !raw.isEmpty, let currentTrackId else { return }
-        var existing = lyricsByTrackId[currentTrackId] ?? LyricsData(trackId: currentTrackId)
-        existing.rawLrc = raw
-        existing.lines = LyricsParser.parse(raw)
-        if !candidate.translationLrc.isEmpty {
-            existing.rawTranslation = candidate.translationLrc
-            existing.translationLines = LyricsParser.parse(candidate.translationLrc)
+    /// G08: Independently apply lyrics and/or cover without losing lyrics offset.
+    public func applyOnlineLyricCandidate(_ candidate: OnlineLyricCandidate, applyLyrics: Bool = true, applyCover: Bool = false) {
+        guard let currentTrackId, let trackIdx = tracks.firstIndex(where: { $0.id == currentTrackId }) else { return }
+        if applyLyrics {
+            let raw = candidate.syncedLrc.isEmpty ? candidate.plainLyrics : candidate.syncedLrc
+            if !raw.isEmpty {
+                var existing = lyricsByTrackId[currentTrackId] ?? LyricsData(trackId: currentTrackId)
+                existing.rawLrc = raw
+                existing.lines = LyricsParser.parse(raw)
+                if !candidate.translationLrc.isEmpty {
+                    existing.rawTranslation = candidate.translationLrc
+                    existing.translationLines = LyricsParser.parse(candidate.translationLrc)
+                }
+                if !candidate.romajiLrc.isEmpty {
+                    existing.rawRomaji = candidate.romajiLrc
+                    existing.romajiLines = LyricsParser.parse(candidate.romajiLrc)
+                }
+                lyricsByTrackId[currentTrackId] = existing
+                cacheLyricsByTitle(artist: tracks[trackIdx].artist, title: tracks[trackIdx].title, lyrics: existing)
+            }
         }
-        if !candidate.romajiLrc.isEmpty {
-            existing.rawRomaji = candidate.romajiLrc
-            existing.romajiLines = LyricsParser.parse(candidate.romajiLrc)
+        if applyCover && !candidate.coverUrl.isEmpty {
+            tracks[trackIdx].coverUrl = candidate.coverUrl
         }
-        lyricsByTrackId[currentTrackId] = existing
-        if let track = currentTrack {
-            cacheLyricsByTitle(artist: track.artist, title: track.title, lyrics: existing)
-        }
-        onlineLyricResults = []
-        statusMessage = "已导入歌词（\(existing.lines.count) 行）"
+        if applyLyrics { onlineLyricResults = [] }
+        statusMessage = applyCover && !applyLyrics ? strings.applyCoverOnlyAction : strings.applyLyricsOnlyAction
         persist()
     }
 
@@ -1510,28 +1828,84 @@ public final class YorushikaAppStore {
     public func saveOnlineCredential(platform: OnlinePlatform, cookie: String, nickname: String, customApiBaseUrl: String) {
         credentialStore.saveCredential(platform: platform, cookie: cookie, nickname: nickname, customApiBaseUrl: customApiBaseUrl)
         onlineAccounts = credentialStore.loadAccountStates()
-        statusMessage = "\(platform.label) 凭据已加密保存至 Keychain"
-        if platform == .netease && !cookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        statusMessage = "\(platform.label) ✓"
+        if !cookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Task { [weak self] in
                 guard let self else { return }
-                if let profile = await self.onlineMusicService.verifyNeteaseAccount() {
-                    let displayNick = profile.vipType > 0 ? "\(profile.nickname) (VIP)" : profile.nickname
-                    self.credentialStore.saveCredential(
-                        platform: .netease,
-                        cookie: cookie,
-                        nickname: displayNick,
-                        customApiBaseUrl: customApiBaseUrl
-                    )
-                    self.onlineAccounts = self.credentialStore.loadAccountStates()
-                    let userLists = await self.onlineMusicService.fetchNeteaseUserPlaylists(userId: profile.userId)
-                    if !userLists.isEmpty {
-                        let existingIds = Set(userLists.map(\.id))
-                        self.onlinePlaylists = userLists + self.onlinePlaylists.filter { !existingIds.contains($0.id) }
+                if let verified = await self.onlineMusicService.verifyAccountStatus(platform: platform) {
+                    var acc = self.onlineAccounts[platform] ?? OnlineAccountState(platform: platform)
+                    if verified.loggedIn {
+                        let nick = verified.nickname.isEmpty ? nickname : verified.nickname
+                        self.credentialStore.saveCredential(platform: platform, cookie: cookie, nickname: nick, customApiBaseUrl: customApiBaseUrl)
+                        acc = self.credentialStore.loadAccountStates()[platform] ?? acc
+                        acc.memberStatus = verified.memberStatus
+                        acc.hasMemberHint = verified.memberStatus == .yes
+                        acc.statusError = ""
+                        acc.statusCheckedAt = Date()
+                        self.onlineAccounts[platform] = acc
+                        await self.refreshAccountPlaylists(platform: platform)
+                    } else if !verified.statusError.isEmpty {
+                        acc.statusError = verified.statusError
+                        acc.statusCheckedAt = Date()
+                        self.onlineAccounts[platform] = acc
                     }
-                    self.statusMessage = "\(displayNick) · \(userLists.count)"
                 }
             }
         }
+    }
+
+    /// Wave 3B-3: Conservative 3-platform status & VIP check (keeps local session on network failure).
+    public func checkAllOnlineAccountStatuses() async {
+        checkingOnlineStatus = true
+        let now = Date()
+        for platform in OnlinePlatform.allCases {
+            var existing = onlineAccounts[platform] ?? OnlineAccountState(platform: platform)
+            let cookie = credentialStore.loadCookie(platform: platform)
+            if cookie.isEmpty {
+                existing.connected = false
+                existing.memberStatus = .unknown
+                existing.hasMemberHint = false
+                existing.statusError = ""
+                existing.statusCheckedAt = now
+                onlineAccounts[platform] = existing
+                continue
+            }
+            let result = await onlineMusicService.verifyAccountStatus(platform: platform)
+            if let result, !result.statusError.isEmpty {
+                existing.connected = existing.connected || !cookie.isEmpty
+                existing.statusError = result.statusError
+                existing.statusCheckedAt = now
+            } else if let result, result.loggedIn {
+                existing.connected = true
+                if !result.nickname.isEmpty { existing.nickname = result.nickname }
+                existing.memberStatus = result.memberStatus
+                existing.hasMemberHint = result.memberStatus == .yes
+                existing.statusError = ""
+                existing.statusCheckedAt = now
+            } else if result == nil {
+                existing.statusError = "账号状态暂无法确认"
+                existing.statusCheckedAt = now
+            } else {
+                existing.connected = false
+                existing.memberStatus = .unknown
+                existing.hasMemberHint = false
+                existing.statusError = strings.accountExpiredHint
+                existing.statusCheckedAt = now
+            }
+            onlineAccounts[platform] = existing
+        }
+        checkingOnlineStatus = false
+        statusMessage = strings.statusCheckedDone
+    }
+
+    /// Wave 3B-3: Refresh categorized account playlists for any connected platform.
+    public func refreshAccountPlaylists(platform: OnlinePlatform) async {
+        onlineLoading = true
+        let fetched = await onlineMusicService.fetchUserPlaylists(platform: platform)
+        onlineLoading = false
+        let others = onlinePlaylists.filter { $0.platform != platform }
+        onlinePlaylists = fetched + others
+        statusMessage = "\(strings.shortLabel(for: platform)) · \(fetched.count)"
     }
 
     public func clearOnlineCredential(platform: OnlinePlatform) {
@@ -1540,19 +1914,21 @@ public final class YorushikaAppStore {
         statusMessage = "已清除 \(platform.label) 凭据"
     }
 
-    public func startQrLogin(platform: OnlinePlatform) {
+    public func startQrLogin(platform: OnlinePlatform, mode: QrLoginMode = .default) {
         qrPollTask?.cancel()
-        qrLoginSession = QrLoginSession(platform: platform, status: .loading)
+        qrLoginSession = QrLoginSession(platform: platform, status: .loading, mode: mode)
         qrPollTask = Task { [weak self] in
             guard let self else { return }
-            guard let created = await self.onlineMusicService.createQrLogin(platform: platform) else {
-                if self.qrLoginSession?.platform == platform {
-                    self.qrLoginSession = QrLoginSession(platform: platform, status: .error)
+            guard let created = await self.onlineMusicService.createQrLogin(platform: platform, mode: mode) else {
+                if self.qrLoginSession?.platform == platform && self.qrLoginSession?.mode == mode {
+                    self.qrLoginSession = QrLoginSession(platform: platform, status: .error, mode: mode)
                 }
                 return
             }
-            guard !Task.isCancelled, self.qrLoginSession?.platform == platform else { return }
-            self.qrLoginSession = created
+            guard !Task.isCancelled, self.qrLoginSession?.platform == platform, self.qrLoginSession?.mode == mode else { return }
+            var sessionWithMode = created
+            sessionWithMode.mode = mode
+            self.qrLoginSession = sessionWithMode
 
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
@@ -1745,8 +2121,21 @@ public final class YorushikaAppStore {
         audioPlayGeneration += 1
         activeOnlinePlatform = resolution.resolvedPlatform
         resetPlayCountSession(trackId: media.id, startAt: startAt)
+        let cachedURL = audioFileCache.getCachedFile(platform: resolution.resolvedPlatform, remoteId: resolved.remoteId)
+        let effectiveURL = cachedURL?.absoluteString ?? resolution.streamUrl
+        if cachedURL == nil {
+            let cache = audioFileCache
+            let plat = resolution.resolvedPlatform
+            let rid = resolved.remoteId
+            let urlStr = resolution.streamUrl
+            Task.detached(priority: .utility) { [weak self] in
+                await cache.cacheStreamInBackground(platform: plat, remoteId: rid, streamUrl: urlStr)
+                let bytes = cache.totalBytes()
+                await MainActor.run { self?.audioCacheBytes = bytes }
+            }
+        }
         engine.setVolume(effectiveVolume)
-        engine.load(track: media, streamUrlOverride: resolution.streamUrl, startAt: startAt, autoPlay: true)
+        engine.load(track: media, streamUrlOverride: effectiveURL, startAt: startAt, autoPlay: true)
         if loadLyrics(for: media)?.lines.isEmpty ?? true {
             await fetchAndSaveOfficialLyrics(trackId: media.id, onlineTrack: resolved)
         }
@@ -1813,6 +2202,7 @@ public final class YorushikaAppStore {
     public func switchCurrentTrackSource() async {
         guard let track = currentTrack else { return }
         let currentPlat = activeOnlinePlatform ?? .netease
+        let resumePos = positionSeconds
         let stub = OnlineTrack(
             id: track.id,
             platform: currentPlat,
@@ -1823,6 +2213,107 @@ public final class YorushikaAppStore {
             durationSeconds: track.durationSeconds,
             coverUrl: track.coverUrl
         )
-        await playOnlineTrackWithFailover(stub, excludePlatforms: [currentPlat])
+        await playOnlineTrackWithFailover(stub, excludePlatforms: [currentPlat], startAt: resumePos)
+    }
+
+    // MARK: - Wave 3B-5: Audio Cache & Saved Online Links Library
+
+    public func refreshAudioCacheSize() {
+        audioCacheBytes = audioFileCache.totalBytes()
+    }
+
+    public func clearAudioCache() {
+        audioFileCache.clearAll()
+        audioCacheBytes = 0
+        statusMessage = strings.cacheClearedMsg
+    }
+
+    @discardableResult
+    public func addOnlineLink(_ rawInput: String, customTitle: String = "") -> Bool {
+        switch OnlineLinkParser.parse(rawInput, customTitle: customTitle) {
+        case .failure(let reason):
+            statusMessage = reason
+            return false
+        case .success(let link):
+            savedOnlineLinks = [link] + savedOnlineLinks.filter { $0.key != link.key }
+            statusMessage = strings.onlineLinkSavedMsg
+            persist()
+            return true
+        }
+    }
+
+    @discardableResult
+    public func saveOnlineTrackAsLink(_ track: OnlineTrack) -> Bool {
+        let url: String
+        switch track.platform {
+        case .netease: url = "https://music.163.com/#/song?id=\(track.remoteId)"
+        case .qq: url = "https://y.qq.com/n/ryqq/songDetail/\(track.remoteId)"
+        case .kugou: return false
+        }
+        let title = "\(track.artist) - \(track.title)".trimmingCharacters(in: CharacterSet(charactersIn: " -"))
+        return addOnlineLink(url, customTitle: title)
+    }
+
+    public func removeOnlineLink(_ key: String) {
+        savedOnlineLinks.removeAll { $0.key == key }
+        persist()
+    }
+
+    /// Plays a saved NetEase/QQ link in-app; returns Bilibili URL string for external open.
+    public func playSavedOnlineLink(_ link: SavedOnlineLink) async -> String? {
+        let platform: OnlinePlatform
+        switch link.platform {
+        case .netease: platform = .netease
+        case .qq: platform = .qq
+        case .bilibili: return link.url
+        }
+        let fetched = await onlineMusicService.fetchSingleTrack(platform: platform, remoteId: link.remoteId)
+        let stub = fetched ?? OnlineTrack(
+            id: "\(platform.rawValue):\(link.remoteId)",
+            platform: platform,
+            remoteId: link.remoteId,
+            title: link.title,
+            artist: "ヨルシカ"
+        )
+        await playOnlineTrackWithFailover(stub, singleTrack: true)
+        return nil
+    }
+
+    @discardableResult
+    public func applyLyricsFromSavedLink(_ link: SavedOnlineLink) async -> Bool {
+        guard let track = currentTrack else { return false }
+        let platform: OnlinePlatform
+        switch link.platform {
+        case .netease: platform = .netease
+        case .qq: platform = .qq
+        case .bilibili: return false
+        }
+        let stub = OnlineTrack(
+            id: "\(platform.rawValue):\(link.remoteId)",
+            platform: platform,
+            remoteId: link.remoteId,
+            title: link.title,
+            artist: track.artist
+        )
+        guard let official = await onlineMusicService.fetchTrackLyrics(track: stub), !official.isEmpty else {
+            statusMessage = strings.searchNoResult
+            return false
+        }
+        applyOnlineLyricCandidate(
+            OnlineLyricCandidate(
+                id: -999,
+                title: link.title,
+                artist: track.artist,
+                album: track.album,
+                durationSeconds: Int(track.durationSeconds),
+                syncedLrc: official.lrc,
+                plainLyrics: official.lrc,
+                translationLrc: official.translationLrc,
+                romajiLrc: official.romajiLrc
+            ),
+            applyLyrics: true,
+            applyCover: false
+        )
+        return true
     }
 }

@@ -11,6 +11,8 @@ struct OnlineView: View {
     let onBack: () -> Void
 
     @State private var playlistIdInput = ""
+    @State private var onlineLinkInput = ""
+    @State private var onlineLinkTitleInput = ""
     @State private var showRoutingPanel = false
     @State private var editingPlatform: OnlinePlatform?
     @State private var credNickname = ""
@@ -70,17 +72,51 @@ struct OnlineView: View {
                 let activeAcc = store.onlineAccounts[activePlat]
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(strings.label(for: activePlat))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.text)
+                        HStack(spacing: 6) {
+                            Text(strings.label(for: activePlat))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.text)
+                            if activeAcc?.connected == true {
+                                let vipText: String = {
+                                    switch activeAcc?.memberStatus ?? .unknown {
+                                    case .yes: return strings.vipBadgeYes
+                                    case .no: return strings.vipBadgeNo
+                                    case .unknown: return strings.vipBadgeUnknown
+                                    }
+                                }()
+                                Text(vipText)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(activeAcc?.memberStatus == .yes ? palette.primary : palette.muted)
+                            }
+                        }
                         Text(activeAcc?.connected == true ? (activeAcc?.nickname.isEmpty == false ? activeAcc!.nickname : strings.connectedBadge) : strings.guestBadge)
                             .font(.caption)
                             .foregroundStyle(activeAcc?.connected == true ? palette.primary : palette.muted)
                             .lineLimit(1)
+                        if let err = activeAcc?.statusError, !err.isEmpty {
+                            Text(err)
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .lineLimit(2)
+                        }
                     }
                     Spacer()
                     Button {
-                        store.startQrLogin(platform: activePlat)
+                        Task { await store.checkAllOnlineAccountStatuses() }
+                    } label: {
+                        Image(systemName: "checkmark.shield")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.primary)
+                            .frame(width: 34, height: 34)
+                            .background(palette.background)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.checkingOnlineStatus)
+                    .accessibilityLabel(strings.checkAllStatusAction)
+
+                    Button {
+                        store.startQrLogin(platform: activePlat, mode: .default)
                     } label: {
                         Label(strings.qrLoginAction, systemImage: "qrcode")
                             .font(.caption.weight(.semibold))
@@ -189,54 +225,7 @@ struct OnlineView: View {
                     .disabled(store.onlineLoading)
                 }
 
-                // Playlist import
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(strings.onlinePlaylistImport)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.text)
-                    HStack(spacing: 8) {
-                        TextField("\(strings.playlistIdPlaceholderPrefix)\(strings.shortLabel(for: store.onlineActivePlatform))\(strings.playlistIdPlaceholderSuffix)", text: $playlistIdInput)
-                            .padding(10)
-                            .background(palette.background)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        Button(strings.loadAction) {
-                            Task { await store.fetchOnlinePlaylist(playlistId: playlistIdInput) }
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(palette.primary)
-                        .foregroundStyle(palette.onPrimary)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .buttonStyle(.plain)
-                        .disabled(playlistIdInput.trimmingCharacters(in: .whitespaces).isEmpty || store.onlineLoading)
-                    }
-                    ForEach(store.onlinePlaylists) { pl in
-                        Divider().overlay(palette.outline.opacity(0.35))
-                        HStack(spacing: 10) {
-                            SquareCoverImage(assetName: nil, size: 48, coverUrl: pl.coverUrl)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(pl.name) (\(strings.shortLabel(for: pl.platform)))")
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(1)
-                                Text("\(max(pl.tracks.count, pl.trackCount))\(strings.tracksCountSuffix)")
-                                    .font(.caption)
-                                    .foregroundStyle(palette.muted)
-                            }
-                            Spacer()
-                            Button(strings.importToLocal) {
-                                store.importOnlinePlaylistToLocal(pl)
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(palette.primary)
-                        }
-                    }
-                }
-                .padding(14)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                // Search results
+                // Search results directly under search bar
                 if !store.onlineSearchResults.isEmpty {
                     Text("\(strings.searchResultsTitle) (\(store.onlineSearchResults.count))")
                         .font(.system(.title3).weight(.bold))
@@ -276,6 +265,165 @@ struct OnlineView: View {
                         .buttonStyle(.plain)
                     }
                 }
+
+                // Playlist import + account playlists
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(strings.onlinePlaylistImport)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.text)
+                        Spacer()
+                        Button {
+                            Task { await store.refreshAccountPlaylists(platform: store.onlineActivePlatform) }
+                        } label: {
+                            Label(strings.refreshPlaylistsAction, systemImage: "arrow.clockwise")
+                                .font(.caption)
+                                .foregroundStyle(palette.primary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.onlineLoading)
+                    }
+                    HStack(spacing: 8) {
+                        TextField("\(strings.playlistIdPlaceholderPrefix)\(strings.shortLabel(for: store.onlineActivePlatform))\(strings.playlistIdPlaceholderSuffix)", text: $playlistIdInput)
+                            .padding(10)
+                            .background(palette.background)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        Button(strings.loadAction) {
+                            Task { await store.fetchOnlinePlaylist(playlistId: playlistIdInput) }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(palette.primary)
+                        .foregroundStyle(palette.onPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .buttonStyle(.plain)
+                        .disabled(playlistIdInput.trimmingCharacters(in: .whitespaces).isEmpty || store.onlineLoading)
+                    }
+                    ForEach(store.onlinePlaylists) { pl in
+                        Divider().overlay(palette.outline.opacity(0.35))
+                        HStack(spacing: 10) {
+                            SquareCoverImage(assetName: nil, size: 48, coverUrl: pl.coverUrl)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(pl.name) (\(strings.shortLabel(for: pl.platform)))")
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                                let catLabel: String = {
+                                    switch pl.category {
+                                    case .liked: return strings.playlistCatLiked
+                                    case .created: return strings.playlistCatCreated
+                                    case .collected: return strings.playlistCatCollected
+                                    }
+                                }()
+                                Text("\(catLabel) · \(max(pl.tracks.count, pl.trackCount))\(strings.tracksCountSuffix)")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                            }
+                            Spacer()
+                            Button(strings.importToLocal) {
+                                store.importOnlinePlaylistToLocal(pl)
+                            }
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.primary)
+                        }
+                    }
+                }
+                .padding(14)
+                .background(palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                // Wave 3B-5: Saved Online Links Library (NetEase / QQ songmid / Bilibili BV + P)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("\(strings.onlineLinksTitle) (\(store.savedOnlineLinks.count))", systemImage: "link")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.text)
+                    TextField(strings.onlineLinkPlaceholder, text: $onlineLinkInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(10)
+                        .background(palette.background)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    HStack(spacing: 8) {
+                        TextField(strings.onlineLinkTitleHint, text: $onlineLinkTitleInput)
+                            .padding(10)
+                            .background(palette.background)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        Button(strings.saveOnlineLinkAction) {
+                            if store.addOnlineLink(onlineLinkInput, customTitle: onlineLinkTitleInput) {
+                                onlineLinkInput = ""
+                                onlineLinkTitleInput = ""
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(palette.primary)
+                        .foregroundStyle(palette.onPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .buttonStyle(.plain)
+                        .disabled(onlineLinkInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if store.savedOnlineLinks.isEmpty {
+                        Text(strings.onlineLinksEmptyHint)
+                            .font(.caption)
+                            .foregroundStyle(palette.muted)
+                    } else {
+                        ForEach(store.savedOnlineLinks) { link in
+                            Divider().overlay(palette.outline.opacity(0.35))
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(link.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(palette.text)
+                                        .lineLimit(1)
+                                    Text("\(link.platform.rawValue.uppercased()) · \(link.remoteId)" + (link.part > 1 ? " · P\(link.part)" : ""))
+                                        .font(.caption2)
+                                        .foregroundStyle(palette.muted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if link.platform == .bilibili {
+                                    Button {
+                                        if let url = URL(string: link.url) {
+                                            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                                        }
+                                    } label: {
+                                        Image(systemName: "arrow.up.right.square")
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    Button {
+                                        Task { _ = await store.playSavedOnlineLink(link) }
+                                    } label: {
+                                        Image(systemName: "play.fill")
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if store.currentTrack != nil {
+                                        Button {
+                                            Task { _ = await store.applyLyricsFromSavedLink(link) }
+                                        } label: {
+                                            Image(systemName: "quote.bubble")
+                                                .foregroundStyle(palette.primary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                Button(role: .destructive) {
+                                    store.removeOnlineLink(link.key)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(14)
+                .background(palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
             }
             .padding(18)
         }
@@ -315,6 +463,31 @@ struct OnlineView: View {
             if let session = store.qrLoginSession {
                 NavigationStack {
                     VStack(spacing: 16) {
+                        if session.platform == .qq || session.platform == .kugou {
+                            HStack(spacing: 8) {
+                                Button(strings.qrModeNative) {
+                                    store.startQrLogin(platform: session.platform, mode: .default)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(session.mode == .default ? palette.primary : palette.surface)
+                                .foregroundStyle(session.mode == .default ? palette.onPrimary : palette.text)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+
+                                Button(strings.qrModeWechat) {
+                                    store.startQrLogin(platform: session.platform, mode: .wechat)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(session.mode == .wechat ? palette.primary : palette.surface)
+                                .foregroundStyle(session.mode == .wechat ? palette.onPrimary : palette.text)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
                         let qrUiImage = Self.renderQrImage(base64: session.qrImageBase64, qrUrl: session.qrUrl)
                         ZStack {
                             RoundedRectangle(cornerRadius: 14)
@@ -364,7 +537,7 @@ struct OnlineView: View {
 
                         HStack(spacing: 12) {
                             Button {
-                                store.startQrLogin(platform: session.platform)
+                                store.startQrLogin(platform: session.platform, mode: session.mode)
                             } label: {
                                 Label(strings.qrRefresh, systemImage: "arrow.clockwise")
                                     .font(.subheadline.weight(.medium))
@@ -436,6 +609,7 @@ struct OnlineView: View {
         switch session.status {
         case .loading: return strings.qrLoading
         case .waitingScan:
+            if session.mode == .wechat { return strings.qrWaitScanWechat }
             switch session.platform {
             case .netease: return strings.qrWaitScanNetease
             case .qq: return strings.qrWaitScanQq

@@ -62,13 +62,27 @@ struct GlobalSearchView: View {
                             Text(strings.searchOffline).font(.caption).foregroundStyle(palette.muted)
                         } else {
                             ForEach(store.globalOnlineResults) { track in
-                                Button {
-                                    Task {
-                                        await store.playGlobalOnlineTrack(track)
-                                        feedback = store.statusMessage
+                                HStack(spacing: 8) {
+                                    Button {
+                                        Task {
+                                            await store.playGlobalOnlineTrack(track)
+                                            feedback = store.statusMessage
+                                        }
+                                    } label: {
+                                        row(track.title, strings.shortLabel(for: track.platform) + " · " + track.artist, track.coverUrl, nil)
                                     }
-                                } label: {
-                                    row(track.title, strings.shortLabel(for: track.platform) + " · " + track.artist, track.coverUrl, nil)
+                                    if track.platform == .netease || track.platform == .qq {
+                                        Button {
+                                            if store.saveOnlineTrackAsLink(track) {
+                                                feedback = store.statusMessage
+                                            }
+                                        } label: {
+                                            Image(systemName: "bookmark.badge.plus")
+                                                .foregroundStyle(palette.primary)
+                                                .frame(width: 36, height: 36)
+                                        }
+                                        .accessibilityLabel(strings.saveOnlineLinkAction)
+                                    }
                                 }
                             }
                         }

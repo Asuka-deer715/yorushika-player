@@ -44,6 +44,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.text.format.Formatter
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalContext
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
@@ -72,14 +76,20 @@ fun SettingsScreen(
     onSelectSeekThumbPreset: (SeekThumbPreset) -> Unit = {},
     onSelectSeekCustomColors: (String, String) -> Unit = { _, _ -> },
     onResetSeekCustomColors: () -> Unit = {},
+    onSetDefaultArtistPrefix: (String) -> Unit = {},
+    onClearAudioCache: () -> Unit = {},
+    onOpenHomeCarouselManager: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     var themeExpanded by remember { mutableStateOf(false) }
     var seekAppearanceExpanded by remember { mutableStateOf(false) }
     var languageExpanded by remember { mutableStateOf(false) }
+    var editingPrefix by remember { mutableStateOf(false) }
 
     val availableThemes = ThemePreset.entries.filter { !it.isHiddenUntilUnlocked || state.theme451Unlocked }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -173,6 +183,20 @@ fun SettingsScreen(
                     subtitle = strings.refreshFlacSubtitle,
                     tag = "settings_refresh_metadata",
                     onClick = onRefreshMetadata,
+                )
+                SettingsDivider()
+                SettingsNavRow(
+                    title = strings.defaultPrefixTitle,
+                    subtitle = state.defaultArtistPrefix,
+                    tag = "settings_default_prefix",
+                    onClick = { editingPrefix = true },
+                )
+                SettingsDivider()
+                SettingsNavRow(
+                    title = strings.audioCacheTitle,
+                    subtitle = "${Formatter.formatFileSize(context, state.audioCacheBytes)} · ${strings.clearCacheAction}",
+                    tag = "settings_clear_audio_cache",
+                    onClick = onClearAudioCache,
                 )
             }
         }
@@ -371,6 +395,13 @@ fun SettingsScreen(
                 )
                 SettingsDivider()
                 SettingsNavRow(
+                    title = strings.homeCarouselTitle,
+                    subtitle = strings.homeCarouselManage,
+                    tag = "settings_home_carousel",
+                    onClick = onOpenHomeCarouselManager,
+                )
+                SettingsDivider()
+                SettingsNavRow(
                     title = strings.languageTitle,
                     subtitle = state.appLanguage.label,
                     tag = "settings_language_entry",
@@ -413,6 +444,48 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (editingPrefix) {
+        var draft by remember(state.defaultArtistPrefix) { mutableStateOf(state.defaultArtistPrefix) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable { editingPrefix = false },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+                    .clickable(enabled = false) {}
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(strings.defaultPrefixTitle, style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text(strings.defaultPrefixHint) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_prefix_input"),
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { editingPrefix = false }) { Text(strings.cancel) }
+                    Spacer(Modifier.width(6.dp))
+                    Button(
+                        onClick = {
+                            onSetDefaultArtistPrefix(draft)
+                            editingPrefix = false
+                        },
+                        modifier = Modifier.testTag("settings_prefix_save"),
+                    ) { Text(strings.saveAction) }
+                }
+            }
+        }
+    }
     }
 }
 

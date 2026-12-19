@@ -43,6 +43,7 @@ fun LibraryScreen(
     state: PlayerUiState,
     controller: PlayerController,
     onImportAudio: () -> Unit,
+    onImportFolder: () -> Unit = {},
     onPlayTrack: (String, List<String>) -> Unit,
 ) {
     val s = LocalAppStrings.current
@@ -57,6 +58,7 @@ fun LibraryScreen(
     var add by remember { mutableStateOf(emptyList<String>()) }
     var rename by remember { mutableStateOf<MediaTrack?>(null) }
     var info by remember { mutableStateOf<MediaTrack?>(null) }
+    var editingPrefix by remember { mutableStateOf(false) }
     var relink by rememberSaveable { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -76,7 +78,34 @@ fun LibraryScreen(
             TextButton({ managing = !managing; selected = emptySet() }, Modifier.testTag("library_manage")) {
                 Text(if (managing) s.doneAction else s.libraryOrganize)
             }
+            OutlinedButton(onImportFolder, Modifier.padding(end = 6.dp).testTag("library_import_folder_button")) {
+                Text(s.importFolderAction)
+            }
             Button(onImportAudio, Modifier.testTag("library_import_button")) { Text(s.importShort) }
+        }
+        state.folderImportReport?.let { report ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("library_folder_report"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (report.scanning) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(s.folderScanning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                } else {
+                    Text(
+                        s.folderScanSummary(report.importedCount, report.duplicateCount, report.failedCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(controller::dismissFolderImportReport) { Text(s.close) }
+                }
+            }
         }
         if (managing) {
             Strip {
@@ -124,6 +153,9 @@ fun LibraryScreen(
                             controller.notifyStatus(s.libraryChecked)
                         }
                     }, enabled = !checking) { Text(s.recheckFiles) }
+                    TextButton({ editingPrefix = true }, Modifier.testTag("library_default_prefix_button")) {
+                        Text("${s.defaultPrefixTitle}: ${state.defaultArtistPrefix}")
+                    }
                 }
                 if (state.missingTrackIds.isNotEmpty()) Text(s.missingFilesBanner(state.missingTrackIds.size),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -207,6 +239,13 @@ fun LibraryScreen(
         LibraryDialog(s.fileInfoTitle, { info = null }, s.close) {
             val data by produceState<FileInfo?>(null, track) { value = withContext(Dispatchers.IO) { context.audioInfo(track) } }
             data?.let { FileDetails(it) } ?: CircularProgressIndicator()
+        }
+    }
+    if (editingPrefix) {
+        var prefixDraft by remember(state.defaultArtistPrefix) { mutableStateOf(state.defaultArtistPrefix) }
+        LibraryDialog(s.defaultPrefixTitle, { editingPrefix = false }) {
+            OutlinedTextField(prefixDraft, { prefixDraft = it }, label = { Text(s.defaultPrefixHint) }, singleLine = true)
+            Button({ controller.setDefaultArtistPrefix(prefixDraft); editingPrefix = false }) { Text(s.saveAction) }
         }
     }
 }

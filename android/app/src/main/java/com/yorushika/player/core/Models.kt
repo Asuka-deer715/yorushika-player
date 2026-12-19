@@ -123,7 +123,55 @@ enum class SecondaryDestination {
     MV,
     ONLINE,
     SEARCH,
+    PROFILE,
 }
+
+enum class QrLoginMode {
+    DEFAULT,
+    WECHAT,
+}
+
+enum class MemberStatus {
+    YES,
+    NO,
+    UNKNOWN,
+}
+
+enum class OnlinePlaylistCategory {
+    LIKED,
+    CREATED,
+    COLLECTED,
+}
+
+enum class OnlineLinkPlatform(val raw: String) {
+    NETEASE("netease"),
+    QQ("qq"),
+    BILIBILI("bilibili"),
+}
+
+data class SavedOnlineLink(
+    val key: String,
+    val platform: OnlineLinkPlatform,
+    val remoteId: String,
+    val url: String,
+    val title: String,
+    val part: Int = 1,
+    val addedAtMs: Long = System.currentTimeMillis(),
+)
+
+data class CustomHomeCover(
+    val id: String,
+    val imageUri: String,
+    val title: String = "",
+)
+
+data class FolderImportReport(
+    val scanning: Boolean = false,
+    val importedCount: Int = 0,
+    val duplicateCount: Int = 0,
+    val failedCount: Int = 0,
+    val failedFolders: List<String> = emptyList(),
+)
 
 enum class OnlinePlatform(val label: String, val shortLabel: String) {
     NETEASE("网易云音乐", "网易云"),
@@ -137,6 +185,9 @@ data class OnlineAccountState(
     val nickname: String = "",
     val customApiBaseUrl: String = "",
     val hasMemberHint: Boolean = false,
+    val memberStatus: MemberStatus = MemberStatus.UNKNOWN,
+    val statusError: String = "",
+    val statusCheckedAtMs: Long = 0L,
 )
 
 data class OnlineTrack(
@@ -161,6 +212,7 @@ data class OnlinePlaylistSummary(
     val coverUrl: String = "",
     val trackCount: Int = 0,
     val tracks: List<OnlineTrack> = emptyList(),
+    val category: OnlinePlaylistCategory = OnlinePlaylistCategory.CREATED,
 )
 
 data class OnlineTrackLyrics(
@@ -197,6 +249,7 @@ data class QrLoginSession(
     val status: QrLoginStatus = QrLoginStatus.LOADING,
     val message: String = "",
     val nickname: String = "",
+    val mode: QrLoginMode = QrLoginMode.DEFAULT,
 )
 
 data class QrPollResult(
@@ -357,6 +410,7 @@ data class OnlineLyricCandidate(
     val plainLyrics: String,
     val translationLrc: String = "",
     val romajiLrc: String = "",
+    val coverUrl: String = "",
 )
 
 data class YorushikaRelease(
@@ -441,6 +495,16 @@ data class PlayerUiState(
     val missingTrackIds: Set<String> = emptySet(),
     val globalOnlineResults: List<OnlineTrack> = emptyList(),
     val globalOnlineLoading: Boolean = false,
+    val defaultArtistPrefix: String = "ヨルシカ",
+    val folderImportReport: FolderImportReport? = null,
+    val homeCoverCarouselEnabled: Boolean = true,
+    val hiddenHomeCoverIds: Set<String> = emptySet(),
+    val customHomeCovers: List<CustomHomeCover> = emptyList(),
+    val userAvatarUri: String = "",
+    val userDisplayName: String = "Yorushika",
+    val savedOnlineLinks: List<SavedOnlineLink> = emptyList(),
+    val audioCacheBytes: Long = 0L,
+    val checkingOnlineStatus: Boolean = false,
     val currentLyrics: LyricsData? = null,
     val onlineLyricResults: List<OnlineLyricCandidate> = emptyList(),
     val onlineLyricLoading: Boolean = false,

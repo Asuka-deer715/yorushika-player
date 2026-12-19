@@ -354,6 +354,59 @@ public struct AppStrings: Sendable {
     public let searchNoResult: String
     public let searchSearching: String
     public let searchMissingFile: String
+    // Wave 3B
+    public let importFolderAction: String
+    public let defaultPrefixTitle: String
+    public let defaultPrefixHint: String
+    public let folderScanning: String
+    public let folderScanSummary: @Sendable (Int, Int, Int) -> String
+    public let autoEnrichRunning: String
+    public let autoEnrichDone: @Sendable (Int, Int) -> String
+    public let profileTitle: String
+    public let changeAvatarAction: String
+    public let resetAvatarAction: String
+    public let editNicknameTitle: String
+    public let homeCarouselTitle: String
+    public let homeCarouselSubtitle: String
+    public let homeCarouselManage: String
+    public let homeCarouselNext: String
+    public let homeCarouselAddPhoto: String
+    public let homeCarouselReset: String
+    public let homeCarouselEmpty: String
+    public let customCoverLabel: @Sendable (Int) -> String
+    public let officialCoverTag: String
+    public let qrModeNative: String
+    public let qrModeWechat: String
+    public let qrWaitScanWechat: String
+    public let checkAllStatusAction: String
+    public let vipBadgeYes: String
+    public let vipBadgeNo: String
+    public let vipBadgeUnknown: String
+    public let accountExpiredHint: String
+    public let accountPlaylistsTitle: String
+    public let refreshPlaylistsAction: String
+    public let playlistCatLiked: String
+    public let playlistCatCreated: String
+    public let playlistCatCollected: String
+    public let statusCheckedDone: String
+    public let audioCacheTitle: String
+    public let audioCacheSubtitle: String
+    public let clearCacheAction: String
+    public let cacheClearedMsg: String
+    public let onlineLinksTitle: String
+    public let onlineLinkPlaceholder: String
+    public let onlineLinkTitleHint: String
+    public let saveOnlineLinkAction: String
+    public let onlineLinkSavedMsg: String
+    public let openExternalLinkAction: String
+    public let applyLyricsToCurrentAction: String
+    public let applyCoverOnlyAction: String
+    public let applyLyricsOnlyAction: String
+    public let lyricsSearchKeywordHint: String
+    public let bookmarkRecoveringMsg: String
+    public let trialSkippedMsg: String
+    public let onlineLinksEmptyHint: String
+
     public let neteaseLabel: String
     public let neteaseShort: String
     public let qqLabel: String
@@ -664,6 +717,57 @@ public struct AppStrings: Sendable {
                 searchNoResult: "没有找到相关结果",
                 searchSearching: "正在搜索在线平台…",
                 searchMissingFile: "原文件缺失",
+                importFolderAction: "扫描文件夹",
+                defaultPrefixTitle: "默认歌手前缀",
+                defaultPrefixHint: "无歌手标注的导入文件将使用此歌手名",
+                folderScanning: "正在递归扫描文件夹…",
+                folderScanSummary: { "已导入 \($0) 首 · 重复跳过 \($1) 首 · 失败 \($2) 项" },
+                autoEnrichRunning: "正在后台补全封面与歌词…",
+                autoEnrichDone: { "后台补全完成：封面 \($0) · 歌词 \($1)" },
+                profileTitle: "我的",
+                changeAvatarAction: "更换头像",
+                resetAvatarAction: "恢复默认",
+                editNicknameTitle: "编辑昵称",
+                homeCarouselTitle: "首页封面轮播",
+                homeCarouselSubtitle: "在首页轮换展示官方作品封面与自定义图片",
+                homeCarouselManage: "自定义封面",
+                homeCarouselNext: "换一张",
+                homeCarouselAddPhoto: "添加封面图",
+                homeCarouselReset: "恢复默认封面",
+                homeCarouselEmpty: "请在「我的」中启用或添加首页封面",
+                customCoverLabel: { "自定义封面 \($0)" },
+                officialCoverTag: "官方作品",
+                qrModeNative: "原生扫码",
+                qrModeWechat: "微信扫码",
+                qrWaitScanWechat: "请使用微信扫一扫登录",
+                checkAllStatusAction: "一键检测状态",
+                vipBadgeYes: "会员有效",
+                vipBadgeNo: "普通账号",
+                vipBadgeUnknown: "会员未知",
+                accountExpiredHint: "会话可能已失效，请重新扫码登录",
+                accountPlaylistsTitle: "账号歌单",
+                refreshPlaylistsAction: "刷新歌单",
+                playlistCatLiked: "我喜欢",
+                playlistCatCreated: "自建",
+                playlistCatCollected: "收藏",
+                statusCheckedDone: "已完成三平台连接与会员检测",
+                audioCacheTitle: "在线音频缓存",
+                audioCacheSubtitle: "缓存上限 256 MB（单曲 64 MB），仅缓存完整合法音频",
+                clearCacheAction: "清理缓存",
+                cacheClearedMsg: "已清理在线音频缓存",
+                onlineLinksTitle: "在线链接收藏",
+                onlineLinkPlaceholder: "粘贴网易云单曲 / QQ songmid / B站 BV 链接",
+                onlineLinkTitleHint: "自定义标题（可选）",
+                saveOnlineLinkAction: "收藏链接",
+                onlineLinkSavedMsg: "已收进在线链接库",
+                openExternalLinkAction: "外部打开",
+                applyLyricsToCurrentAction: "套用歌词",
+                applyCoverOnlyAction: "仅套封面",
+                applyLyricsOnlyAction: "仅套歌词",
+                lyricsSearchKeywordHint: "自定义搜词关键词",
+                bookmarkRecoveringMsg: "原文件不可用，正在跨源恢复书签曲目…",
+                trialSkippedMsg: "已跳过试听片段，自动切换完整音源",
+                onlineLinksEmptyHint: "尚未收藏在线链接。可粘贴单曲链接或在全局搜索中一键收藏。",
                 neteaseLabel: "网易云音乐", neteaseShort: "网易云", qqLabel: "QQ 音乐", qqShort: "QQ", kugouLabel: "酷狗音乐", kugouShort: "酷狗"
             )
         case .zhTW:
@@ -835,6 +939,57 @@ public struct AppStrings: Sendable {
                 searchNoResult: "沒有找到相關結果",
                 searchSearching: "正在搜尋線上平台…",
                 searchMissingFile: "原檔案缺失",
+                importFolderAction: "掃描資料夾",
+                defaultPrefixTitle: "預設歌手前綴",
+                defaultPrefixHint: "無歌手標註的匯入檔案將使用此歌手名",
+                folderScanning: "正在遞迴掃描資料夾…",
+                folderScanSummary: { "已匯入 \($0) 首 · 重複略過 \($1) 首 · 失敗 \($2) 項" },
+                autoEnrichRunning: "正在背景補全封面與歌詞…",
+                autoEnrichDone: { "背景補全完成：封面 \($0) · 歌詞 \($1)" },
+                profileTitle: "我的",
+                changeAvatarAction: "更換頭像",
+                resetAvatarAction: "恢復預設",
+                editNicknameTitle: "編輯暱稱",
+                homeCarouselTitle: "首頁封面輪播",
+                homeCarouselSubtitle: "在首頁輪換顯示官方作品封面與自訂圖片",
+                homeCarouselManage: "自訂封面",
+                homeCarouselNext: "換一張",
+                homeCarouselAddPhoto: "新增封面圖",
+                homeCarouselReset: "恢復預設封面",
+                homeCarouselEmpty: "請在「我的」中啟用或新增首頁封面",
+                customCoverLabel: { "自訂封面 \($0)" },
+                officialCoverTag: "官方作品",
+                qrModeNative: "原生掃碼",
+                qrModeWechat: "微信掃碼",
+                qrWaitScanWechat: "請使用微信掃一掃登入",
+                checkAllStatusAction: "一鍵檢測狀態",
+                vipBadgeYes: "會員有效",
+                vipBadgeNo: "一般帳號",
+                vipBadgeUnknown: "會員未知",
+                accountExpiredHint: "工作階段可能已失效，請重新掃碼登入",
+                accountPlaylistsTitle: "帳號歌單",
+                refreshPlaylistsAction: "重新整理歌單",
+                playlistCatLiked: "我喜歡",
+                playlistCatCreated: "自建",
+                playlistCatCollected: "收藏",
+                statusCheckedDone: "已完成三平台連線與會員檢測",
+                audioCacheTitle: "線上音訊快取",
+                audioCacheSubtitle: "快取上限 256 MB（單曲 64 MB），僅快取完整合法音訊",
+                clearCacheAction: "清理快取",
+                cacheClearedMsg: "已清理線上音訊快取",
+                onlineLinksTitle: "線上連結收藏",
+                onlineLinkPlaceholder: "貼上網易雲單曲 / QQ songmid / B站 BV 連結",
+                onlineLinkTitleHint: "自訂標題（可選）",
+                saveOnlineLinkAction: "收藏連結",
+                onlineLinkSavedMsg: "已收進線上連結庫",
+                openExternalLinkAction: "外部開啟",
+                applyLyricsToCurrentAction: "套用歌詞",
+                applyCoverOnlyAction: "僅套封面",
+                applyLyricsOnlyAction: "僅套歌詞",
+                lyricsSearchKeywordHint: "自訂搜詞關鍵字",
+                bookmarkRecoveringMsg: "原檔案不可用，正在跨源恢復書籤曲目…",
+                trialSkippedMsg: "已略過試聽片段，自動切換完整音源",
+                onlineLinksEmptyHint: "尚未收藏線上連結。可貼上單曲連結或在全域搜尋中一鍵收藏。",
                 neteaseLabel: "網易雲音樂", neteaseShort: "網易雲", qqLabel: "QQ 音樂", qqShort: "QQ", kugouLabel: "酷狗音樂", kugouShort: "酷狗"
             )
         case .ja:
@@ -1006,6 +1161,57 @@ public struct AppStrings: Sendable {
                 searchNoResult: "該当する結果がありません",
                 searchSearching: "オンライン検索中…",
                 searchMissingFile: "元ファイルなし",
+                importFolderAction: "フォルダをスキャン",
+                defaultPrefixTitle: "既定アーティスト名",
+                defaultPrefixHint: "アーティスト未記載の曲に適用されます",
+                folderScanning: "フォルダをスキャン中…",
+                folderScanSummary: { "\($0) 曲追加 · 重複 \($1) 件 · 失敗 \($2) 件" },
+                autoEnrichRunning: "カバーと歌詞を自動補完中…",
+                autoEnrichDone: { "自動補完完了：ジャケット \($0) · 歌詞 \($1)" },
+                profileTitle: "マイページ",
+                changeAvatarAction: "アバターを変更",
+                resetAvatarAction: "デフォルトに戻す",
+                editNicknameTitle: "ニックネームを編集",
+                homeCarouselTitle: "ホーム表紙スライド",
+                homeCarouselSubtitle: "公式ジャケットや画像をホームで順番に表示します",
+                homeCarouselManage: "表紙を管理",
+                homeCarouselNext: "次へ",
+                homeCarouselAddPhoto: "画像を追加",
+                homeCarouselReset: "初期設定に戻す",
+                homeCarouselEmpty: "マイページで表紙を有効にするか追加してください",
+                customCoverLabel: { "カスタム表紙 \($0)" },
+                officialCoverTag: "公式ジャケット",
+                qrModeNative: "公式QR",
+                qrModeWechat: "WeChat QR",
+                qrWaitScanWechat: "WeChat でQRをスキャンしてください",
+                checkAllStatusAction: "接続状態を一括確認",
+                vipBadgeYes: "VIP有効",
+                vipBadgeNo: "通常会員",
+                vipBadgeUnknown: "状態不明",
+                accountExpiredHint: "セッション期限切れの可能性があります。再ログインしてください",
+                accountPlaylistsTitle: "アカウントのプレイリスト",
+                refreshPlaylistsAction: "更新",
+                playlistCatLiked: "お気に入り",
+                playlistCatCreated: "作成",
+                playlistCatCollected: "保存",
+                statusCheckedDone: "3プラットフォームの状態確認が完了しました",
+                audioCacheTitle: "オンライン音声キャッシュ",
+                audioCacheSubtitle: "上限 256 MB（1曲 64 MB）。完全な音源のみ保存します",
+                clearCacheAction: "キャッシュを削除",
+                cacheClearedMsg: "音声キャッシュを削除しました",
+                onlineLinksTitle: "オンラインリンク集",
+                onlineLinkPlaceholder: "NetEase / QQ songmid / Bilibili BV URL",
+                onlineLinkTitleHint: "タイトル（任意）",
+                saveOnlineLinkAction: "リンクを保存",
+                onlineLinkSavedMsg: "リンクを保存しました",
+                openExternalLinkAction: "外部で開く",
+                applyLyricsToCurrentAction: "歌詞を適用",
+                applyCoverOnlyAction: "ジャケットのみ",
+                applyLyricsOnlyAction: "歌詞のみ",
+                lyricsSearchKeywordHint: "歌詞検索キーワード",
+                bookmarkRecoveringMsg: "元ファイル不在のため他音源から復元中…",
+                trialSkippedMsg: "試聴版をスキップし完全版へ切替えました",
+                onlineLinksEmptyHint: "保存済みリンクはありません。URL入力または検索結果から保存できます。",
                 neteaseLabel: "網易雲音楽", neteaseShort: "網易雲", qqLabel: "QQ音楽", qqShort: "QQ", kugouLabel: "酷狗音楽", kugouShort: "酷狗"
             )
         case .en:
@@ -1177,6 +1383,57 @@ public struct AppStrings: Sendable {
                 searchNoResult: "No results",
                 searchSearching: "Searching online…",
                 searchMissingFile: "File missing",
+                importFolderAction: "Scan Folder",
+                defaultPrefixTitle: "Default Artist",
+                defaultPrefixHint: "Applied to imported files without artist tags",
+                folderScanning: "Scanning folder…",
+                folderScanSummary: { "Imported \($0) · Skipped \($1) dup · \($2) failed" },
+                autoEnrichRunning: "Fetching covers & lyrics in background…",
+                autoEnrichDone: { "Auto-enriched: \($0) covers · \($1) lyrics" },
+                profileTitle: "Profile",
+                changeAvatarAction: "Change Avatar",
+                resetAvatarAction: "Reset Default",
+                editNicknameTitle: "Edit Nickname",
+                homeCarouselTitle: "Home Cover Carousel",
+                homeCarouselSubtitle: "Rotate official album covers and custom photos on Home",
+                homeCarouselManage: "Customize Covers",
+                homeCarouselNext: "Next",
+                homeCarouselAddPhoto: "Add Photo",
+                homeCarouselReset: "Reset Defaults",
+                homeCarouselEmpty: "Enable or add covers in Profile",
+                customCoverLabel: { "Custom Cover \($0)" },
+                officialCoverTag: "Official",
+                qrModeNative: "Native QR",
+                qrModeWechat: "WeChat QR",
+                qrWaitScanWechat: "Scan with WeChat to sign in",
+                checkAllStatusAction: "Check All Status",
+                vipBadgeYes: "VIP",
+                vipBadgeNo: "Standard",
+                vipBadgeUnknown: "Status ?",
+                accountExpiredHint: "Session may have expired; please sign in again",
+                accountPlaylistsTitle: "Account Playlists",
+                refreshPlaylistsAction: "Refresh",
+                playlistCatLiked: "Liked",
+                playlistCatCreated: "Created",
+                playlistCatCollected: "Collected",
+                statusCheckedDone: "Checked all 3 platform connections",
+                audioCacheTitle: "Audio Stream Cache",
+                audioCacheSubtitle: "Up to 256 MB total (64 MB/track), full files only",
+                clearCacheAction: "Clear Cache",
+                cacheClearedMsg: "Audio cache cleared",
+                onlineLinksTitle: "Saved Online Links",
+                onlineLinkPlaceholder: "Paste NetEase / QQ songmid / Bilibili BV URL",
+                onlineLinkTitleHint: "Custom title (optional)",
+                saveOnlineLinkAction: "Save Link",
+                onlineLinkSavedMsg: "Saved to Online Links",
+                openExternalLinkAction: "Open External",
+                applyLyricsToCurrentAction: "Apply Lyrics",
+                applyCoverOnlyAction: "Cover Only",
+                applyLyricsOnlyAction: "Lyrics Only",
+                lyricsSearchKeywordHint: "Custom lyrics search query",
+                bookmarkRecoveringMsg: "Source missing; recovering bookmark across sources…",
+                trialSkippedMsg: "Skipped trial clip; switched to full source",
+                onlineLinksEmptyHint: "No saved links yet. Paste a link above or save from Global Search.",
                 neteaseLabel: "NetEase Cloud", neteaseShort: "NetEase", qqLabel: "QQ Music", qqShort: "QQ", kugouLabel: "Kugou Music", kugouShort: "Kugou"
             )
         }

@@ -370,6 +370,59 @@ interface AppStrings {
     val searchNoResult: String
     val searchSearching: String
     val searchMissingFile: String
+
+    // Wave 3B
+    val importFolderAction: String
+    val defaultPrefixTitle: String
+    val defaultPrefixHint: String
+    val folderScanning: String
+    val folderScanSummary: (Int, Int, Int) -> String
+    val autoEnrichRunning: String
+    val autoEnrichDone: (Int, Int) -> String
+    val profileTitle: String
+    val changeAvatarAction: String
+    val resetAvatarAction: String
+    val editNicknameTitle: String
+    val homeCarouselTitle: String
+    val homeCarouselSubtitle: String
+    val homeCarouselManage: String
+    val homeCarouselNext: String
+    val homeCarouselAddPhoto: String
+    val homeCarouselReset: String
+    val homeCarouselEmpty: String
+    val customCoverLabel: (Int) -> String
+    val officialCoverTag: String
+    val qrModeNative: String
+    val qrModeWechat: String
+    val qrWaitScanWechat: String
+    val checkAllStatusAction: String
+    val vipBadgeYes: String
+    val vipBadgeNo: String
+    val vipBadgeUnknown: String
+    val accountExpiredHint: String
+    val accountPlaylistsTitle: String
+    val refreshPlaylistsAction: String
+    val playlistCatLiked: String
+    val playlistCatCreated: String
+    val playlistCatCollected: String
+    val statusCheckedDone: String
+    val audioCacheTitle: String
+    val audioCacheSubtitle: String
+    val clearCacheAction: String
+    val cacheClearedMsg: String
+    val onlineLinksTitle: String
+    val onlineLinkPlaceholder: String
+    val onlineLinkTitleHint: String
+    val saveOnlineLinkAction: String
+    val onlineLinkSavedMsg: String
+    val openExternalLinkAction: String
+    val applyLyricsToCurrentAction: String
+    val applyCoverOnlyAction: String
+    val applyLyricsOnlyAction: String
+    val lyricsSearchKeywordHint: String
+    val bookmarkRecoveringMsg: String
+    val trialSkippedMsg: String
+    val onlineLinksEmptyHint: String
 }
 
 object AppStringsCatalog {
@@ -709,6 +762,57 @@ object AppStringsCatalog {
         override val searchNoResult: String = "没有找到相关结果"
         override val searchSearching: String = "正在搜索在线平台…"
         override val searchMissingFile: String = "原文件缺失"
+        override val importFolderAction: String = "扫描文件夹"
+        override val defaultPrefixTitle: String = "默认歌手前缀"
+        override val defaultPrefixHint: String = "无歌手标注的导入文件将使用此歌手名"
+        override val folderScanning: String = "正在递归扫描文件夹…"
+        override val folderScanSummary: (Int, Int, Int) -> String = { a, b, c -> "已导入 ${a} 首 · 重复跳过 ${b} 首 · 失败 ${c} 项" }
+        override val autoEnrichRunning: String = "正在后台补全封面与歌词…"
+        override val autoEnrichDone: (Int, Int) -> String = { a, b -> "后台补全完成：封面 ${a} · 歌词 ${b}" }
+        override val profileTitle: String = "我的"
+        override val changeAvatarAction: String = "更换头像"
+        override val resetAvatarAction: String = "恢复默认"
+        override val editNicknameTitle: String = "编辑昵称"
+        override val homeCarouselTitle: String = "首页封面轮播"
+        override val homeCarouselSubtitle: String = "在首页轮换展示官方作品封面与自定义图片"
+        override val homeCarouselManage: String = "自定义封面"
+        override val homeCarouselNext: String = "换一张"
+        override val homeCarouselAddPhoto: String = "添加封面图"
+        override val homeCarouselReset: String = "恢复默认封面"
+        override val homeCarouselEmpty: String = "请在「我的」中启用或添加首页封面"
+        override val customCoverLabel: (Int) -> String = { a -> "自定义封面 ${a}" }
+        override val officialCoverTag: String = "官方作品"
+        override val qrModeNative: String = "原生扫码"
+        override val qrModeWechat: String = "微信扫码"
+        override val qrWaitScanWechat: String = "请使用微信扫一扫登录"
+        override val checkAllStatusAction: String = "一键检测状态"
+        override val vipBadgeYes: String = "会员有效"
+        override val vipBadgeNo: String = "普通账号"
+        override val vipBadgeUnknown: String = "会员未知"
+        override val accountExpiredHint: String = "会话可能已失效，请重新扫码登录"
+        override val accountPlaylistsTitle: String = "账号歌单"
+        override val refreshPlaylistsAction: String = "刷新歌单"
+        override val playlistCatLiked: String = "我喜欢"
+        override val playlistCatCreated: String = "自建"
+        override val playlistCatCollected: String = "收藏"
+        override val statusCheckedDone: String = "已完成三平台连接与会员检测"
+        override val audioCacheTitle: String = "在线音频缓存"
+        override val audioCacheSubtitle: String = "缓存上限 256 MB（单曲 64 MB），仅缓存完整合法音频"
+        override val clearCacheAction: String = "清理缓存"
+        override val cacheClearedMsg: String = "已清理在线音频缓存"
+        override val onlineLinksTitle: String = "在线链接收藏"
+        override val onlineLinkPlaceholder: String = "粘贴网易云单曲 / QQ songmid / B站 BV 链接"
+        override val onlineLinkTitleHint: String = "自定义标题（可选）"
+        override val saveOnlineLinkAction: String = "收藏链接"
+        override val onlineLinkSavedMsg: String = "已收进在线链接库"
+        override val openExternalLinkAction: String = "外部打开"
+        override val applyLyricsToCurrentAction: String = "套用歌词"
+        override val applyCoverOnlyAction: String = "仅套封面"
+        override val applyLyricsOnlyAction: String = "仅套歌词"
+        override val lyricsSearchKeywordHint: String = "自定义搜词关键词"
+        override val bookmarkRecoveringMsg: String = "原文件不可用，正在跨源恢复书签曲目…"
+        override val trialSkippedMsg: String = "已跳过试听片段，自动切换完整音源"
+        override val onlineLinksEmptyHint: String = "尚未收藏在线链接。可粘贴单曲链接或在全局搜索中一键收藏。"
     }
 
     private val zhCn: AppStrings = ZhCnStrings()
@@ -1104,6 +1208,57 @@ object AppStringsCatalog {
         override val searchNoResult: String = "沒有找到相關結果"
         override val searchSearching: String = "正在搜尋線上平台…"
         override val searchMissingFile: String = "原檔案缺失"
+        override val importFolderAction: String = "掃描資料夾"
+        override val defaultPrefixTitle: String = "預設歌手前綴"
+        override val defaultPrefixHint: String = "無歌手標註的匯入檔案將使用此歌手名"
+        override val folderScanning: String = "正在遞迴掃描資料夾…"
+        override val folderScanSummary: (Int, Int, Int) -> String = { a, b, c -> "已匯入 ${a} 首 · 重複略過 ${b} 首 · 失敗 ${c} 項" }
+        override val autoEnrichRunning: String = "正在背景補全封面與歌詞…"
+        override val autoEnrichDone: (Int, Int) -> String = { a, b -> "背景補全完成：封面 ${a} · 歌詞 ${b}" }
+        override val profileTitle: String = "我的"
+        override val changeAvatarAction: String = "更換頭像"
+        override val resetAvatarAction: String = "恢復預設"
+        override val editNicknameTitle: String = "編輯暱稱"
+        override val homeCarouselTitle: String = "首頁封面輪播"
+        override val homeCarouselSubtitle: String = "在首頁輪換顯示官方作品封面與自訂圖片"
+        override val homeCarouselManage: String = "自訂封面"
+        override val homeCarouselNext: String = "換一張"
+        override val homeCarouselAddPhoto: String = "新增封面圖"
+        override val homeCarouselReset: String = "恢復預設封面"
+        override val homeCarouselEmpty: String = "請在「我的」中啟用或新增首頁封面"
+        override val customCoverLabel: (Int) -> String = { a -> "自訂封面 ${a}" }
+        override val officialCoverTag: String = "官方作品"
+        override val qrModeNative: String = "原生掃碼"
+        override val qrModeWechat: String = "微信掃碼"
+        override val qrWaitScanWechat: String = "請使用微信掃一掃登入"
+        override val checkAllStatusAction: String = "一鍵檢測狀態"
+        override val vipBadgeYes: String = "會員有效"
+        override val vipBadgeNo: String = "一般帳號"
+        override val vipBadgeUnknown: String = "會員未知"
+        override val accountExpiredHint: String = "工作階段可能已失效，請重新掃碼登入"
+        override val accountPlaylistsTitle: String = "帳號歌單"
+        override val refreshPlaylistsAction: String = "重新整理歌單"
+        override val playlistCatLiked: String = "我喜歡"
+        override val playlistCatCreated: String = "自建"
+        override val playlistCatCollected: String = "收藏"
+        override val statusCheckedDone: String = "已完成三平台連線與會員檢測"
+        override val audioCacheTitle: String = "線上音訊快取"
+        override val audioCacheSubtitle: String = "快取上限 256 MB（單曲 64 MB），僅快取完整合法音訊"
+        override val clearCacheAction: String = "清理快取"
+        override val cacheClearedMsg: String = "已清理線上音訊快取"
+        override val onlineLinksTitle: String = "線上連結收藏"
+        override val onlineLinkPlaceholder: String = "貼上網易雲單曲 / QQ songmid / B站 BV 連結"
+        override val onlineLinkTitleHint: String = "自訂標題（可選）"
+        override val saveOnlineLinkAction: String = "收藏連結"
+        override val onlineLinkSavedMsg: String = "已收進線上連結庫"
+        override val openExternalLinkAction: String = "外部開啟"
+        override val applyLyricsToCurrentAction: String = "套用歌詞"
+        override val applyCoverOnlyAction: String = "僅套封面"
+        override val applyLyricsOnlyAction: String = "僅套歌詞"
+        override val lyricsSearchKeywordHint: String = "自訂搜詞關鍵字"
+        override val bookmarkRecoveringMsg: String = "原檔案不可用，正在跨源恢復書籤曲目…"
+        override val trialSkippedMsg: String = "已略過試聽片段，自動切換完整音源"
+        override val onlineLinksEmptyHint: String = "尚未收藏線上連結。可貼上單曲連結或在全域搜尋中一鍵收藏。"
     }
 
     private val ja: AppStrings = object : AppStrings {
@@ -1509,6 +1664,57 @@ object AppStringsCatalog {
         override val searchNoResult: String = "該当する結果がありません"
         override val searchSearching: String = "オンライン検索中…"
         override val searchMissingFile: String = "元ファイルなし"
+        override val importFolderAction: String = "フォルダをスキャン"
+        override val defaultPrefixTitle: String = "既定アーティスト名"
+        override val defaultPrefixHint: String = "アーティスト未記載の曲に適用されます"
+        override val folderScanning: String = "フォルダをスキャン中…"
+        override val folderScanSummary: (Int, Int, Int) -> String = { a, b, c -> "${a} 曲追加 · 重複 ${b} 件 · 失敗 ${c} 件" }
+        override val autoEnrichRunning: String = "カバーと歌詞を自動補完中…"
+        override val autoEnrichDone: (Int, Int) -> String = { a, b -> "自動補完完了：ジャケット ${a} · 歌詞 ${b}" }
+        override val profileTitle: String = "マイページ"
+        override val changeAvatarAction: String = "アバターを変更"
+        override val resetAvatarAction: String = "デフォルトに戻す"
+        override val editNicknameTitle: String = "ニックネームを編集"
+        override val homeCarouselTitle: String = "ホーム表紙スライド"
+        override val homeCarouselSubtitle: String = "公式ジャケットや画像をホームで順番に表示します"
+        override val homeCarouselManage: String = "表紙を管理"
+        override val homeCarouselNext: String = "次へ"
+        override val homeCarouselAddPhoto: String = "画像を追加"
+        override val homeCarouselReset: String = "初期設定に戻す"
+        override val homeCarouselEmpty: String = "マイページで表紙を有効にするか追加してください"
+        override val customCoverLabel: (Int) -> String = { a -> "カスタム表紙 ${a}" }
+        override val officialCoverTag: String = "公式ジャケット"
+        override val qrModeNative: String = "公式QR"
+        override val qrModeWechat: String = "WeChat QR"
+        override val qrWaitScanWechat: String = "WeChat でQRをスキャンしてください"
+        override val checkAllStatusAction: String = "接続状態を一括確認"
+        override val vipBadgeYes: String = "VIP有効"
+        override val vipBadgeNo: String = "通常会員"
+        override val vipBadgeUnknown: String = "状態不明"
+        override val accountExpiredHint: String = "セッション期限切れの可能性があります。再ログインしてください"
+        override val accountPlaylistsTitle: String = "アカウントのプレイリスト"
+        override val refreshPlaylistsAction: String = "更新"
+        override val playlistCatLiked: String = "お気に入り"
+        override val playlistCatCreated: String = "作成"
+        override val playlistCatCollected: String = "保存"
+        override val statusCheckedDone: String = "3プラットフォームの状態確認が完了しました"
+        override val audioCacheTitle: String = "オンライン音声キャッシュ"
+        override val audioCacheSubtitle: String = "上限 256 MB（1曲 64 MB）。完全な音源のみ保存します"
+        override val clearCacheAction: String = "キャッシュを削除"
+        override val cacheClearedMsg: String = "音声キャッシュを削除しました"
+        override val onlineLinksTitle: String = "オンラインリンク集"
+        override val onlineLinkPlaceholder: String = "NetEase / QQ songmid / Bilibili BV URL"
+        override val onlineLinkTitleHint: String = "タイトル（任意）"
+        override val saveOnlineLinkAction: String = "リンクを保存"
+        override val onlineLinkSavedMsg: String = "リンクを保存しました"
+        override val openExternalLinkAction: String = "外部で開く"
+        override val applyLyricsToCurrentAction: String = "歌詞を適用"
+        override val applyCoverOnlyAction: String = "ジャケットのみ"
+        override val applyLyricsOnlyAction: String = "歌詞のみ"
+        override val lyricsSearchKeywordHint: String = "歌詞検索キーワード"
+        override val bookmarkRecoveringMsg: String = "元ファイル不在のため他音源から復元中…"
+        override val trialSkippedMsg: String = "試聴版をスキップし完全版へ切替えました"
+        override val onlineLinksEmptyHint: String = "保存済みリンクはありません。URL入力または検索結果から保存できます。"
     }
 
     private val en: AppStrings = object : AppStrings {
@@ -1914,6 +2120,57 @@ object AppStringsCatalog {
         override val searchNoResult: String = "No results"
         override val searchSearching: String = "Searching online…"
         override val searchMissingFile: String = "File missing"
+        override val importFolderAction: String = "Scan Folder"
+        override val defaultPrefixTitle: String = "Default Artist"
+        override val defaultPrefixHint: String = "Applied to imported files without artist tags"
+        override val folderScanning: String = "Scanning folder…"
+        override val folderScanSummary: (Int, Int, Int) -> String = { a, b, c -> "Imported ${a} · Skipped ${b} dup · ${c} failed" }
+        override val autoEnrichRunning: String = "Fetching covers & lyrics in background…"
+        override val autoEnrichDone: (Int, Int) -> String = { a, b -> "Auto-enriched: ${a} covers · ${b} lyrics" }
+        override val profileTitle: String = "Profile"
+        override val changeAvatarAction: String = "Change Avatar"
+        override val resetAvatarAction: String = "Reset Default"
+        override val editNicknameTitle: String = "Edit Nickname"
+        override val homeCarouselTitle: String = "Home Cover Carousel"
+        override val homeCarouselSubtitle: String = "Rotate official album covers and custom photos on Home"
+        override val homeCarouselManage: String = "Customize Covers"
+        override val homeCarouselNext: String = "Next"
+        override val homeCarouselAddPhoto: String = "Add Photo"
+        override val homeCarouselReset: String = "Reset Defaults"
+        override val homeCarouselEmpty: String = "Enable or add covers in Profile"
+        override val customCoverLabel: (Int) -> String = { a -> "Custom Cover ${a}" }
+        override val officialCoverTag: String = "Official"
+        override val qrModeNative: String = "Native QR"
+        override val qrModeWechat: String = "WeChat QR"
+        override val qrWaitScanWechat: String = "Scan with WeChat to sign in"
+        override val checkAllStatusAction: String = "Check All Status"
+        override val vipBadgeYes: String = "VIP"
+        override val vipBadgeNo: String = "Standard"
+        override val vipBadgeUnknown: String = "Status ?"
+        override val accountExpiredHint: String = "Session may have expired; please sign in again"
+        override val accountPlaylistsTitle: String = "Account Playlists"
+        override val refreshPlaylistsAction: String = "Refresh"
+        override val playlistCatLiked: String = "Liked"
+        override val playlistCatCreated: String = "Created"
+        override val playlistCatCollected: String = "Collected"
+        override val statusCheckedDone: String = "Checked all 3 platform connections"
+        override val audioCacheTitle: String = "Audio Stream Cache"
+        override val audioCacheSubtitle: String = "Up to 256 MB total (64 MB/track), full files only"
+        override val clearCacheAction: String = "Clear Cache"
+        override val cacheClearedMsg: String = "Audio cache cleared"
+        override val onlineLinksTitle: String = "Saved Online Links"
+        override val onlineLinkPlaceholder: String = "Paste NetEase / QQ songmid / Bilibili BV URL"
+        override val onlineLinkTitleHint: String = "Custom title (optional)"
+        override val saveOnlineLinkAction: String = "Save Link"
+        override val onlineLinkSavedMsg: String = "Saved to Online Links"
+        override val openExternalLinkAction: String = "Open External"
+        override val applyLyricsToCurrentAction: String = "Apply Lyrics"
+        override val applyCoverOnlyAction: String = "Cover Only"
+        override val applyLyricsOnlyAction: String = "Lyrics Only"
+        override val lyricsSearchKeywordHint: String = "Custom lyrics search query"
+        override val bookmarkRecoveringMsg: String = "Source missing; recovering bookmark across sources…"
+        override val trialSkippedMsg: String = "Skipped trial clip; switched to full source"
+        override val onlineLinksEmptyHint: String = "No saved links yet. Paste a link above or save from Global Search."
     }
 }
 

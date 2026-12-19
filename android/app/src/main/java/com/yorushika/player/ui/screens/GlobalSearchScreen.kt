@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,8 +91,23 @@ fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNe
                 item { Text(s.searchOffline, style = MaterialTheme.typography.bodySmall) }
             } else {
                 items(state.globalOnlineResults) { t ->
-                    SearchRow(t.title, s.platformShortLabel(t.platform) + " · " + t.artist, t.coverUrl, null) {
-                        runNetwork { controller.playGlobalOnlineTrack(t) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            SearchRow(t.title, s.platformShortLabel(t.platform) + " · " + t.artist, t.coverUrl, null) {
+                                runNetwork { controller.playGlobalOnlineTrack(t) }
+                            }
+                        }
+                        if (t.platform == OnlinePlatform.NETEASE || t.platform == OnlinePlatform.QQ) {
+                            IconButton(
+                                onClick = { controller.saveOnlineTrackAsLink(t) },
+                                modifier = Modifier.testTag("global_save_link_${t.id}"),
+                            ) {
+                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = s.saveOnlineLinkAction)
+                            }
+                        }
                     }
                 }
             }

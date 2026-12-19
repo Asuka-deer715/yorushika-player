@@ -5,8 +5,12 @@ import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.AppTab
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.CatalogViewMode
+import com.yorushika.player.core.CustomHomeCover
 import com.yorushika.player.core.FileStateFilter
+import com.yorushika.player.core.FolderImportReport
+import com.yorushika.player.core.FolderScannerTools
 import com.yorushika.player.core.GlobalSearch
+import com.yorushika.player.core.HomeCarouselTools
 import com.yorushika.player.core.LibrarySortMode
 import com.yorushika.player.core.LibraryTools
 import com.yorushika.player.core.GalleryItem
@@ -16,27 +20,37 @@ import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.MediaTrack
+import com.yorushika.player.core.MemberStatus
 import com.yorushika.player.core.MvItem
+import com.yorushika.player.core.OnlineAccountState
+import com.yorushika.player.core.OnlineLinkParseResult
+import com.yorushika.player.core.OnlineLinkParser
+import com.yorushika.player.core.OnlineLinkPlatform
 import com.yorushika.player.core.OnlineLyricCandidate
 import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
+import com.yorushika.player.core.OnlineTrackMatcher
 import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlaybackScene
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.Playlist
 import com.yorushika.player.core.PlaylistSortMode
+import com.yorushika.player.core.QrLoginMode
 import com.yorushika.player.core.QrLoginSession
 import com.yorushika.player.core.QrLoginStatus
 import com.yorushika.player.core.ReleaseCategory
+import com.yorushika.player.core.SavedOnlineLink
 import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.StoryData
 import com.yorushika.player.core.StoryUnlockRecord
 import com.yorushika.player.core.ThemePreset
 import com.yorushika.player.core.YorushikaRelease
+import com.yorushika.player.data.AudioFileCache
 import com.yorushika.player.data.InMemoryCredentialStore
 import com.yorushika.player.data.PlayerRepository
+import com.yorushika.player.data.ScannedAudioEntry
 import com.yorushika.player.data.SecureCredentialStore
 import com.yorushika.player.online.LrclibOnlineLyricsService
 import com.yorushika.player.online.MultiPlatformOnlineMusicService
@@ -84,6 +98,7 @@ class PlayerController(
     private val onlineLyricsService: OnlineLyricsService = LrclibOnlineLyricsService(),
     private val credentialStore: SecureCredentialStore = InMemoryCredentialStore(),
     private val onlineMusicService: OnlineMusicService = MultiPlatformOnlineMusicService(credentialStore),
+    private val audioFileCache: AudioFileCache? = null,
 ) {
     private val loadGeneration = AtomicLong(0L)
     private val resolvedStreamUrls = ConcurrentHashMap<String, String>()
@@ -179,6 +194,14 @@ class PlayerController(
             volume = volume,
             muted = muted,
             lastPositiveVolume = lastPositive,
+            defaultArtistPrefix = repository.loadDefaultArtistPrefix(),
+            homeCoverCarouselEnabled = repository.loadHomeCoverCarouselEnabled(),
+            hiddenHomeCoverIds = repository.loadHiddenHomeCoverIds(),
+            customHomeCovers = repository.loadCustomHomeCovers(),
+            userAvatarUri = repository.loadUserAvatarUri(),
+            userDisplayName = repository.loadUserDisplayName(),
+            savedOnlineLinks = repository.loadSavedOnlineLinks(),
+            audioCacheBytes = audioFileCache?.totalBytes() ?: 0L,
         )
     }
 
@@ -425,17 +448,21 @@ class PlayerController(
 
     fun importTracks(entries: List<Pair<String, String>>) {
         if (entries.isEmpty()) return
+        val prefix = _state.value.defaultArtistPrefix
+        val newTracks = mutableListOf<MediaTrack>()
         for ((rawName, uri) in entries) {
-            val cleanTitle = LibraryTools.cleanImportedTitle(rawName).ifEmpty { strings.untitledTrack }
+            val (parsedArtist, parsedTitle) = FolderScannerTools.parseArtistAndTitle(rawName, prefix)
+            val cleanTitle = parsedTitle.ifEmpty { LibraryTools.cleanImportedTitle(rawName) }.ifEmpty { strings.untitledTrack }
             val track = MediaTrack(
                 id = UUID.randomUUID().toString(),
                 title = cleanTitle,
-                artist = "ヨルシカ",
+                artist = parsedArtist,
                 uri = uri,
                 durationMs = 240_000L,
-                releaseId = CatalogData.matchReleaseId(cleanTitle),
+                releaseId = CatalogData.matchReleaseId(cleanTitle, artist = parsedArtist),
             )
             repository.upsertTrack(track)
+            newTracks += track
         }
         val refreshed = repository.loadTracks()
         _state.update {
@@ -444,6 +471,213 @@ class PlayerController(
                 statusMessage = strings.libraryImported(entries.size),
             )
         }
+    }
+
+    // ---- Wave 3B-1: Folder scan import, default artist prefix & background metadata enrichment ----
+
+    fun setDefaultArtistPrefix(prefix: String) {
+        val clean = prefix.trim().ifEmpty { "ヨルシカ" }
+        repository.saveDefaultArtistPrefix(clean)
+        _state.update { it.copy(defaultArtistPrefix = clean) }
+    }
+
+    fun setFolderScanning(scanning: Boolean) {
+        _state.update {
+            it.copy(
+                folderImportReport = if (scanning) FolderImportReport(scanning = true) else it.folderImportReport?.copy(scanning = false),
+            )
+        }
+    }
+
+    fun dismissFolderImportReport() {
+        _state.update { it.copy(folderImportReport = null) }
+    }
+
+    /** Imports recursively scanned folder entries with natural order, dedup by URI, and structured report. Returns newly imported track IDs. */
+    fun importScannedFolder(entries: List<ScannedAudioEntry>, failedFolders: List<String> = emptyList()): List<String> {
+        val existingUris = _state.value.tracks.mapTo(HashSet()) { it.uri }
+        val prefix = _state.value.defaultArtistPrefix
+        val toInsert = mutableListOf<MediaTrack>()
+        var duplicates = 0
+        val now = System.currentTimeMillis()
+        entries.forEachIndexed { idx, entry ->
+            if (!existingUris.add(entry.uri)) {
+                duplicates++
+            } else {
+                val (parsedArtist, parsedTitle) = FolderScannerTools.parseArtistAndTitle(entry.displayName, prefix)
+                val cleanTitle = parsedTitle.ifEmpty { strings.untitledTrack }
+                toInsert += MediaTrack(
+                    id = UUID.randomUUID().toString(),
+                    title = cleanTitle,
+                    artist = parsedArtist,
+                    uri = entry.uri,
+                    durationMs = 240_000L,
+                    releaseId = CatalogData.matchReleaseId(cleanTitle, artist = parsedArtist),
+                    addedAtMs = now + idx,
+                )
+            }
+        }
+        if (toInsert.isNotEmpty()) {
+            repository.upsertTracks(toInsert)
+        }
+        val report = FolderImportReport(
+            scanning = false,
+            importedCount = toInsert.size,
+            duplicateCount = duplicates,
+            failedCount = failedFolders.size,
+            failedFolders = failedFolders,
+        )
+        _state.update {
+            it.copy(
+                tracks = repository.loadTracks(),
+                folderImportReport = report,
+                statusMessage = strings.folderScanSummary(toInsert.size, duplicates, failedFolders.size),
+            )
+        }
+        return toInsert.map { it.id }
+    }
+
+    /**
+     * Background auto-enrichment from NetEase for newly imported tracks:
+     * NEVER overwrites existing manual/imported coverUrl or existing lyrics; offline-safe.
+     */
+    fun autoEnrichTracks(trackIds: List<String>): Pair<Int, Int> {
+        if (trackIds.isEmpty()) return 0 to 0
+        var coversFilled = 0
+        var lyricsFilled = 0
+        val targetSet = trackIds.toSet()
+        val targets = _state.value.tracks.filter { it.id in targetSet && !it.uri.startsWith("online://") }.take(40)
+        for (track in targets) {
+            val needCover = track.coverUrl.isBlank()
+            val existingLrc = repository.loadLyrics(track.id)
+            val needLyrics = existingLrc == null || existingLrc.lines.isEmpty()
+            if (!needCover && !needLyrics) continue
+
+            val queries = OnlineTrackMatcher.buildSearchQueries(track.title, track.artist, OnlinePlatform.NETEASE)
+            var matched: OnlineTrack? = null
+            for (q in queries.take(2)) {
+                val raw = runCatching { onlineMusicService.searchTracks(OnlinePlatform.NETEASE, q) }.getOrDefault(emptyList())
+                matched = OnlineTrackMatcher.recoveryTrackCandidates(
+                    tracks = raw,
+                    title = track.title,
+                    artist = track.artist,
+                    albumHint = track.album,
+                    expectedDurationMs = track.durationMs,
+                ).firstOrNull()
+                if (matched != null) break
+            }
+            if (matched == null) continue
+
+            // Re-read latest track so we never clobber concurrent user edits
+            val latest = repository.loadTracks().firstOrNull { it.id == track.id } ?: continue
+            if (latest.coverUrl.isBlank() && matched.coverUrl.isNotBlank()) {
+                repository.upsertTrack(latest.copy(coverUrl = matched.coverUrl))
+                coversFilled++
+            }
+            val latestLrc = repository.loadLyrics(track.id)
+            if (latestLrc == null || latestLrc.lines.isEmpty()) {
+                val official = runCatching { onlineMusicService.fetchTrackLyrics(matched) }.getOrNull()
+                if (official != null && !official.isEmpty) {
+                    val lines = LyricsParser.parse(official.lrc)
+                    if (lines.isNotEmpty()) {
+                        val saved = LyricsData(
+                            trackId = track.id,
+                            offsetMs = latestLrc?.offsetMs ?: 0L,
+                            rawLrc = official.lrc,
+                            lines = lines,
+                            rawTranslation = official.translationLrc,
+                            translationLines = if (official.translationLrc.isNotBlank()) LyricsParser.parse(official.translationLrc) else emptyList(),
+                            rawRomaji = official.romajiLrc,
+                            romajiLines = if (official.romajiLrc.isNotBlank()) LyricsParser.parse(official.romajiLrc) else emptyList(),
+                        )
+                        repository.saveLyrics(saved)
+                        repository.saveCachedLyricsByTitle(latest.artist, latest.title, saved)
+                        lyricsFilled++
+                    }
+                }
+            }
+        }
+        if (coversFilled > 0 || lyricsFilled > 0) {
+            val refreshed = repository.loadTracks()
+            _state.update {
+                it.copy(
+                    tracks = refreshed,
+                    currentLyrics = it.currentTrackId?.let { id -> loadLyricsForTrack(id) } ?: it.currentLyrics,
+                    statusMessage = strings.autoEnrichDone(coversFilled, lyricsFilled),
+                )
+            }
+        }
+        return coversFilled to lyricsFilled
+    }
+
+    // ---- Wave 3B-2: Home cover carousel & user profile personalization ----
+
+    fun setHomeCoverCarouselEnabled(enabled: Boolean) {
+        repository.saveHomeCoverCarouselEnabled(enabled)
+        _state.update { it.copy(homeCoverCarouselEnabled = enabled) }
+    }
+
+    fun toggleOfficialHomeCover(releaseId: String) {
+        val next = _state.value.hiddenHomeCoverIds.toMutableSet()
+        if (!next.add(releaseId)) next.remove(releaseId)
+        repository.saveHiddenHomeCoverIds(next)
+        _state.update { it.copy(hiddenHomeCoverIds = next) }
+    }
+
+    fun addCustomHomeCovers(entries: List<Pair<String, String>>) {
+        if (entries.isEmpty()) return
+        val existing = _state.value.customHomeCovers.toMutableList()
+        val remaining = (HomeCarouselTools.MAX_CUSTOM_COVERS - existing.size).coerceAtLeast(0)
+        if (remaining == 0) return
+        entries.take(remaining).forEach { (uri, title) ->
+            if (uri.isNotBlank()) {
+                existing += CustomHomeCover(id = "hc-${UUID.randomUUID()}", imageUri = uri, title = title.trim())
+            }
+        }
+        repository.saveCustomHomeCovers(existing)
+        _state.update { it.copy(customHomeCovers = existing) }
+    }
+
+    fun moveCustomHomeCover(id: String, delta: Int) {
+        val next = HomeCarouselTools.moveCustomCover(_state.value.customHomeCovers, id, delta)
+        repository.saveCustomHomeCovers(next)
+        _state.update { it.copy(customHomeCovers = next) }
+    }
+
+    fun removeCustomHomeCover(id: String) {
+        val next = _state.value.customHomeCovers.filterNot { it.id == id }
+        repository.saveCustomHomeCovers(next)
+        _state.update { it.copy(customHomeCovers = next) }
+    }
+
+    fun resetHomeCovers() {
+        repository.saveHiddenHomeCoverIds(emptySet())
+        repository.saveCustomHomeCovers(emptyList())
+        repository.saveHomeCoverCarouselEnabled(true)
+        _state.update {
+            it.copy(
+                homeCoverCarouselEnabled = true,
+                hiddenHomeCoverIds = emptySet(),
+                customHomeCovers = emptyList(),
+            )
+        }
+    }
+
+    fun setUserAvatar(uri: String) {
+        val clean = uri.trim()
+        repository.saveUserAvatarUri(clean)
+        _state.update { it.copy(userAvatarUri = clean) }
+    }
+
+    fun resetUserAvatar() {
+        repository.saveUserAvatarUri("")
+        _state.update { it.copy(userAvatarUri = "") }
+    }
+
+    fun setUserDisplayName(name: String) {
+        val clean = name.trim().ifEmpty { "Yorushika" }
+        repository.saveUserDisplayName(clean)
+        _state.update { it.copy(userDisplayName = clean) }
     }
 
     fun deleteTrack(trackId: String) = removeTracks(setOf(trackId))
@@ -950,14 +1184,26 @@ class PlayerController(
         val order = SourceRouting.normalizeOrder(_state.value.sourcePriority)
         var bestCandidate: OnlineTrack? = null
         for (platform in order) {
-            val results = runCatching {
-                onlineMusicService.searchTracks(platform, "$artistHint $displayTitle")
-            }.getOrDefault(emptyList()).ifEmpty {
-                runCatching { onlineMusicService.searchTracks(platform, displayTitle) }.getOrDefault(emptyList())
+            val queries = OnlineTrackMatcher.buildSearchQueries(displayTitle, artistHint, platform)
+            val pooled = mutableListOf<OnlineTrack>()
+            for (q in queries.take(2)) {
+                pooled += runCatching { onlineMusicService.searchTracks(platform, q) }.getOrDefault(emptyList())
+                val strict = OnlineTrackMatcher.recoveryTrackCandidates(pooled, displayTitle, artistHint, release.title)
+                if (strict.isNotEmpty()) {
+                    bestCandidate = strict.first()
+                    break
+                }
             }
-            val exact = results.firstOrNull { CatalogData.sameSongTitle(it.title, trackTitle) } ?: results.firstOrNull()
-            if (exact != null) {
-                bestCandidate = exact
+            if (bestCandidate != null) break
+            val loose = pooled.firstOrNull {
+                CatalogData.sameSongTitle(it.title, trackTitle) &&
+                    !OnlineTrackMatcher.isUnwantedEdition(it.title, it.album, displayTitle, release.title)
+            } ?: pooled.firstOrNull {
+                !OnlineTrackMatcher.isUnwantedEdition(it.title, it.album, displayTitle, release.title) &&
+                    OnlineTrackMatcher.canonicalArtist(artistHint) in OnlineTrackMatcher.splitArtists(it.artist)
+            }
+            if (loose != null) {
+                bestCandidate = loose
                 break
             }
         }
@@ -1190,13 +1436,48 @@ class PlayerController(
         _state.update { it.copy(bookmarks = repository.loadBookmarks(), statusMessage = "已移除歌词书签") }
     }
 
+    /** G15: Cross-source bookmark recovery: exact local ID -> matching local title -> strict online recovery at saved timestamp. */
     fun playFromBookmark(bookmark: LyricBookmark) {
-        if (_state.value.tracks.none { it.id == bookmark.trackId }) {
-            _state.update { it.copy(statusMessage = "未在本地曲库中找到该书签对应的歌曲") }
+        val current = _state.value
+        val direct = current.tracks.firstOrNull { it.id == bookmark.trackId }
+        if (direct != null && direct.id !in current.missingTrackIds) {
+            playTrack(direct.id, startPositionMs = bookmark.timeMs)
+            openNowPlaying(true)
             return
         }
-        playTrack(bookmark.trackId, startPositionMs = bookmark.timeMs)
-        openNowPlaying(true)
+        val localReplacement = current.tracks.firstOrNull {
+            !it.uri.startsWith("online://") &&
+                it.id !in current.missingTrackIds &&
+                CatalogData.sameSongTitle(it.title, bookmark.trackTitle)
+        }
+        if (localReplacement != null) {
+            playTrack(localReplacement.id, startPositionMs = bookmark.timeMs)
+            openNowPlaying(true)
+            return
+        }
+        // Online cross-source recovery preserving saved bookmark timestamp
+        _state.update { it.copy(statusMessage = strings.bookmarkRecoveringMsg) }
+        val order = SourceRouting.normalizeOrder(current.sourcePriority)
+        var recovered: OnlineTrack? = null
+        for (platform in order) {
+            val queries = OnlineTrackMatcher.buildSearchQueries(bookmark.trackTitle, bookmark.artist, platform)
+            val pooled = mutableListOf<OnlineTrack>()
+            for (q in queries.take(2)) {
+                pooled += runCatching { onlineMusicService.searchTracks(platform, q) }.getOrDefault(emptyList())
+                val strict = OnlineTrackMatcher.recoveryTrackCandidates(pooled, bookmark.trackTitle, bookmark.artist)
+                if (strict.isNotEmpty()) {
+                    recovered = strict.first()
+                    break
+                }
+            }
+            if (recovered != null) break
+        }
+        if (recovered != null) {
+            playOnlineTrackWithFailover(recovered, startPositionMs = bookmark.timeMs, singleTrack = true)
+            openNowPlaying(true)
+        } else {
+            _state.update { it.copy(statusMessage = strings.streamUnavailable) }
+        }
     }
 
     fun toggleGalleryFavorite(itemId: String) {
@@ -1244,62 +1525,110 @@ class PlayerController(
         _state.update { it.copy(galleryItems = repository.loadGalleryItems(), statusMessage = "已从画廊移除") }
     }
 
-    fun searchOnlineLyricsForCurrent() {
+    fun searchOnlineLyricsForCurrent(customQuery: String? = null) {
         val track = _state.value.currentTrack ?: return
+        val keyword = customQuery?.trim().orEmpty()
         _state.update { it.copy(onlineLyricLoading = true, onlineLyricResults = emptyList()) }
         val officialCandidates = mutableListOf<OnlineLyricCandidate>()
-        parseOnlineTrackStub(track)?.let { stub ->
-            val official = runCatching { onlineMusicService.fetchTrackLyrics(stub) }.getOrNull()
-            if (official != null && !official.isEmpty) {
-                officialCandidates += OnlineLyricCandidate(
-                    id = -1L,
-                    title = "${track.title} (${stub.platform.shortLabel})",
-                    artist = track.artist,
-                    album = track.album,
-                    durationSeconds = (track.durationMs / 1000L).toInt(),
-                    syncedLrc = official.lrc,
-                    plainLyrics = official.lrc,
-                    translationLrc = official.translationLrc,
-                    romajiLrc = official.romajiLrc,
-                )
+        if (keyword.isEmpty()) {
+            parseOnlineTrackStub(track)?.let { stub ->
+                val official = runCatching { onlineMusicService.fetchTrackLyrics(stub) }.getOrNull()
+                if (official != null && !official.isEmpty) {
+                    officialCandidates += OnlineLyricCandidate(
+                        id = -1L,
+                        title = "${track.title} (${stub.platform.shortLabel})",
+                        artist = track.artist,
+                        album = track.album,
+                        durationSeconds = (track.durationMs / 1000L).toInt(),
+                        syncedLrc = official.lrc,
+                        plainLyrics = official.lrc,
+                        translationLrc = official.translationLrc,
+                        romajiLrc = official.romajiLrc,
+                        coverUrl = track.coverUrl,
+                    )
+                }
             }
         }
-        val lrclibResults = runCatching { onlineLyricsService.search(track.title, track.artist) }.getOrDefault(emptyList())
+        val queryTitle = keyword.ifEmpty { track.title }
+        val queryArtist = if (keyword.isEmpty()) track.artist else ""
+        val lrclibResults = runCatching { onlineLyricsService.search(queryTitle, queryArtist) }.getOrDefault(emptyList())
+        if (keyword.isNotEmpty() || lrclibResults.isEmpty()) {
+            val neteaseHits = runCatching {
+                onlineMusicService.searchTracks(OnlinePlatform.NETEASE, "$queryTitle $queryArtist".trim()).take(3)
+            }.getOrDefault(emptyList())
+            neteaseHits.forEachIndexed { idx, hit ->
+                val lyr = runCatching { onlineMusicService.fetchTrackLyrics(hit) }.getOrNull()
+                if ((lyr != null && !lyr.isEmpty) || hit.coverUrl.isNotBlank()) {
+                    officialCandidates += OnlineLyricCandidate(
+                        id = -100L - idx,
+                        title = "${hit.title} (网易云)",
+                        artist = hit.artist,
+                        album = hit.album,
+                        durationSeconds = (hit.durationMs / 1000L).toInt(),
+                        syncedLrc = lyr?.lrc.orEmpty(),
+                        plainLyrics = lyr?.lrc.orEmpty(),
+                        translationLrc = lyr?.translationLrc.orEmpty(),
+                        romajiLrc = lyr?.romajiLrc.orEmpty(),
+                        coverUrl = hit.coverUrl,
+                    )
+                }
+            }
+        }
         val results = officialCandidates + lrclibResults
         _state.update {
             it.copy(
                 onlineLyricLoading = false,
                 onlineLyricResults = results,
-                statusMessage = if (results.isEmpty()) "未找到在线歌词候选" else "找到 ${results.size} 条在线歌词",
+                statusMessage = if (results.isEmpty()) strings.searchNoResult else "${results.size}",
             )
         }
     }
 
-    fun applyOnlineLyricCandidate(candidate: OnlineLyricCandidate) {
-        val raw = candidate.syncedLrc.ifBlank { candidate.plainLyrics }
-        if (raw.isBlank()) return
-        val trackId = _state.value.currentTrackId ?: return
-        val existing = repository.loadLyrics(trackId) ?: LyricsData(trackId = trackId)
-        val parsedOrig = LyricsParser.parse(raw)
-        val parsedTrans = if (candidate.translationLrc.isNotBlank()) LyricsParser.parse(candidate.translationLrc) else existing.translationLines
-        val parsedRomaji = if (candidate.romajiLrc.isNotBlank()) LyricsParser.parse(candidate.romajiLrc) else existing.romajiLines
-        val updated = existing.copy(
-            rawLrc = raw,
-            lines = parsedOrig,
-            rawTranslation = candidate.translationLrc.ifBlank { existing.rawTranslation },
-            translationLines = parsedTrans,
-            rawRomaji = candidate.romajiLrc.ifBlank { existing.rawRomaji },
-            romajiLines = parsedRomaji,
-        )
-        repository.saveLyrics(updated)
-        _state.value.currentTrack?.let { t ->
-            repository.saveCachedLyricsByTitle(t.artist, t.title, updated)
+    /** G08: Independently apply lyrics and/or cover from a search candidate without losing existing lyrics offset. */
+    fun applyOnlineLyricCandidate(
+        candidate: OnlineLyricCandidate,
+        applyLyrics: Boolean = true,
+        applyCover: Boolean = false,
+    ) {
+        val track = _state.value.currentTrack ?: return
+        val trackId = track.id
+        var updatedLyrics: LyricsData? = _state.value.currentLyrics
+        if (applyLyrics) {
+            val raw = candidate.syncedLrc.ifBlank { candidate.plainLyrics }
+            if (raw.isNotBlank()) {
+                val existing = repository.loadLyrics(trackId) ?: LyricsData(trackId = trackId)
+                val parsedOrig = LyricsParser.parse(raw)
+                val parsedTrans = if (candidate.translationLrc.isNotBlank()) LyricsParser.parse(candidate.translationLrc) else existing.translationLines
+                val parsedRomaji = if (candidate.romajiLrc.isNotBlank()) LyricsParser.parse(candidate.romajiLrc) else existing.romajiLines
+                val nextLyrics = existing.copy(
+                    rawLrc = raw,
+                    lines = parsedOrig,
+                    rawTranslation = candidate.translationLrc.ifBlank { existing.rawTranslation },
+                    translationLines = parsedTrans,
+                    rawRomaji = candidate.romajiLrc.ifBlank { existing.rawRomaji },
+                    romajiLines = parsedRomaji,
+                )
+                repository.saveLyrics(nextLyrics)
+                repository.saveCachedLyricsByTitle(track.artist, track.title, nextLyrics)
+                updatedLyrics = nextLyrics
+            }
+        }
+        var refreshedTracks = _state.value.tracks
+        if (applyCover && candidate.coverUrl.isNotBlank()) {
+            repository.upsertTrack(track.copy(coverUrl = candidate.coverUrl))
+            refreshedTracks = repository.loadTracks()
+        }
+        val msg = when {
+            applyLyrics && applyCover -> "${strings.applyLyricsOnlyAction} + ${strings.applyCoverOnlyAction}"
+            applyCover -> strings.applyCoverOnlyAction
+            else -> strings.applyLyricsOnlyAction
         }
         _state.update {
             it.copy(
-                currentLyrics = updated,
-                onlineLyricResults = emptyList(),
-                statusMessage = "已导入歌词（${parsedOrig.size} 行）",
+                tracks = refreshedTracks,
+                currentLyrics = updatedLyrics,
+                onlineLyricResults = if (applyLyrics) emptyList() else it.onlineLyricResults,
+                statusMessage = msg,
             )
         }
     }
@@ -1480,13 +1809,35 @@ class PlayerController(
         credentialStore.saveCredential(platform, cookie, nickname, customApiBaseUrl)
         var resolvedNick = nickname
         var loadedUserPlaylists: List<OnlinePlaylistSummary> = emptyList()
-        if (platform == OnlinePlatform.NETEASE && cookie.isNotBlank()) {
-            val profile = runCatching { onlineMusicService.verifyNeteaseAccount() }.getOrNull()
-            if (profile != null) {
-                resolvedNick = if (profile.vipType > 0) "${profile.nickname} (VIP)" else profile.nickname
+        var verifiedMember = MemberStatus.UNKNOWN
+        var verifiedError = ""
+        if (cookie.isNotBlank()) {
+            val verified = runCatching { onlineMusicService.verifyAccountStatus(platform) }.getOrNull()
+            if (verified != null && verified.loggedIn) {
+                verifiedMember = verified.memberStatus
+                resolvedNick = verified.nickname.ifBlank { nickname }
                 credentialStore.saveCredential(platform, cookie, resolvedNick, customApiBaseUrl)
-                loadedUserPlaylists = runCatching { onlineMusicService.fetchNeteaseUserPlaylists(profile.userId) }.getOrDefault(emptyList())
+                loadedUserPlaylists = runCatching { onlineMusicService.fetchUserPlaylists(platform) }.getOrDefault(emptyList())
+            } else if (platform == OnlinePlatform.NETEASE) {
+                val profile = runCatching { onlineMusicService.verifyNeteaseAccount() }.getOrNull()
+                if (profile != null) {
+                    verifiedMember = if (profile.vipType > 0) MemberStatus.YES else MemberStatus.NO
+                    resolvedNick = profile.nickname
+                    credentialStore.saveCredential(platform, cookie, resolvedNick, customApiBaseUrl)
+                    loadedUserPlaylists = runCatching { onlineMusicService.fetchNeteaseUserPlaylists(profile.userId) }.getOrDefault(emptyList())
+                }
+            } else if (verified != null && verified.statusError.isNotBlank()) {
+                verifiedError = verified.statusError
             }
+        }
+        val accounts = credentialStore.loadAccountStates().toMutableMap()
+        accounts[platform]?.let { acc ->
+            accounts[platform] = acc.copy(
+                hasMemberHint = verifiedMember == MemberStatus.YES || acc.hasMemberHint,
+                memberStatus = verifiedMember,
+                statusError = verifiedError,
+                statusCheckedAtMs = System.currentTimeMillis(),
+            )
         }
         _state.update { current ->
             val mergedPlaylists = if (loadedUserPlaylists.isNotEmpty()) {
@@ -1495,9 +1846,74 @@ class PlayerController(
                 current.onlinePlaylists
             }
             current.copy(
-                onlineAccounts = credentialStore.loadAccountStates(),
+                onlineAccounts = accounts,
                 onlinePlaylists = mergedPlaylists,
-                statusMessage = if (resolvedNick.isNotBlank()) "${platform.label} 已登录：$resolvedNick" else "${platform.label} 凭据已加密保存",
+                statusMessage = if (resolvedNick.isNotBlank()) "${platform.label} · $resolvedNick" else "${platform.label} ✓",
+            )
+        }
+    }
+
+    /** Wave 3B-3: Conservative 3-platform connection & VIP check (network errors keep local session). */
+    fun checkAllOnlineAccountStatuses() {
+        _state.update { it.copy(checkingOnlineStatus = true) }
+        val updated = _state.value.onlineAccounts.toMutableMap()
+        val now = System.currentTimeMillis()
+        for (platform in OnlinePlatform.entries) {
+            val existing = updated[platform] ?: OnlineAccountState(platform)
+            val cookie = credentialStore.loadCookie(platform)
+            if (cookie.isBlank()) {
+                updated[platform] = existing.copy(
+                    connected = false,
+                    memberStatus = MemberStatus.UNKNOWN,
+                    hasMemberHint = false,
+                    statusError = "",
+                    statusCheckedAtMs = now,
+                )
+                continue
+            }
+            val result = runCatching { onlineMusicService.verifyAccountStatus(platform) }.getOrNull()
+            updated[platform] = when {
+                result == null || result.statusError.isNotBlank() -> existing.copy(
+                    connected = existing.connected || cookie.isNotBlank(),
+                    statusError = result?.statusError?.ifBlank { "账号状态暂无法确认" } ?: "账号状态暂无法确认",
+                    statusCheckedAtMs = now,
+                )
+                result.loggedIn -> existing.copy(
+                    connected = true,
+                    nickname = result.nickname.ifBlank { existing.nickname },
+                    memberStatus = result.memberStatus,
+                    hasMemberHint = result.memberStatus == MemberStatus.YES,
+                    statusError = "",
+                    statusCheckedAtMs = now,
+                )
+                else -> existing.copy(
+                    connected = false,
+                    memberStatus = MemberStatus.UNKNOWN,
+                    hasMemberHint = false,
+                    statusError = strings.accountExpiredHint,
+                    statusCheckedAtMs = now,
+                )
+            }
+        }
+        _state.update {
+            it.copy(
+                checkingOnlineStatus = false,
+                onlineAccounts = updated,
+                statusMessage = strings.statusCheckedDone,
+            )
+        }
+    }
+
+    /** Wave 3B-3: Load & categorize logged-in account playlists (Liked / Created / Collected) for any platform. */
+    fun refreshAccountPlaylists(platform: OnlinePlatform) {
+        _state.update { it.copy(onlineLoading = true) }
+        val fetched = runCatching { onlineMusicService.fetchUserPlaylists(platform) }.getOrDefault(emptyList())
+        _state.update { current ->
+            val others = current.onlinePlaylists.filter { it.platform != platform }
+            current.copy(
+                onlineLoading = false,
+                onlinePlaylists = fetched + others,
+                statusMessage = "${strings.platformShortLabel(platform)} · ${fetched.size}",
             )
         }
     }
@@ -1512,15 +1928,15 @@ class PlayerController(
         }
     }
 
-    fun startQrLogin(platform: OnlinePlatform) {
+    fun startQrLogin(platform: OnlinePlatform, mode: QrLoginMode = QrLoginMode.DEFAULT) {
         _state.update {
-            it.copy(qrLoginSession = QrLoginSession(platform = platform, status = QrLoginStatus.LOADING))
+            it.copy(qrLoginSession = QrLoginSession(platform = platform, status = QrLoginStatus.LOADING, mode = mode))
         }
-        val created = runCatching { onlineMusicService.createQrLogin(platform) }.getOrNull()
+        val created = runCatching { onlineMusicService.createQrLogin(platform, mode) }.getOrNull()
         _state.update { current ->
-            if (current.qrLoginSession?.platform != platform) return@update current
+            if (current.qrLoginSession?.platform != platform || current.qrLoginSession?.mode != mode) return@update current
             current.copy(
-                qrLoginSession = created ?: QrLoginSession(platform = platform, status = QrLoginStatus.ERROR),
+                qrLoginSession = created?.copy(mode = mode) ?: QrLoginSession(platform = platform, status = QrLoginStatus.ERROR, mode = mode),
             )
         }
     }
@@ -1711,11 +2127,19 @@ class PlayerController(
         }
         if (loadGeneration.get() != gen) return
 
+        val cachedFile = audioFileCache?.getCachedFile(resolution.resolvedPlatform, resolved.remoteId)
+        val effectivePlayUrl = cachedFile?.let { "file://${it.absolutePath}" } ?: resolution.streamUrl
+        if (cachedFile == null && audioFileCache != null) {
+            Thread {
+                audioFileCache.cacheStreamInBackground(resolution.resolvedPlatform, resolved.remoteId, resolution.streamUrl)
+                _state.update { it.copy(audioCacheBytes = audioFileCache.totalBytes()) }
+            }.start()
+        }
         val nextQueue = if (singleTrack) listOf(mediaTrack.id)
             else (queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }).take(1000)
         resetPlayCountSession(mediaTrack.id, startPositionMs)
         engine.setVolume(_state.value.effectiveVolume)
-        engine.loadAndPlay(mediaTrack, streamUrlOverride = resolution.streamUrl, startPositionMs = startPositionMs)
+        engine.loadAndPlay(mediaTrack, streamUrlOverride = effectivePlayUrl, startPositionMs = startPositionMs)
         if (_state.value.rememberProgress) {
             repository.saveLastPlayback(mediaTrack.id, startPositionMs)
             repository.saveLastQueueIds(nextQueue)
@@ -1799,6 +2223,7 @@ class PlayerController(
     fun switchCurrentTrackSource() {
         val track = _state.value.currentTrack ?: return
         val currentPlatform = _state.value.activeOnlinePlatform ?: OnlinePlatform.NETEASE
+        val resumePos = _state.value.positionMs
         val onlineStub = OnlineTrack(
             id = track.id,
             platform = currentPlatform,
@@ -1809,6 +2234,107 @@ class PlayerController(
             durationMs = track.durationMs,
             coverUrl = track.coverUrl,
         )
-        playOnlineTrackWithFailover(onlineStub, excludePlatforms = setOf(currentPlatform))
+        playOnlineTrackWithFailover(onlineStub, excludePlatforms = setOf(currentPlatform), startPositionMs = resumePos)
+    }
+
+    // ---- Wave 3B-5: Audio Cache & Saved Online Links Library ----
+
+    fun refreshAudioCacheSize() {
+        _state.update { it.copy(audioCacheBytes = audioFileCache?.totalBytes() ?: 0L) }
+    }
+
+    fun clearAudioCache() {
+        audioFileCache?.clearAll()
+        _state.update { it.copy(audioCacheBytes = 0L, statusMessage = strings.cacheClearedMsg) }
+    }
+
+    fun addOnlineLink(rawInput: String, customTitle: String = ""): Boolean {
+        return when (val res = OnlineLinkParser.parse(rawInput, customTitle)) {
+            is OnlineLinkParseResult.Failure -> {
+                _state.update { it.copy(statusMessage = res.reason) }
+                false
+            }
+            is OnlineLinkParseResult.Success -> {
+                val link = res.link
+                val next = listOf(link) + _state.value.savedOnlineLinks.filterNot { it.key == link.key }
+                repository.saveSavedOnlineLinks(next)
+                _state.update { it.copy(savedOnlineLinks = next, statusMessage = strings.onlineLinkSavedMsg) }
+                true
+            }
+        }
+    }
+
+    /** A14: One-tap save from Global Search online result into Saved Online Links. */
+    fun saveOnlineTrackAsLink(track: OnlineTrack): Boolean {
+        val url = when (track.platform) {
+            OnlinePlatform.NETEASE -> "https://music.163.com/#/song?id=${track.remoteId}"
+            OnlinePlatform.QQ -> "https://y.qq.com/n/ryqq/songDetail/${track.remoteId}"
+            OnlinePlatform.KUGOU -> return false
+        }
+        val title = "${track.artist} - ${track.title}".trim(' ', '-')
+        return addOnlineLink(url, customTitle = title)
+    }
+
+    fun removeOnlineLink(key: String) {
+        val next = _state.value.savedOnlineLinks.filterNot { it.key == key }
+        repository.saveSavedOnlineLinks(next)
+        _state.update { it.copy(savedOnlineLinks = next) }
+    }
+
+    /** Plays a saved NetEase/QQ single link in-app; returns Bilibili URL for external open if Bilibili. */
+    fun playSavedOnlineLink(link: SavedOnlineLink): String? {
+        val platform = when (link.platform) {
+            OnlineLinkPlatform.NETEASE -> OnlinePlatform.NETEASE
+            OnlineLinkPlatform.QQ -> OnlinePlatform.QQ
+            OnlineLinkPlatform.BILIBILI -> return link.url
+        }
+        val fetched = runCatching { onlineMusicService.fetchSingleTrack(platform, link.remoteId) }.getOrNull()
+        val stub = fetched ?: OnlineTrack(
+            id = "${platform.name.lowercase()}:${link.remoteId}",
+            platform = platform,
+            remoteId = link.remoteId,
+            title = link.title,
+            artist = "ヨルシカ",
+        )
+        playOnlineTrackWithFailover(stub, singleTrack = true)
+        return null
+    }
+
+    /** Fetches lyrics from a saved NetEase/QQ link and applies them to the currently playing track without losing offset. */
+    fun applyLyricsFromSavedLink(link: SavedOnlineLink): Boolean {
+        val track = _state.value.currentTrack ?: return false
+        val platform = when (link.platform) {
+            OnlineLinkPlatform.NETEASE -> OnlinePlatform.NETEASE
+            OnlineLinkPlatform.QQ -> OnlinePlatform.QQ
+            OnlineLinkPlatform.BILIBILI -> return false
+        }
+        val stub = OnlineTrack(
+            id = "${platform.name.lowercase()}:${link.remoteId}",
+            platform = platform,
+            remoteId = link.remoteId,
+            title = link.title,
+            artist = track.artist,
+        )
+        val official = runCatching { onlineMusicService.fetchTrackLyrics(stub) }.getOrNull()
+        if (official == null || official.isEmpty) {
+            _state.update { it.copy(statusMessage = strings.searchNoResult) }
+            return false
+        }
+        applyOnlineLyricCandidate(
+            OnlineLyricCandidate(
+                id = -999L,
+                title = link.title,
+                artist = track.artist,
+                album = track.album,
+                durationSeconds = (track.durationMs / 1000L).toInt(),
+                syncedLrc = official.lrc,
+                plainLyrics = official.lrc,
+                translationLrc = official.translationLrc,
+                romajiLrc = official.romajiLrc,
+            ),
+            applyLyrics = true,
+            applyCover = false,
+        )
+        return true
     }
 }
