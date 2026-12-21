@@ -156,11 +156,7 @@ class PlayerController(
             repository.saveTheme451Unlocked(true)
         }
         val savedTheme = repository.loadThemePreset()
-        val effectiveTheme = if (savedTheme == ThemePreset.FIRE_451 && !theme451Unlocked) {
-            ThemePreset.RAIN_CAPPUCCINO
-        } else {
-            savedTheme
-        }
+        val effectiveTheme = ThemePreset.normalize(savedTheme, theme451Unlocked)
         val (seekPlayedHex, seekRemainingHex) = repository.loadSeekCustomColors()
         return PlayerUiState(
             tracks = tracks,

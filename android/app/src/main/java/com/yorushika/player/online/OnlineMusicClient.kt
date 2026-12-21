@@ -1109,26 +1109,47 @@ class MultiPlatformOnlineMusicService(
         ), followRedirects = false)
     }
 
+    private fun buildNeteaseEapiPayload(payload: JSONObject): JSONObject {
+        val copy = JSONObject(payload.toString())
+        if (!copy.has("header")) {
+            val header = JSONObject()
+                .put("os", "pc")
+                .put("appver", "3.1.17.204416")
+                .put("osver", "Microsoft-Windows-10-Professional-build-19045-64bit")
+                .put("channel", "netease")
+                .put("requestId", "${System.currentTimeMillis()}_${(1000..9999).random()}")
+            copy.put("header", header.toString())
+        }
+        return copy
+    }
+
+    private fun buildNeteaseEapiCookie(cookie: String): String {
+        val base = "os=pc; appver=3.1.17.204416; __remember_me=true"
+        return if (cookie.isBlank()) base else "$base; $cookie"
+    }
+
     private fun eapiPostRaw(apiPath: String, payload: JSONObject, cookie: String): HttpRawResponse? {
-        val encryptedParams = eapiEncrypt(apiPath, payload.toString())
+        val enriched = buildNeteaseEapiPayload(payload)
+        val encryptedParams = eapiEncrypt(apiPath, enriched.toString())
         val endpoint = "https://interface3.music.163.com" + apiPath.replaceFirst("/api/", "/eapi/")
         val headers = buildMap {
             put("Content-Type", "application/x-www-form-urlencoded")
             put("Referer", "https://music.163.com/")
-            put("User-Agent", DESKTOP_UA)
-            if (cookie.isNotEmpty()) put("Cookie", cookie)
+            put("User-Agent", NETEASE_EAPI_UA)
+            put("Cookie", buildNeteaseEapiCookie(cookie))
         }
         return defaultHttpRaw("POST", endpoint, "params=${URLEncoder.encode(encryptedParams, "UTF-8")}", headers)
     }
 
     private fun eapiPost(apiPath: String, payload: JSONObject, cookie: String): String? {
-        val encryptedParams = eapiEncrypt(apiPath, payload.toString())
+        val enriched = buildNeteaseEapiPayload(payload)
+        val encryptedParams = eapiEncrypt(apiPath, enriched.toString())
         val endpoint = "https://interface3.music.163.com" + apiPath.replaceFirst("/api/", "/eapi/")
         val headers = buildMap {
             put("Content-Type", "application/x-www-form-urlencoded")
             put("Referer", "https://music.163.com/")
-            put("User-Agent", DESKTOP_UA)
-            if (cookie.isNotEmpty()) put("Cookie", cookie)
+            put("User-Agent", NETEASE_EAPI_UA)
+            put("Cookie", buildNeteaseEapiCookie(cookie))
         }
         return httpPost(endpoint, "params=${URLEncoder.encode(encryptedParams, "UTF-8")}", headers)
     }
@@ -1136,6 +1157,8 @@ class MultiPlatformOnlineMusicService(
     companion object {
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        private const val NETEASE_EAPI_UA =
+            "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117"
         private const val NETEASE_QR_TYPE = 3
         private const val EAPI_KEY = "e82ckenh8dichen8"
         private const val KUGOU_WEB_SALT = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"

@@ -53,6 +53,9 @@ import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.ThemePreset
+import com.yorushika.player.playback.canDrawFloatingLyrics
+import com.yorushika.player.playback.openAppDetailsSettings
+import com.yorushika.player.playback.openOverlayPermissionSettings
 import com.yorushika.player.ui.components.SeekAppearancePreviewBar
 import com.yorushika.player.ui.components.SeekThumbBadge
 import com.yorushika.player.ui.theme.parseHexColorOrNull
@@ -82,6 +85,10 @@ fun SettingsScreen(
     onAdvanced: () -> Unit = {},
     onTogether: () -> Unit = {},
     onImmersive: () -> Unit = {},
+    onToggleDesktopLyrics: (Boolean) -> Unit = {},
+    onToggleDesktopLyricsLock: (Boolean) -> Unit = {},
+    onToggleDesktopLyricsTranslation: (Boolean) -> Unit = {},
+    onNotifyStatus: (String) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -89,8 +96,9 @@ fun SettingsScreen(
     var seekAppearanceExpanded by remember { mutableStateOf(false) }
     var languageExpanded by remember { mutableStateOf(false) }
     var editingPrefix by remember { mutableStateOf(false) }
+    var showOverlayPermissionDialog by remember { mutableStateOf(false) }
 
-    val availableThemes = ThemePreset.entries.filter { !it.isHiddenUntilUnlocked || state.theme451Unlocked }
+    val availableThemes = ThemePreset.visibleEntries(state.theme451Unlocked)
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -111,8 +119,6 @@ fun SettingsScreen(
 
         item {
             TextButton(onAdvanced) { Text(strings.studio.advanced) }
-            TextButton(onTogether) { Text(strings.studio.together) }
-            TextButton(onImmersive) { Text(strings.studio.scene) }
             SettingsGroup(title = strings.groupPlayback) {
                 Row(
                     modifier = Modifier
@@ -179,6 +185,84 @@ fun SettingsScreen(
                     tag = "settings_lyric_size",
                     onClick = onCycleLyricFontScale,
                 )
+                SettingsDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = strings.studio.desktopLyrics,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = strings.studio.desktopLyricsDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.creative.desktopLyricsEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable && !canDrawFloatingLyrics(context)) {
+                                showOverlayPermissionDialog = true
+                            } else {
+                                onToggleDesktopLyrics(enable)
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_desktop_lyrics"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        ),
+                    )
+                }
+                if (state.creative.desktopLyricsEnabled) {
+                    SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (state.creative.desktopLyricsLocked) strings.studio.desktopLyricsUnlock else strings.studio.desktopLyricsLock,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = state.creative.desktopLyricsLocked,
+                            onCheckedChange = onToggleDesktopLyricsLock,
+                            modifier = Modifier.testTag("settings_desktop_lyrics_lock"),
+                        )
+                    }
+                    SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = strings.studio.desktopLyricsTranslation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = state.creative.desktopLyricsShowTranslation,
+                            onCheckedChange = onToggleDesktopLyricsTranslation,
+                            modifier = Modifier.testTag("settings_desktop_lyrics_translation"),
+                        )
+                    }
+                }
             }
         }
 
@@ -488,6 +572,52 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_prefix_save"),
                     ) { Text(strings.saveAction) }
+                }
+            }
+        }
+    }
+    if (showOverlayPermissionDialog) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable { showOverlayPermissionDialog = false },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+                    .clickable(enabled = false) {}
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(strings.studio.desktopLyrics, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = "需要授予「悬浮窗 / 显示在其他应用上层」权限。\n\n如果系统里悬浮窗开关呈灰色点不了（Android 13+ 对侧载 APK 的受限保护），请先点下方「应用详情」→ 右上角 ⋮（或页面底部）开启「允许受限设置」，再回来打开悬浮窗权限。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { showOverlayPermissionDialog = false }) { Text(strings.cancel) }
+                    TextButton(
+                        onClick = {
+                            showOverlayPermissionDialog = false
+                            openAppDetailsSettings(context)
+                        },
+                    ) { Text("应用详情") }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = {
+                            showOverlayPermissionDialog = false
+                            openOverlayPermissionSettings(context)
+                        },
+                    ) { Text("悬浮窗设置") }
                 }
             }
         }

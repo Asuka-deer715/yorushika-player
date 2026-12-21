@@ -31,9 +31,12 @@ import com.yorushika.player.data.audioAccessible
 import com.yorushika.player.data.SqlitePlayerRepository
 import com.yorushika.player.data.saveCroppedSquareImage
 import com.yorushika.player.data.scanAudioDocumentTree
+import com.yorushika.player.playback.FloatingLyricsOverlay
 import com.yorushika.player.playback.PlaybackEngine
 import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.playback.YorushikaPlaybackService
+import com.yorushika.player.playback.canDrawFloatingLyrics
+import com.yorushika.player.playback.resolveFloatingLyricSnapshot
 import com.yorushika.player.ui.YorushikaApp
 import com.yorushika.player.ui.components.RemoteCoverCache
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var pendingMvLyricsId: String? = null
     private var seekStallRecoveryJob: Job? = null
     private var seekStallRetriedForTargetMs: Long = -1L
+    private var floatingLyricsOverlay: FloatingLyricsOverlay? = null
 
     private val audioPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
@@ -329,6 +333,75 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        floatingLyricsOverlay = FloatingLyricsOverlay(
+            context = applicationContext,
+            onToggleLock = {
+                playerController.updateCreative { it.copy(desktopLyricsLocked = !it.desktopLyricsLocked) }
+            },
+            onDismiss = {
+                playerController.updateCreative {
+                    it.copy(desktopLyricsEnabled = false, desktopLyricsLocked = false)
+                }
+            },
+            onPositionChanged = { ratio ->
+                playerController.updateCreative { it.copy(desktopLyricsYRatio = ratio) }
+            },
+        )
+        YorushikaPlaybackService.onMediaAction = { action ->
+            runOnUiThread {
+                when (action) {
+                    YorushikaPlaybackService.ACTION_SKIP_NEXT -> {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            playerController.skipNext()
+                        }
+                    }
+                    YorushikaPlaybackService.ACTION_SKIP_PREVIOUS -> {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            playerController.skipPrevious()
+                        }
+                    }
+                    YorushikaPlaybackService.ACTION_TOGGLE_LIKE -> {
+                        playerController.state.value.currentTrackId?.let { playerController.toggleLike(it) }
+                    }
+                    YorushikaPlaybackService.ACTION_TOGGLE_LYRICS -> {
+                        val c = playerController.state.value.creative
+                        when {
+                            c.desktopLyricsLocked -> {
+                                playerController.updateCreative { it.copy(desktopLyricsLocked = false) }
+                            }
+                            c.desktopLyricsEnabled -> {
+                                playerController.updateCreative {
+                                    it.copy(desktopLyricsEnabled = false, desktopLyricsLocked = false)
+                                }
+                            }
+                            canDrawFloatingLyrics(applicationContext) -> {
+                                playerController.updateCreative {
+                                    it.copy(desktopLyricsEnabled = true, desktopLyricsLocked = false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lifecycleScope.launch {
+            playerController.state
+                .map { Triple(it.currentTrack?.liked == true, it.creative.desktopLyricsEnabled, it.creative.desktopLyricsLocked) }
+                .distinctUntilChanged()
+                .collect { (liked, enabled, locked) ->
+                    YorushikaPlaybackService.syncCustomButtons(liked, enabled, locked)
+                }
+        }
+
+        lifecycleScope.launch {
+            playerController.state
+                .map { resolveFloatingLyricSnapshot(it) }
+                .distinctUntilChanged()
+                .collect { snapshot ->
+                    floatingLyricsOverlay?.render(snapshot)
+                }
+        }
+
         lifecycleScope.launch {
             var sleepJob: Job? = null
             playerController.state
@@ -409,6 +482,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        YorushikaPlaybackService.onMediaAction = null
+        floatingLyricsOverlay?.hide()
+        floatingLyricsOverlay = null
         mediaControllerFuture?.let { MediaController.releaseFuture(it) }
         mediaControllerFuture = null
         mediaController = null

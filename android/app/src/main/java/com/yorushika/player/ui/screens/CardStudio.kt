@@ -5,15 +5,17 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -25,9 +27,74 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class CardInput(val id: String, val title: String, val artist: String, val excerpt: String,
-    val fullText: String = excerpt, val coverUrl: String = "", val coverKey: String? = null, val progress: Float? = null, val translatedExcerpt:String="",val translatedFull:String="")
+data class CardInput(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val excerpt: String,
+    val fullText: String = excerpt,
+    val coverUrl: String = "",
+    val coverKey: String? = null,
+    val progress: Float? = null,
+    val translatedExcerpt: String = "",
+    val translatedFull: String = "",
+)
 
+private val TEMPLATE_IDS = listOf("compact", "classic", "immersive", "depth", "quiet")
+private val ALL_RATIO_IDS = listOf("auto", "4:5", "9:16", "1:1")
+private val PHOTO_RATIO_IDS = listOf("9:16", "4:5", "1:1")
+private val FONT_IDS = listOf("genryu", "genwan", "sans", "serif", "hand")
+private val VARIANT_IDS = listOf("content", "tonal", "vibrant", "mono")
+private val DARK_MODE_IDS = listOf("auto", "light", "dark")
+private val BLUR_IDS = listOf("light", "mid", "heavy")
+
+private fun Lyrics4UState.toFallbackCardDesign(neteaseId: String?): CardDesign {
+    val tplIdx = TEMPLATE_IDS.indexOf(template).coerceAtLeast(0)
+    val aspectIdx = when (ratio) {
+        "1:1" -> 1
+        "9:16" -> 2
+        else -> 0
+    }
+    val fontIdx = when (font) {
+        "sans" -> 1
+        "hand" -> 3
+        else -> 0
+    }
+    val paletteIdx = when (darkMode) {
+        "light" -> 1
+        "dark" -> 2
+        else -> if (variant == "vibrant") 3 else 0
+    }
+    val blurIdx = when (blur) {
+        "light" -> 1
+        "mid" -> 2
+        "heavy" -> 3
+        else -> 0
+    }
+    return CardDesign(
+        title = title,
+        artist = artist,
+        text = lyrics,
+        template = tplIdx,
+        aspect = aspectIdx,
+        resolution = resolution,
+        font = fontIdx,
+        palette = paletteIdx,
+        coverColors = useCoverColor,
+        blur = blurIdx,
+        shift = (depthX - 0.5f) * 2f,
+        emphasis = focusIndex ?: -1,
+        showDate = showDate,
+        progress = if (showProgress) progress else null,
+        neteaseId = neteaseId,
+        showQr = showQr,
+        showRuby = showRuby,
+    )
+}
+
+/**
+ * 歌词分享卡工坊（集成合作项目 Lyrics 4U 离线渲染引擎：spacedge/lyric-card-generator）。
+ */
 @Composable
 fun CardStudio(input: CardInput, dismiss: () -> Unit) {
     val strings = LocalAppStrings.current
@@ -35,110 +102,338 @@ fun CardStudio(input: CardInput, dismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val netease = input.id.takeIf { it.startsWith("netease:") }?.substringAfter(':')
-    var draft by remember(input) { mutableStateOf(CardDesign(input.title,input.artist,input.excerpt, progress = input.progress, neteaseId = netease)) }
+    val shareLink = netease?.let { "https://music.163.com/song?id=$it" }.orEmpty()
+    val hasBilingual = input.translatedExcerpt.isNotBlank() || input.translatedFull.isNotBlank()
+
     var whole by remember { mutableStateOf(false) }
-    var bilingual by remember { mutableStateOf(false) }
-    var useProgress by remember { mutableStateOf(input.progress != null) }
+    var bilingual by remember { mutableStateOf(hasBilingual) }
+    var draft by remember(input) {
+        val initialText = if (hasBilingual) input.translatedExcerpt.ifBlank { input.excerpt } else input.excerpt
+        mutableStateOf(
+            Lyrics4UState(
+                title = input.title,
+                artist = input.artist,
+                lyrics = initialText,
+                parseMode = if (hasBilingual) "bilingual" else "single",
+                showTrans = hasBilingual,
+                showProgress = input.progress != null,
+                progress = input.progress,
+                shareLink = shareLink,
+            ),
+        )
+    }
+
     var coverUri by remember { mutableStateOf<Uri?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    val exportController = remember { Lyrics4UExportController() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { coverUri = it }
-    val cover by produceState<Bitmap?>(null,input.coverUrl,coverUri) {
+
+    val cover by produceState<Bitmap?>(null, input.coverUrl, coverUri) {
         value = withContext(Dispatchers.IO) {
             val uri = coverUri
-            if(uri != null) runCatching { RemoteCoverCache.loadSync(context,uri.toString(),768) }.getOrNull()
-            else RemoteCoverCache.loadSync(context,input.coverUrl,768) ?: BitmapFactory.decodeResource(context.resources, coverDrawableForKey(input.coverKey))
-        }
-    }
-    val preview by produceState<Bitmap?>(null, draft, cover, useProgress) {
-        value = withContext(Dispatchers.Default) { CardDesignRenderer.render(draft.copy(progress=if(useProgress) input.progress else null),cover,480) }
-    }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        if(uri!=null) {
-            exporting=true
-            val snapshot = draft.copy(progress=if(useProgress) input.progress else null)
-            val image = cover
-            scope.launch {
-                notice = withContext(Dispatchers.IO) { runCatching {
-                    val bitmap=CardDesignRenderer.render(snapshot,image)
-                    try { context.contentResolver.openOutputStream(uri)?.use{ check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) } ?: error("output") }
-                    finally { bitmap.recycle() }
-                }.fold({s.exportDone},{s.exportFailed}) }
-                exporting=false
+            if (uri != null) {
+                runCatching { RemoteCoverCache.loadSync(context, uri.toString(), 768) }.getOrNull()
+            } else {
+                RemoteCoverCache.loadSync(context, input.coverUrl, 768)
+                    ?: BitmapFactory.decodeResource(context.resources, coverDrawableForKey(input.coverKey))
             }
         }
     }
-    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(9.dp)) {
-            Surface(color=MaterialTheme.colorScheme.surface, modifier=Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        Text(s.studio,style=MaterialTheme.typography.titleLarge)
-                        TextButton(dismiss){Text(strings.close)}
-                    }
-                    preview?.let { Image(it.asImageBitmap(),s.studio,Modifier.fillMaxWidth().aspectRatio(draft.ratio)) }
-                    CardChoices(s.layout,listOf(s.compact,s.classic,s.immersive,s.depth,s.space),draft.template){draft=draft.copy(template=it)}
-                    CardChoices(s.aspect,listOf("3:4","1:1","9:16","16:9"),draft.aspect){draft=draft.copy(aspect=it)}
-                    CardChoices(s.font,listOf(s.serif,s.sans,s.mono,s.hand),draft.font){draft=draft.copy(font=it)}
-                    CardChoices(s.style,listOf(s.natural,s.light,s.dark,s.colorful),draft.palette){draft=draft.copy(palette=it)}
-                    CardChoices(s.blur,listOf("0","1","2","3"),draft.blur){draft=draft.copy(blur=it)}
-                    if(draft.template==3) Slider(draft.shift,{draft=draft.copy(shift=it)},valueRange=-1f..1f)
-                    CardChoices("",listOf(s.snippet,s.wholeSong),if(whole)1 else 0){
-                        whole=it==1; draft=draft.copy(text=if(whole) (if(bilingual)input.translatedFull.ifBlank{input.fullText}else input.fullText) else (if(bilingual)input.translatedExcerpt.ifBlank{input.excerpt}else input.excerpt))
-                    }
-                    OutlinedTextField(draft.title,{draft=draft.copy(title=it)},label={Text(s.trackInfo)},modifier=Modifier.fillMaxWidth())
-                    OutlinedTextField(draft.artist,{draft=draft.copy(artist=it)},modifier=Modifier.fillMaxWidth())
-                    OutlinedTextField(draft.text,{draft=draft.copy(text=if(whole)it else it.lines().take(5).joinToString("\n"))},label={Text(s.lyricsEdit)},modifier=Modifier.fillMaxWidth())
-                    Text(s.focus)
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        draft.text.lines().take(100).forEachIndexed { index,line ->
-                            FilterChip(draft.emphasis==index,{draft=draft.copy(emphasis=if(draft.emphasis==index)-1 else index)},{Text(line.take(20))})
+
+    suspend fun renderFinalBitmap(snapshot: Lyrics4UState, coverBitmap: Bitmap?): Bitmap {
+        return exportController.exportBitmap(snapshot)
+            ?: withContext(Dispatchers.Default) {
+                CardDesignRenderer.render(snapshot.toFallbackCardDesign(netease), coverBitmap)
+            }
+    }
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null) {
+            exporting = true
+            val snapshot = draft
+            val image = cover
+            scope.launch {
+                notice = runCatching {
+                    val bitmap = renderFinalBitmap(snapshot, image)
+                    withContext(Dispatchers.IO) {
+                        try {
+                            context.contentResolver.openOutputStream(uri)?.use {
+                                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                            } ?: error("output")
+                        } finally {
+                            bitmap.recycle()
                         }
                     }
-                    TextButton({picker.launch("image/*")}) {Text(s.cover)}
-                    if(input.translatedExcerpt.isNotBlank()||input.translatedFull.isNotBlank())CardToggle(s.bilingual,bilingual){value->
-                        bilingual=value;draft=draft.copy(text=if(whole)(if(value)input.translatedFull.ifBlank{input.fullText}else input.fullText)
-                            else(if(value)input.translatedExcerpt.ifBlank{input.excerpt}else input.excerpt))
-                    }
-                    CardToggle(s.ruby,draft.showRuby){draft=draft.copy(showRuby=it)}
-                    CardToggle(s.coverColor,draft.coverColors){draft=draft.copy(coverColors=it)}
-                    CardToggle(s.date,draft.showDate){draft=draft.copy(showDate=it)}
-                    if(input.progress!=null) CardToggle(s.progress,useProgress){useProgress=it}
-                    if(netease!=null) CardToggle(s.qr,draft.showQr){draft=draft.copy(showQr=it)}
-                    CardChoices("",listOf("1080","2160"),if(draft.resolution==2160)1 else 0){draft=draft.copy(resolution=if(it==1)2160 else 1080)}
-                    Button({export.launch("yorushika-card.png")},enabled=!exporting){Text(s.export)}
-                    Button({
-                        exporting=true
-                        val snapshot=draft.copy(progress=if(useProgress)input.progress else null)
-                        scope.launch{
-                            val uri=withContext(Dispatchers.IO){runCatching{
-                                val dir=java.io.File(context.cacheDir,"lyric-cards").apply{mkdirs()}
-                                val file=java.io.File(dir,"card-"+System.currentTimeMillis()+".png")
-                                val bitmap=CardDesignRenderer.render(snapshot,cover)
-                                try{file.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}}finally{bitmap.recycle()}
-                                androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".share",file)
-                            }.getOrNull()}
-                            if(uri!=null){val intent=android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png")
-                                .putExtra(android.content.Intent.EXTRA_STREAM,uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                context.startActivity(android.content.Intent.createChooser(intent,s.share))}
-                            else notice=s.exportFailed
-                            exporting=false
+                }.fold({ s.exportDone }, { s.exportFailed })
+                exporting = false
+            }
+        }
+    }
+
+    val ratioIds = if (draft.supportsAutoRatio) ALL_RATIO_IDS else PHOTO_RATIO_IDS
+    val ratioLabels = ratioIds.map { if (it == "auto") s.cardAutoRatio else it }
+    val selectedRatioIdx = ratioIds.indexOf(draft.ratio).coerceAtLeast(0)
+
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(14.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(s.studio, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "Powered by Lyrics 4U",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    },enabled=!exporting){Text(s.share)}
-                    notice?.let{Text(it)}
+                        TextButton(dismiss) { Text(strings.close) }
+                    }
+
+                    Lyrics4UCardPreview(
+                        state = draft,
+                        coverBitmap = cover,
+                        exportController = exportController,
+                        modifier = Modifier
+                            .shadow(10.dp, RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+
+                    CardChoices(
+                        s.layout,
+                        listOf(s.compact, s.classic, s.immersive, s.depth, s.space),
+                        TEMPLATE_IDS.indexOf(draft.template).coerceAtLeast(0),
+                    ) { idx ->
+                        val nextTpl = TEMPLATE_IDS[idx]
+                        val nextRatio = if (nextTpl in setOf("immersive", "depth") && draft.ratio == "auto") "9:16" else draft.ratio
+                        draft = draft.copy(template = nextTpl, ratio = nextRatio)
+                    }
+
+                    CardChoices(s.aspect, ratioLabels, selectedRatioIdx) { idx ->
+                        draft = draft.copy(ratio = ratioIds[idx])
+                    }
+
+                    CardChoices(
+                        s.font,
+                        listOf(s.cardGenRyu, s.cardGenWan, s.sans, s.serif, s.hand),
+                        FONT_IDS.indexOf(draft.font).coerceAtLeast(0),
+                    ) { idx ->
+                        draft = draft.copy(font = FONT_IDS[idx])
+                    }
+
+                    CardChoices(
+                        s.cardThemeMode,
+                        listOf(s.cardThemeAuto, s.light, s.dark),
+                        DARK_MODE_IDS.indexOf(draft.darkMode).coerceAtLeast(0),
+                    ) { idx ->
+                        draft = draft.copy(darkMode = DARK_MODE_IDS[idx])
+                    }
+
+                    if (draft.supportsStyle) {
+                        CardChoices(
+                            s.style,
+                            listOf(s.cardVariantContent, s.cardVariantTonal, s.cardVariantVibrant, s.cardVariantMono),
+                            VARIANT_IDS.indexOf(draft.variant).coerceAtLeast(0),
+                        ) { idx ->
+                            draft = draft.copy(variant = VARIANT_IDS[idx])
+                        }
+                    }
+
+                    if (draft.supportsBlur) {
+                        CardChoices(
+                            s.blur,
+                            listOf(s.cardBlurLight, s.cardBlurMid, s.cardBlurHeavy),
+                            BLUR_IDS.indexOf(draft.blur).coerceAtLeast(1),
+                        ) { idx ->
+                            draft = draft.copy(blur = BLUR_IDS[idx])
+                        }
+                    }
+
+                    if (draft.supportsCrop) {
+                        Slider(
+                            value = draft.depthX,
+                            onValueChange = { draft = draft.copy(depthX = it) },
+                            valueRange = 0f..1f,
+                        )
+                    }
+
+                    CardChoices("", listOf(s.snippet, s.wholeSong), if (whole) 1 else 0) { idx ->
+                        whole = idx == 1
+                        val nextText = if (whole) {
+                            if (bilingual) input.translatedFull.ifBlank { input.fullText } else input.fullText
+                        } else {
+                            if (bilingual) input.translatedExcerpt.ifBlank { input.excerpt } else input.excerpt
+                        }
+                        draft = draft.copy(lyrics = nextText, focusIndex = null)
+                    }
+
+                    OutlinedTextField(
+                        draft.title,
+                        { draft = draft.copy(title = it) },
+                        label = { Text(s.trackInfo) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        draft.artist,
+                        { draft = draft.copy(artist = it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        draft.lyrics,
+                        { next ->
+                            val limited = if (whole) next else next.lines().take(10).joinToString("\n")
+                            draft = draft.copy(lyrics = limited)
+                        },
+                        label = { Text(s.lyricsEdit) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (draft.supportsNote) {
+                        OutlinedTextField(
+                            draft.noteText,
+                            { draft = draft.copy(noteText = it) },
+                            label = { Text(s.cardNote) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Text(s.focus, style = MaterialTheme.typography.labelMedium)
+                    val selectableLines = remember(draft.lyrics, draft.parseMode) {
+                        val raw = draft.lyrics.lines().filter { it.isNotBlank() }
+                        if (draft.parseMode == "bilingual") {
+                            raw.chunked(2).map { it.first() }
+                        } else {
+                            raw
+                        }
+                    }
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        selectableLines.take(60).forEachIndexed { index, line ->
+                            FilterChip(
+                                selected = draft.focusIndex == index,
+                                onClick = {
+                                    draft = draft.copy(focusIndex = if (draft.focusIndex == index) null else index)
+                                },
+                                label = { Text(line.take(20)) },
+                            )
+                        }
+                    }
+
+                    TextButton({ picker.launch("image/*") }) { Text(s.cover) }
+
+                    if (hasBilingual) {
+                        CardToggle(s.bilingual, bilingual) { value ->
+                            bilingual = value
+                            val nextText = if (whole) {
+                                if (value) input.translatedFull.ifBlank { input.fullText } else input.fullText
+                            } else {
+                                if (value) input.translatedExcerpt.ifBlank { input.excerpt } else input.excerpt
+                            }
+                            draft = draft.copy(
+                                lyrics = nextText,
+                                parseMode = if (value) "bilingual" else "single",
+                                showTrans = value,
+                                focusIndex = null,
+                            )
+                        }
+                    }
+                    CardToggle(s.ruby, draft.showRuby) { draft = draft.copy(showRuby = it) }
+                    CardToggle(s.coverColor, draft.useCoverColor) { draft = draft.copy(useCoverColor = it) }
+                    CardToggle(s.date, draft.showDate) { draft = draft.copy(showDate = it) }
+                    if (input.progress != null) {
+                        CardToggle(s.progress, draft.showProgress) { draft = draft.copy(showProgress = it) }
+                    }
+                    if (draft.supportsQr && shareLink.isNotBlank()) {
+                        CardToggle(s.qr, draft.showQr) { draft = draft.copy(showQr = it) }
+                    }
+                    CardChoices("", listOf("1080", "2160"), if (draft.resolution == 2160) 1 else 0) {
+                        draft = draft.copy(resolution = if (it == 1) 2160 else 1080)
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            { export.launch("yorushika-card.png") },
+                            enabled = !exporting,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(s.export) }
+                        Button(
+                            onClick = {
+                                exporting = true
+                                val snapshot = draft
+                                val image = cover
+                                scope.launch {
+                                    val uri = runCatching {
+                                        val bitmap = renderFinalBitmap(snapshot, image)
+                                        withContext(Dispatchers.IO) {
+                                            val dir = java.io.File(context.cacheDir, "lyric-cards").apply { mkdirs() }
+                                            val file = java.io.File(dir, "card-${System.currentTimeMillis()}.png")
+                                            try {
+                                                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                                            } finally {
+                                                bitmap.recycle()
+                                            }
+                                            androidx.core.content.FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.share",
+                                                file,
+                                            )
+                                        }
+                                    }.getOrNull()
+                                    if (uri != null) {
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                            .setType("image/png")
+                                            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        context.startActivity(android.content.Intent.createChooser(intent, s.share))
+                                    } else {
+                                        notice = s.exportFailed
+                                    }
+                                    exporting = false
+                                }
+                            },
+                            enabled = !exporting,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(s.share) }
+                    }
+                    notice?.let { Text(it) }
                 }
             }
         }
     }
 }
+
 @Composable
-internal fun CardChoices(label:String,values:List<String>,selected:Int,onSelect:(Int)->Unit) {
-    if(label.isNotBlank()) Text(label,style=MaterialTheme.typography.labelMedium)
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-        values.forEachIndexed { index,value -> FilterChip(index==selected,{onSelect(index)},{Text(value)}) }
+internal fun CardChoices(label: String, values: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    if (label.isNotBlank()) Text(label, style = MaterialTheme.typography.labelMedium)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        values.forEachIndexed { index, value ->
+            FilterChip(index == selected, { onSelect(index) }, { Text(value) })
+        }
     }
 }
+
 @Composable
-internal fun CardToggle(label:String, value:Boolean, onChange:(Boolean)->Unit) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(label); Switch(value,onChange) }
+internal fun CardToggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label)
+        Switch(value, onChange)
+    }
 }

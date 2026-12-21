@@ -79,6 +79,34 @@ fun ImmersiveScreen(state:PlayerUiState,controller:PlayerController){
         }
         if(scene==3)TextButton({showChapters=true}){Text((chapter ?: s.moon)+" · "+state.creative.moonWalked.size+"/15")}
         Box(Modifier.weight(1f).fillMaxWidth().clickable{bursts++},contentAlignment=Alignment.Center){
+            if(scene==2){
+                val activeIdx = state.currentLyrics?.let { LyricsParser.activeLineIndex(it.lines, state.positionMs, it.offsetMs) } ?: -1
+                InkflowWebViewSceneContent(
+                    phase = phase,
+                    motion = motion,
+                    trackId = state.currentTrack?.id.orEmpty(),
+                    lyrics = state.currentLyrics,
+                    activeIdx = activeIdx,
+                    positionMs = state.positionMs,
+                    durationMs = state.durationMs,
+                    isPlaying = state.isPlaying,
+                    trackTitle = state.currentTrack?.title.orEmpty(),
+                    artist = state.currentTrack?.artist.orEmpty(),
+                    onSeekTo = { ms -> controller.seekTo(ms) },
+                    onToggleHud = {},
+                    fallback = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val w = size.width; val h = size.height
+                                drawRect(Color(0xFFE5DED1))
+                                for (j in 1..10) drawLine(Color(0xFF9A8D80).copy(alpha = .3f), Offset(j * w / 11, 0f), Offset(j * w / 11, h), 1f)
+                                drawCircle(Color(0xFF81656A).copy(alpha = .14f), w * (.16f + .4f * phase), Offset(w * .76f, h * .22f))
+                            }
+                            Text(activeLine.toCharArray().joinToString("\n"), color = Color(0xFF302820), fontSize = 22.sp, textAlign = TextAlign.Center, maxLines = 19)
+                        }
+                    },
+                )
+            } else {
             Canvas(Modifier.fillMaxSize()){
                 val w=size.width;val h=size.height
                 when(scene){
@@ -152,6 +180,7 @@ fun ImmersiveScreen(state:PlayerUiState,controller:PlayerController){
                 }else if(scene!=0){
                     Text(activeLine.ifBlank{state.currentTrack?.title.orEmpty()},color=Color.White,fontSize=23.sp,textAlign=TextAlign.Center)
                 }
+            }
             }
         }
         if(scene==0 && activeLine.isNotBlank())Text(activeLine,style=MaterialTheme.typography.bodyMedium)

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lyrics 4U Card Renderer</title>
+  <style>
+    @font-face {
+      font-family: 'GenRyu';
+      src: url('file:///android_res/font/gen_ryu_min_bold.otf') format('opentype');
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'GenWan';
+      src: url('file:///android_res/font/gen_wan_min_regular.otf') format('opentype');
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <canvas id="work"></canvas>
+  <script src="./lyrics4u.bundle.js"></script>
+  <script>
+    (function () {
+      var engine = window.Lyrics4UEngine;
+      if (!engine) {
+        try { window.AndroidCardBridge && window.AndroidCardBridge.onHostError('Lyrics4UEngine missing'); } catch (_) {}
+        return;
+      }
+      var workCanvas = document.getElementById('work');
+      var defaultCover = engine.makeDefaultCover();
+      var currentAssets = {
+        cover: engine.prepareCover(defaultCover),
+        analysis: engine.fallbackAnalysis(),
+      };
+      var lastState = null;
+
+      function applySeed(state) {
+        var swatches = currentAssets.analysis && currentAssets.analysis.swatches;
+        if (state.useCoverColor && swatches && swatches.length) {
+          var chosen = swatches[currentAssets.analysis.defaultIndex] || swatches[0];
+          if (chosen && chosen.hex) return chosen.hex;
+        }
+        return state.seed || engine.FALLBACK_SEED;
+      }
+
+      function renderToDataUrl(state, scale, purpose, mime) {
+        var renderState = Object.assign({}, state, { seed: applySeed(state) });
+        var res = engine.renderCard(workCanvas, renderState, currentAssets, {
+          scale: scale,
+          purpose: purpose,
+        });
+        var dataUrl = mime === 'image/jpeg'
+          ? workCanvas.toDataURL('image/jpeg', 0.92)
+          : workCanvas.toDataURL('image/png');
+        return { dataUrl: dataUrl, width: res.width, height: res.height };
+      }
+
+      function renderPreviewNow(state) {
+        lastState = state;
+        try {
+          var out = renderToDataUrl(state, 1.5, 'preview', 'image/jpeg');
+          if (window.AndroidCardBridge && window.AndroidCardBridge.onPreviewBitmap) {
+            window.AndroidCardBridge.onPreviewBitmap(out.dataUrl, out.width, out.height);
+          }
+        } catch (err) {
+          try { window.AndroidCardBridge && window.AndroidCardBridge.onHostError(String(err)); } catch (_) {}
+        }
+      }
+
+      window.Lyrics4UHost = {
+        setCoverDataUrl: function (dataUrl) {
+          if (!dataUrl) {
+            currentAssets = {
+              cover: engine.prepareCover(defaultCover),
+              analysis: engine.fallbackAnalysis(),
+            };
+            if (lastState) renderPreviewNow(lastState);
+            return;
+          }
+          var img = new Image();
+          img.onload = function () {
+            try {
+              var analysis = engine.analyzeCover(img);
+              currentAssets = { cover: engine.prepareCover(img), analysis: analysis };
+            } catch (_) {
+              currentAssets = { cover: engine.prepareCover(img), analysis: engine.fallbackAnalysis() };
+            }
+            if (lastState) renderPreviewNow(lastState);
+          };
+          img.onerror = function () {
+            currentAssets = {
+              cover: engine.prepareCover(defaultCover),
+              analysis: engine.fallbackAnalysis(),
+            };
+            if (lastState) renderPreviewNow(lastState);
+          };
+          img.src = dataUrl;
+        },
+
+        renderPreview: function (stateJson) {
+          try {
+            var state = typeof stateJson === 'string' ? JSON.parse(stateJson) : stateJson;
+            renderPreviewNow(state);
+          } catch (err) {
+            try { window.AndroidCardBridge && window.AndroidCardBridge.onHostError(String(err)); } catch (_) {}
+          }
+        },
+
+        exportPng: function (requestId, stateJson, scale) {
+          try {
+            var state = typeof stateJson === 'string' ? JSON.parse(stateJson) : stateJson;
+            var out = renderToDataUrl(state, Number(scale) || 2, 'export', 'image/png');
+            if (window.AndroidCardBridge && window.AndroidCardBridge.onExportReady) {
+              window.AndroidCardBridge.onExportReady(String(requestId), out.dataUrl);
+            }
+          } catch (err) {
+            if (window.AndroidCardBridge && window.AndroidCardBridge.onExportError) {
+              window.AndroidCardBridge.onExportError(String(requestId), String(err));
+            }
+          }
+        },
+      };
+
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(function () {
+          if (lastState) renderPreviewNow(lastState);
+        });
+      }
+
+      try { window.AndroidCardBridge && window.AndroidCardBridge.onHostReady(); } catch (_) {}
+    })();
+  </script>
+</body>
+</html>

@@ -52,8 +52,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -111,11 +114,52 @@ fun CatalogScreen(
         return
     }
 
-    val baseReleases = CatalogData.releasesByCategory(state.catalogCategory)
-    val visibleReleases = baseReleases.filter { !state.catalogFavoritesOnly || it.id in state.favoriteReleaseIds }
-    val unmatchedTracks = remember(state.tracks, state.manualCatalogAssignments, state.catalogExclusions) {
-        CatalogData.unmatchedLocalTracks(state.tracks, state.manualCatalogAssignments, state.catalogExclusions)
+    val baseReleases = remember(state.catalogCategory) {
+        CatalogData.releasesByCategory(state.catalogCategory)
     }
+    val visibleReleases = remember(baseReleases, state.catalogFavoritesOnly, state.favoriteReleaseIds) {
+        if (!state.catalogFavoritesOnly) baseReleases
+        else baseReleases.filter { it.id in state.favoriteReleaseIds }
+    }
+    val unmatchedTracks by produceState(
+        initialValue = emptyList<MediaTrack>(),
+        state.catalogCategory,
+        state.tracks,
+        state.manualCatalogAssignments,
+        state.catalogExclusions,
+    ) {
+        value = if (state.catalogCategory == ReleaseCategory.OTHER) {
+            withContext(Dispatchers.Default) {
+                CatalogData.unmatchedLocalTracks(state.tracks, state.manualCatalogAssignments, state.catalogExclusions)
+            }
+        } else {
+            emptyList()
+        }
+    }
+    val matchedCounts by produceState(
+        initialValue = emptyMap<String, Int>(),
+        visibleReleases,
+        state.tracks,
+        state.manualCatalogAssignments,
+        state.catalogExclusions,
+    ) {
+        value = if (state.tracks.isEmpty() || visibleReleases.isEmpty()) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.Default) {
+                visibleReleases.associate { rel ->
+                    rel.id to CatalogData.matchedReleaseTrackCount(
+                        state.tracks,
+                        rel,
+                        state.manualCatalogAssignments,
+                        state.catalogExclusions,
+                    )
+                }
+            }
+        }
+    }
+    val shelves = remember(visibleReleases) { visibleReleases.chunked(3) }
+    val chronological = remember(visibleReleases) { CatalogData.releasesChronological(visibleReleases) }
     var assigningTrack by remember { mutableStateOf<MediaTrack?>(null) }
 
     LazyColumn(
@@ -235,21 +279,17 @@ fun CatalogScreen(
                 }
             }
         } else if (state.catalogViewMode == CatalogViewMode.BOOKSHELF) {
-            val shelves = visibleReleases.chunked(3)
             itemsIndexed(shelves) { shelfIndex, shelfReleases ->
                 BookshelfRow(
                     shelfIndex = shelfIndex,
                     releases = shelfReleases,
-                    state = state,
+                    matchedCounts = matchedCounts,
                     onSelectRelease = onSelectRelease,
                 )
             }
         } else if (state.catalogViewMode == CatalogViewMode.TIMELINE) {
-            val chronological = CatalogData.releasesChronological(visibleReleases)
             items(chronological, key = { "tl_${it.id}" }) { release ->
-                val matchedCount = CatalogData.matchedReleaseTrackCount(
-                    state.tracks, release, state.manualCatalogAssignments, state.catalogExclusions,
-                )
+                val matchedCount = matchedCounts[release.id] ?: 0
                 val isFav = release.id in state.favoriteReleaseIds
                 Row(
                     modifier = Modifier
@@ -334,9 +374,7 @@ fun CatalogScreen(
             }
         } else {
             items(visibleReleases, key = { it.id }) { release ->
-                val matchedCount = CatalogData.matchedReleaseTrackCount(
-                    state.tracks, release, state.manualCatalogAssignments, state.catalogExclusions,
-                )
+                val matchedCount = matchedCounts[release.id] ?: 0
                 val isFav = release.id in state.favoriteReleaseIds
                 Card(
                     modifier = Modifier
@@ -465,7 +503,7 @@ fun CatalogScreen(
 private fun BookshelfRow(
     shelfIndex: Int,
     releases: List<YorushikaRelease>,
-    state: PlayerUiState,
+    matchedCounts: Map<String, Int>,
     onSelectRelease: (String) -> Unit,
 ) {
     Column(
@@ -482,9 +520,7 @@ private fun BookshelfRow(
             verticalAlignment = Alignment.Bottom,
         ) {
             releases.forEach { release ->
-                val matchedCount = CatalogData.matchedReleaseTrackCount(
-                    state.tracks, release, state.manualCatalogAssignments, state.catalogExclusions,
-                )
+                val matchedCount = matchedCounts[release.id] ?: 0
                 Column(
                     modifier = Modifier
                         .weight(1f)

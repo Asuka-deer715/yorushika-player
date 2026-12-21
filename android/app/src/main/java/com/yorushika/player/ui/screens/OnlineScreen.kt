@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -125,6 +127,17 @@ fun OnlineScreen(
     var onlineLinkTitleInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
     var editingCredentialPlatform by remember { mutableStateOf<OnlinePlatform?>(null) }
+    var showNeteaseWebLogin by remember { mutableStateOf(false) }
+    if (showNeteaseWebLogin) {
+        NeteaseWebLoginDialog(
+            onCookieCaptured = { cookie ->
+                showNeteaseWebLogin = false
+                val existingBase = state.onlineAccounts[OnlinePlatform.NETEASE]?.customApiBaseUrl.orEmpty()
+                onSaveCredential(OnlinePlatform.NETEASE, cookie, "", existingBase)
+            },
+            onDismiss = { showNeteaseWebLogin = false },
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -838,7 +851,9 @@ fun OnlineScreen(
                             ) {},
                     ) {
                         Column(
-                            modifier = Modifier.padding(20.dp),
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -942,6 +957,17 @@ fun OnlineScreen(
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(strings.qrSaveImage)
+                                    }
+                                }
+                                if (qrSession.platform == OnlinePlatform.NETEASE) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onCancelQrLogin()
+                                            showNeteaseWebLogin = true
+                                        },
+                                        modifier = Modifier.testTag("online_netease_web_login"),
+                                    ) {
+                                        Text("官网网页登录")
                                     }
                                 }
                                 OutlinedButton(

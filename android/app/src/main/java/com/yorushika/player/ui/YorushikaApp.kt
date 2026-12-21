@@ -378,6 +378,21 @@ fun YorushikaApp(
                                     onTogether = { controller.openSecondary(SecondaryDestination.TOGETHER) },
                                     onImmersive = { controller.openSecondary(SecondaryDestination.IMMERSIVE) },
                                     onOpenHomeCarouselManager = { controller.openSecondary(SecondaryDestination.PROFILE) },
+                                    onToggleDesktopLyrics = { enabled ->
+                                        controller.updateCreative {
+                                            it.copy(
+                                                desktopLyricsEnabled = enabled,
+                                                desktopLyricsLocked = if (enabled) it.desktopLyricsLocked else false,
+                                            )
+                                        }
+                                    },
+                                    onToggleDesktopLyricsLock = { locked ->
+                                        controller.updateCreative { it.copy(desktopLyricsLocked = locked) }
+                                    },
+                                    onToggleDesktopLyricsTranslation = { show ->
+                                        controller.updateCreative { it.copy(desktopLyricsShowTranslation = show) }
+                                    },
+                                    onNotifyStatus = controller::notifyStatus,
                                 )
                             }
                         }
