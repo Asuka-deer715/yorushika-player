@@ -257,5 +257,217 @@ button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent
 
 @media(prefers-reduced-motion:reduce){
   .mini-lyric span.scrolling{animation:none}
-  .mini-top-tools,.lyric-toolbar,.desktop-lyrics{transition:none}
+  .mini-top-tools,.lyric-toolbar,.desktop-lyrics,.tb-wave i{transition:none;animation:none}
+}
+
+/* 0.1.9 任务栏歌词胶囊 + 上弹封面歌词卡片 */
+.taskbar-lyrics{
+  height:100vh;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;
+  gap:8px;
+  padding:0;
+  color:#f2f4f6;
+  background:transparent;
+  user-select:none;
+}
+.taskbar-card{
+  position:relative;
+  display:grid;
+  grid-template-columns:212px 1fr;
+  height:218px;
+  border-radius:16px;
+  overflow:hidden;
+  background:rgba(20,22,26,.92);
+  backdrop-filter:blur(22px);
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 16px 38px rgba(0,0,0,.42);
+}
+.taskbar-card[hidden]{display:none}
+.taskbar-card-art{position:relative;height:100%;overflow:hidden;background:#111317}
+.taskbar-card-art img{width:100%;height:100%;object-fit:cover;display:block}
+.taskbar-card-art::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(180deg,transparent 42%,rgba(0,0,0,.78) 100%);
+}
+.taskbar-card-meta{
+  position:absolute;
+  left:14px;
+  right:14px;
+  bottom:12px;
+  z-index:1;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.tb-card-title{
+  font-size:15px;
+  font-weight:600;
+  color:#fff;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.tb-card-artist{
+  font-size:12px;
+  color:rgba(255,255,255,.72);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.taskbar-card-body{
+  display:flex;
+  flex-direction:column;
+  padding:10px 14px 12px 18px;
+  min-width:0;
+}
+.taskbar-card-top{
+  display:flex;
+  justify-content:flex-end;
+  gap:6px;
+}
+.tb-icon-btn,.tb-ctrl-btn,.tb-pill-btn{
+  display:grid;
+  place-items:center;
+  color:rgba(242,244,246,.76);
+  border-radius:6px;
+  padding:4px;
+}
+.tb-icon-btn:hover,.tb-ctrl-btn:hover,.tb-pill-btn:hover{
+  color:#fff;
+  background:rgba(255,255,255,.1);
+}
+.tb-icon-btn svg,.tb-ctrl-btn svg,.tb-pill-btn svg{
+  width:15px;
+  height:15px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.taskbar-card-lines{
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:5px;
+  min-width:0;
+}
+.tb-line{
+  margin:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.tb-prev,.tb-next1{font-size:13px;color:rgba(242,244,246,.52)}
+.tb-next2{font-size:12px;color:rgba(242,244,246,.34)}
+.tb-curr{font-size:20px;font-weight:600;color:#fff;line-height:1.35}
+.taskbar-card-footer{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.tb-card-controls{display:flex;align-items:center;gap:8px}
+.tb-ctrl-play{
+  width:34px;
+  height:34px;
+  border-radius:999px;
+  display:grid;
+  place-items:center;
+  background:rgba(255,255,255,.14);
+  color:#fff;
+}
+.tb-ctrl-play:hover{background:rgba(255,255,255,.24)}
+.tb-ctrl-play svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2}
+.tb-time{
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  color:rgba(242,244,246,.62);
+}
+.taskbar-pill{
+  position:relative;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:384px;
+  height:40px;
+  padding:4px 10px 4px 5px;
+  border-radius:20px;
+  overflow:hidden;
+  background:rgba(24,26,30,.92);
+  backdrop-filter:blur(20px);
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 6px 18px rgba(0,0,0,.35);
+}
+.tb-pill-trigger{
+  flex:1;
+  min-width:0;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  text-align:left;
+  padding:0;
+}
+.tb-pill-cover{
+  width:30px;
+  height:30px;
+  border-radius:999px;
+  object-fit:cover;
+  flex:none;
+  background:#111317;
+}
+.tb-pill-text{
+  flex:1;
+  min-width:0;
+  font-size:13px;
+  font-weight:500;
+  color:rgba(248,249,250,.94);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.tb-wave{
+  display:flex;
+  align-items:center;
+  gap:2px;
+  height:14px;
+  flex:none;
+}
+.tb-wave i{
+  display:block;
+  width:2px;
+  height:10px;
+  border-radius:2px;
+  background:rgba(255,255,255,.78);
+  animation:tb-wave-pulse 1.05s ease-in-out infinite;
+}
+.tb-wave i:nth-child(2){animation-delay:.18s;height:14px}
+.tb-wave i:nth-child(3){animation-delay:.36s;height:8px}
+.tb-wave i:nth-child(4){animation-delay:.52s;height:12px}
+.tb-wave.paused i{animation-play-state:paused;opacity:.38}
+@keyframes tb-wave-pulse{
+  0%,100%{transform:scaleY(.45)}
+  50%{transform:scaleY(1)}
+}
+.tb-pill-controls{display:flex;align-items:center;gap:2px;flex:none}
+.tb-progress{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:2px;
+  background:rgba(255,255,255,.08);
+  pointer-events:none;
+}
+.tb-progress i{
+  display:block;
+  height:100%;
+  width:0%;
+  background:rgba(255,255,255,.82);
+  transition:width .25s linear;
 }

@@ -1,4 +1,5 @@
 import type {Release} from './catalog-data.js';
+import {verifiedEnglishRecordingNames} from '../../shared/verified-english-titles.js';
 
 type LocalVariant = { spellings?: readonly string[]; translations?: readonly string[]; editionNames?: readonly string[] };
 const debutTrackVariants: Readonly<Record<string, LocalVariant>> = {
@@ -22,6 +23,13 @@ const plagiarismBomber = {editionNames:['爆弾魔 (Re-Recording)','Bomber (Re-R
 
 export function catalogLocalVariant(release: Release, track: string): LocalVariant | undefined {
  if (release.category !== 'band') return undefined;
+ // Apple Music's two storefronts publish the same explicit rerecording song IDs.
+ // Preserve the version suffix and restrict the labels to these two releases.
+ if((release.id==='70'&&release.name==='二人称'&&release.date==='2026-03-04')||
+    (release.id==='30'&&release.name==='幻燈'&&release.date==='2023-04-05')){
+  const editionNames=verifiedEnglishRecordingNames[release.id]?.[track];
+  if(editionNames)return {editionNames};
+ }
  // Local provider spellings/parenthetical captions on the verified debut tracks.
  // https://yorushika.com/discography/detail/6/
  if (release.id === '6' && release.date === '2019-04-10' && release.name === 'だから僕は音楽を辞めた')

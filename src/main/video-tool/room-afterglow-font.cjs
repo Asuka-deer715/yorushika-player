@@ -3,10 +3,26 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const {randomUUID,createHash}=require('node:crypto');
 const RAW='https://raw.githubusercontent.com/';
+// 国内加速镜像前缀：优先走镜像，最后回退到 GitHub Raw 源。
+const GH_PROXY='https://gh-proxy.com/'+RAW;
+const JSDELIVR_FASTLY='https://fastly.jsdelivr.net/gh/';
+const JSDELIVR_CDN='https://cdn.jsdelivr.net/gh/';
+function fontSources(repoPath,allowJsDelivr=true){
+ // 将 repo/commit/path 转为 jsDelivr gh 格式，大文件（>20MB）跳过 jsDelivr 避免 403/超限。
+ const [owner,repo,commit,...rest]=repoPath.split('/');
+ const ghPath=`${owner}/${repo}@${commit}/${rest.join('/')}`;
+ const list=[GH_PROXY+repoPath];
+ if(allowJsDelivr)list.push(JSDELIVR_FASTLY+ghPath,JSDELIVR_CDN+ghPath);
+ list.push(RAW+repoPath);
+ return Object.freeze(list);
+}
+const SHIPPORI_PATH='google/fonts/01fe2d31ea04a7d2d294f0698c16544b63bbc87d/ofl/shipporiminchob1/ShipporiMinchoB1-Regular.ttf';
+const YUJI_PATH='google/fonts/807bf6c8eb6a18198f7944895bb8ec114ba5f381/ofl/yujisyuku/YujiSyuku-Regular.ttf';
+const WENKAI_PATH='lxgw/LxgwWenKai/4becfb4d5cf0c92cfdb60a6e9b504bda43315325/fonts/TTF/LXGWWenKai-Regular.ttf';
 const declarations=Object.freeze({
- shippori:Object.freeze({bytes:15230032,sha256:'89403e4b2a9ca0db9f832b893cfbfd90506c7c674cd640ba8a0ee128c34de7a4',url:RAW+'google/fonts/01fe2d31ea04a7d2d294f0698c16544b63bbc87d/ofl/shipporiminchob1/ShipporiMinchoB1-Regular.ttf',license:'Shippori-OFL.txt'}),
- yuji:Object.freeze({bytes:8430348,sha256:'82728ebafc8c97391e2dab633414a806f344b8e4e2227d307179f07b548fca61',url:RAW+'google/fonts/807bf6c8eb6a18198f7944895bb8ec114ba5f381/ofl/yujisyuku/YujiSyuku-Regular.ttf',license:'Yuji-OFL.txt'}),
- wenkai:Object.freeze({bytes:25928940,sha256:'2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b',url:RAW+'lxgw/LxgwWenKai/4becfb4d5cf0c92cfdb60a6e9b504bda43315325/fonts/TTF/LXGWWenKai-Regular.ttf',license:'WenKai-OFL.txt'}),
+ shippori:Object.freeze({bytes:15230032,sha256:'89403e4b2a9ca0db9f832b893cfbfd90506c7c674cd640ba8a0ee128c34de7a4',url:RAW+SHIPPORI_PATH,urls:fontSources(SHIPPORI_PATH,true),license:'Shippori-OFL.txt'}),
+ yuji:Object.freeze({bytes:8430348,sha256:'82728ebafc8c97391e2dab633414a806f344b8e4e2227d307179f07b548fca61',url:RAW+YUJI_PATH,urls:fontSources(YUJI_PATH,true),license:'Yuji-OFL.txt'}),
+ wenkai:Object.freeze({bytes:25928940,sha256:'2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b',url:RAW+WENKAI_PATH,urls:fontSources(WENKAI_PATH,false),license:'WenKai-OFL.txt'}),
 });
 const correct=(bytes,spec)=>bytes.byteLength===spec.bytes&&createHash('sha256').update(bytes).digest('hex')===spec.sha256;
 async function readBounded(response,limit,signal){
@@ -66,15 +82,29 @@ function createRoomFonts(dataRoot,fetcher,catalog=declarations){
   const spec=specOf(id),inFlight=pending.get(id);
   if(inFlight)return inFlight.task;
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),55000);
+  const timeout=setTimeout(()=>controller.abort(),90000);
   const {signal}=controller;
   const task=(async()=>{
    const existing=await get(id);
    signal.throwIfAborted();
    if(existing)return existing;
-   const response=await fetcher(spec.url,{redirect:'error',signal});
-   const bytes=await readBounded(response,spec.bytes,signal);
-   if(!correct(bytes,spec))throw Error('字体校验失败');
+   // 按国内镜像优先顺序逐个尝试，每个镜像返回后仍做严格字节数与 SHA-256 校验。
+   const sources=Array.isArray(spec.urls)&&spec.urls.length?spec.urls:[spec.url];
+   let bytes=null,lastError=null;
+   for(const sourceUrl of sources){
+    signal.throwIfAborted();
+    try{
+     const response=await fetcher(sourceUrl,{redirect:'error',signal});
+     const candidate=await readBounded(response,spec.bytes,signal);
+     if(!correct(candidate,spec))throw Error('字体校验失败');
+     bytes=candidate;
+     break;
+    }catch(error){
+     if(signal.aborted)throw error;
+     lastError=error;
+    }
+   }
+   if(!bytes)throw lastError||Error('无法从字体来源读取文件');
    signal.throwIfAborted();
    await fs.mkdir(folder,{recursive:true});
    const staging=filename(id)+'.'+randomUUID()+'.tmp';

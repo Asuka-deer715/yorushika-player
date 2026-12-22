@@ -585,7 +585,7 @@ export function mountRoomAfterglow(scene: HTMLElement, initial: ToubouPresentati
     }
     downloadingFonts.add(id);
     updateFontButton();
-    fontNotice(copy('正在下载字体…','書体をダウンロード中…','Downloading font…'));
+    fontNotice(copy('正在通过国内镜像下载字体…','書体をダウンロード中…','Downloading font…'));
     void api.install(id).then(async data=>{
       await applyRoomFont(id,data);
       fontNotice(roomFonts.find(entry=>entry[0]===id)![1]+copy(' 已就绪',' の準備完了',' is ready'));

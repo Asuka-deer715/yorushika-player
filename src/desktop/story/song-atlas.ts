@@ -12,7 +12,7 @@ import type { CatalogAssignment } from '../../shared/collection.js';
 import { displayCatalogTitle } from '../../shared/song-aliases.js';
 import { catalogExcluded } from '../catalog/catalog-exclusions.js';
 import { catalogAudioRequest } from '../catalog/album-queue.js';
-import { atlasArtist, atlasDate, catalogPages, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, type AtlasPage as Page } from './atlas-editions.js';
+import { atlasArtist, atlasDate, catalogPages, exhibition, findPage, isOnlineAudio, recordingCredit, listeningEdition, localTaggedEdition, type AtlasPage as Page } from './atlas-editions.js';
 import { mountDirectory } from './atlas-directory.js';
 import { recordPrint, recordInscription } from './atlas-records.js';
 import { soloPrint, soloInscription } from './atlas-solo.js';
@@ -49,7 +49,9 @@ export function hasSongAtlas(releaseId: string, track: string): boolean {
 function matchRecording(item: MediaRecord, assignments: CatalogAssignment[]) {
   if (item.kind !== 'audio' || item.missing) return;
   const assigned = isOnlineAudio(item) ? undefined : assignments.find(row => row.mediaId === item.id);
-  const matched = listeningEdition(recordingCredit(item), assigned?.releaseId);
+  const matched = !isOnlineAudio(item) && item.sourcePath && item.catalogTags
+    ? localTaggedEdition(item.catalogTags, assigned?.releaseId)
+    : listeningEdition(recordingCredit(item), assigned?.releaseId);
   const page = assigned ? findPage(assigned.releaseId, assigned.track) : matched;
   if (page && !catalogExcluded(item.id, page.album.id, page.track)) return { page, verified: page === matched };
 }

@@ -1,0 +1,33 @@
+/* The gallery masthead is the reference for all feature headings.
+ * Only mastheads/functional section titles are affected; navigation, labels,
+ * lyrics, playback scene typography and content typography retain their own styling.
+ */
+:root {
+  --feature-heading-font: GenRyu, GenWan, SourceJP, serif;
+  --feature-heading-weight: 400;
+}
+#page :is(
+  .home-page-title,
+  .tsuki-home-top h1,
+  #catalog-page > h1,
+  .atlas-heading,
+  .atlas-heading > button,
+  #story-page > h1,
+  .personal-story > header > h1,
+  .cinema-title,
+  .pl-title-row h1,
+  #playlists-page > h1,
+  .imp-title-wrap h1,
+  #online-sources > h1,
+  .lyrics-settings > h2,
+  .bs-header h1,
+  .museum-title-row h1,
+  .theme-hub .section-heading h1,
+  .bk-title-row h1,
+  .profile-identity h1,
+  #settings-page > h1
+),
+#page > .section-heading > h1 {
+  font-family: var(--feature-heading-font);
+  font-weight: var(--feature-heading-weight);
+}

@@ -874,3 +874,21 @@ test('向日葵是可搜索的独立插页，不虚构唱片或将下划线当�
   assert.ok(!isTrackReference(sunflowerVideo + '&list=extra'));
   assert.ok(!isTrackReference(sunflowerVideo.replace('sh-_Arc_Rh0', 'unknown')));
 });
+
+
+test('embedded artist, translated album and precise song title unlock the real local atlas edition', context => {
+  storage(context);
+  const page = atlasSpread('18','強盗と花束').page;
+  const item = {id:'robber-flac',name:'ヨルシカ - Robber And Bouquet',kind:'audio',url:'local-media://library/robber-flac',missing:false,
+    sourcePath:'G:/music/01 - Robber And Bouquet.flac',catalogTags:{artist:'Yorushika',album:'Creation',title:'Robber And Bouquet'}};
+  assert.equal(playingAtlas(item,[]),page);
+  assert.equal(listeningPage(item,[]),page);
+  assert.equal(atlasAudio([item],[]).get(page),item);
+  assert.equal(page.chapterKey,'creation');
+  assert.equal(listeningPage({...item,catalogTags:undefined},[]),undefined);
+  for(const tag of [{artist:'Other'},{album:'Plagiarism'},{title:'Robber And Bouquet (Live)'},{title:'Robber And'},{album:'Creation (Live)'}]) {
+    const wrong={...item,catalogTags:{...item.catalogTags,...tag}};
+    assert.equal(playingAtlas(wrong,[]),undefined);
+    assert.equal(listeningPage(wrong,[]),undefined);
+  }
+});

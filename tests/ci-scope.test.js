@@ -12,7 +12,7 @@ test('matching and shared desktop changes run playback but do not rebuild instal
   assert.deepEqual(classify([file]), {runtime:true, playback:true, package:false}, file);
 });
 test('installer-only changes run packaging, and lockfiles, CI, release and unknown paths fail open', () => {
- assert.deepEqual(classify(['scripts/installer.iss']), {runtime:true, playback:false, package:true});
+ for(const file of ['scripts/installer.iss','scripts/create-win-update.cjs','scripts/apply-win-update.cjs','scripts/win-update-common.cjs','tests/windows-update.test.js'])assert.deepEqual(classify([file]), {runtime:true, playback:false, package:true},file);
  const all={runtime:true, playback:true, package:true};
  for (const file of ['package-lock.json','.github/workflows/ci.yml','toolchain.toml'])
   assert.deepEqual(classify([file]), all);
