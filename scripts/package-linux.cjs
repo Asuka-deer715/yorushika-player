@@ -51,6 +51,7 @@ for (const folder of ['dist/main', 'dist/shared', 'dist/desktop/catalog', 'dist/
   });
 }
 
+require('./verify-tousaku-assets.cjs').verifyTousakuAssets(app);
 // The optional online account integration runs locally and needs its production dependencies.
 const dependencies = spawnSync('npm', ['ls', '--omit=dev', '--all', '--parseable'], {
   cwd: root,

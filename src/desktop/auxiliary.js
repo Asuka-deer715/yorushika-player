@@ -68,6 +68,60 @@ if (mode === 'mini') {
     '<div class="mini-timeline" hidden><progress max="1"></progress></div>';
   root.querySelector('.mini-timeline progress').setAttribute('aria-label', t('播放进度'));
   mountMiniBackground(root, root.querySelector('.mini-top-tools'));
+} else if (mode === 'taskbar') {
+  // 0.1.9 任务栏歌词胶囊 + 上弹封面歌词卡片
+  root.className = 'taskbar-lyrics';
+  root.dataset.expanded = 'false';
+  root.innerHTML =
+    '<section class="taskbar-card" hidden aria-label="歌词详情卡片">' +
+    '<div class="taskbar-card-art">' +
+    '<img class="tb-card-cover" src="assets/elma.svg" alt="">' +
+    '<div class="taskbar-card-meta"><strong class="tb-card-title">选择一首，开始聆听</strong><span class="tb-card-artist">YORUSHIKA</span></div>' +
+    '</div>' +
+    '<div class="taskbar-card-body">' +
+    '<div class="taskbar-card-top">' +
+    `<button type="button" class="tb-icon-btn" data-action="open-main" title="${uiTextTW('打开主窗口')}" aria-label="${uiTextTW('打开主窗口')}">${icon('restore')}</button>` +
+    `<button type="button" class="tb-icon-btn" data-tb-toggle title="${uiTextTW('收起卡片')}" aria-label="${uiTextTW('收起卡片')}">${icon('close')}</button>` +
+    '</div>' +
+    '<div class="taskbar-card-lines">' +
+    '<p class="tb-line tb-prev"></p>' +
+    '<p class="tb-line tb-curr">暂无同步歌词</p>' +
+    '<p class="tb-line tb-next1"></p>' +
+    '<p class="tb-line tb-next2"></p>' +
+    '</div>' +
+    '<div class="taskbar-card-footer">' +
+    '<div class="tb-card-controls">' +
+    `<button type="button" class="tb-ctrl-btn" data-action="previous" title="上一首" aria-label="上一首">${icon('previous')}</button>` +
+    `<button type="button" class="tb-ctrl-play" data-action="toggle" title="${uiTextTW('播放或暂停')}" aria-label="${uiTextTW('播放或暂停')}">${icon('play')}</button>` +
+    `<button type="button" class="tb-ctrl-btn" data-action="next" title="下一首" aria-label="下一首">${icon('next')}</button>` +
+    '</div>' +
+    '<span class="tb-time">0:00 / 0:00</span>' +
+    '</div>' +
+    '</div>' +
+    '<div class="tb-progress"><i class="tb-card-progress"></i></div>' +
+    '</section>' +
+    '<div class="taskbar-pill">' +
+    '<button type="button" class="tb-pill-trigger" data-tb-toggle title="点击展开/收起歌词卡片">' +
+    '<img class="tb-pill-cover" src="assets/elma.svg" alt="">' +
+    '<span class="tb-pill-text">选择一首，开始聆听</span>' +
+    '</button>' +
+    '<span class="tb-wave paused" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
+    '<div class="tb-pill-controls">' +
+    `<button type="button" class="tb-pill-btn" data-action="previous" title="上一首" aria-label="上一首">${icon('previous')}</button>` +
+    `<button type="button" class="tb-pill-btn tb-pill-play" data-action="toggle" title="${uiTextTW('播放或暂停')}" aria-label="${uiTextTW('播放或暂停')}">${icon('play')}</button>` +
+    `<button type="button" class="tb-pill-btn" data-action="next" title="下一首" aria-label="下一首">${icon('next')}</button>` +
+    '</div>' +
+    '<div class="tb-progress"><i class="tb-pill-progress"></i></div>' +
+    '</div>';
+  const card = root.querySelector('.taskbar-card');
+  const setExpanded = expanded => {
+    root.dataset.expanded = String(expanded);
+    card.hidden = !expanded;
+    window.auxiliary.action(expanded ? 'taskbar-expand' : 'taskbar-collapse');
+  };
+  root.querySelectorAll('[data-tb-toggle]').forEach(el => {
+    el.addEventListener('click', () => setExpanded(root.dataset.expanded !== 'true'));
+  });
 } else {
   // 桌面歌词：单排悬浮柔光工具条（悬停即用，告别被小窗口裁切的二级弹窗），一键切换字号/译文/横竖排/配色预设/微调
   root.className = 'desktop-lyrics';
@@ -167,7 +221,7 @@ if (mode === 'mini') {
 }
 
 translateStaticUI(root);
-if (mode !== 'mini') { mountLyricsLock(root, window.auxiliary, t); observeLyricsLayout(root, window.auxiliary); }
+if (mode !== 'mini' && mode !== 'taskbar') { mountLyricsLock(root, window.auxiliary, t); observeLyricsLayout(root, window.auxiliary); }
 root.querySelectorAll('[data-action]').forEach(button => {
   button.addEventListener('click', () => window.auxiliary.action(button.dataset.action));
 });
@@ -188,7 +242,7 @@ let lastLyricLine = '';
 window.auxiliary.onState(state => {
   applyThemeVars(root, state.theme);
   for (const btn of root.querySelectorAll('[data-action="previous"],[data-action="next"],[data-action="earlier"],[data-action="later"]')) {
-    btn.disabled = Boolean(state.bilibili);
+    btn.disabled = Boolean(state.bilibili) && !(btn.dataset.action === 'previous' ? state.canPrevious : btn.dataset.action === 'next' ? state.canNext : false);
   }
 
   if (mode === 'mini') {
@@ -261,6 +315,53 @@ window.auxiliary.onState(state => {
     if (miniCover && nextCover !== lastMiniCover) {
       lastMiniCover = nextCover;
       miniCover.src = nextCover;
+    }
+  } else if (mode === 'taskbar') {
+    const parsed = state.bilibili ? { artist: 'Bilibili', title: state.title } : splitTrackTitle(state.title);
+    const pillCover = root.querySelector('.tb-pill-cover');
+    const cardCover = root.querySelector('.tb-card-cover');
+    const nextCover = typeof state.cover === 'string' && state.cover.trim() ? state.cover.trim() : miniCoverFallback;
+    if (nextCover !== lastMiniCover) {
+      lastMiniCover = nextCover;
+      if (pillCover) pillCover.src = nextCover;
+      if (cardCover) cardCover.src = nextCover;
+    }
+    const pillText = root.querySelector('.tb-pill-text');
+    const lineText = (state.original || '').trim() || parsed.title || t('暂无同步歌词');
+    if (pillText && pillText.textContent !== lineText) {
+      pillText.textContent = lineText;
+      pillText.title = lineText;
+    }
+    const cardTitle = root.querySelector('.tb-card-title');
+    const cardArtist = root.querySelector('.tb-card-artist');
+    if (cardTitle && cardTitle.textContent !== parsed.title) cardTitle.textContent = parsed.title;
+    if (cardArtist && cardArtist.textContent !== parsed.artist) cardArtist.textContent = parsed.artist;
+    const prevEl = root.querySelector('.tb-prev');
+    const currEl = root.querySelector('.tb-curr');
+    const next1El = root.querySelector('.tb-next1');
+    const next2El = root.querySelector('.tb-next2');
+    if (prevEl) prevEl.textContent = state.prevLine || '';
+    if (currEl) currEl.textContent = (state.original || '').trim() || t('暂无同步歌词');
+    if (next1El) next1El.textContent = state.nextLine1 || '';
+    if (next2El) next2El.textContent = state.nextLine2 || '';
+    const wave = root.querySelector('.tb-wave');
+    if (wave) wave.classList.toggle('paused', Boolean(state.paused));
+    const iconName = state.paused ? 'play' : 'pause';
+    const pillPlay = root.querySelector('.tb-pill-play');
+    const cardPlay = root.querySelector('.tb-ctrl-play');
+    if (pillPlay && pillPlay.dataset.state !== iconName) { pillPlay.dataset.state = iconName; pillPlay.innerHTML = icon(iconName); }
+    if (cardPlay && cardPlay.dataset.state !== iconName) { cardPlay.dataset.state = iconName; cardPlay.innerHTML = icon(iconName); }
+    const duration = Number.isFinite(state.duration) && state.duration > 0 ? state.duration : 0;
+    const elapsed = Number.isFinite(state.position) ? Math.max(0, Math.min(state.position, duration || 0)) : 0;
+    const pct = duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0;
+    const pillBar = root.querySelector('.tb-pill-progress');
+    const cardBar = root.querySelector('.tb-card-progress');
+    if (pillBar) pillBar.style.width = pct + '%';
+    if (cardBar) cardBar.style.width = pct + '%';
+    const timeEl = root.querySelector('.tb-time');
+    if (timeEl) {
+      const fmt = v => { const s = Math.floor(v); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+      timeEl.textContent = duration > 0 ? `${fmt(elapsed)} / ${fmt(duration)}` : '0:00 / 0:00';
     }
   } else {
     const playBtn = root.querySelector('.lyric-play');

@@ -3,7 +3,7 @@ import { appendFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const docsOnly = /^(?:docs\/|(?:[^/]+\/)*(?:readme(?:\.[^/]+)?|changelog|contributing|security|code_of_conduct|license|notice)(?:\.(?:md|txt|rst))?$|.*\.(?:md|rst)$)/i;
-const packaging = /^(?:\.github\/workflows\/|scripts\/(?:package|installer|check-installer|build-installer|apply-windows-icon|source-launcher|start|linux-gui|build)|start\.(?:cmd|sh)$|package(?:-lock)?\.json$|tests\/(?:package|installer|platform-linux))/i;
+const packaging = /^(?:\.github\/workflows\/|scripts\/(?:package|installer|check-installer|build-installer|apply-windows-icon|apply-win-update|create-win-update|win-update-common|source-launcher|start|linux-gui|build)|start\.(?:cmd|sh)$|package(?:-lock)?\.json$|tests\/(?:package|installer|platform-linux|windows-update))/i;
 const desktopCode = /^(?:src\/|scripts\/|tests\/|\.github\/|package(?:-lock)?\.json$|start\.(?:cmd|sh)$)/;
 const knownDecorative = /^src\/(?:desktop\/(?:assets\/|localization\/)|renderer\/.+\.(?:png|jpe?g|webp|svg)$)/i;
 const chosenTests = /^(?:album-|atlas-|catalog-|default-hooks|instrumental-|listen-together|media-name|netease-|online-|playback-|player-|queue-|recovery-|source-|track-|tousaku-home)/i;

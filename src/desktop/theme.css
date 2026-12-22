@@ -2057,3 +2057,167 @@ body[data-recording="true"] .fire451-scene *{cursor:none!important}
 .hub-notice:not(:empty){font-size:13px;margin-bottom:18px;color:var(--accent)}
 .hub-foot{justify-content:space-between;margin-top:34px;padding-top:15px;border-top:1px solid var(--line)}
 @media(max-width:1070px){.hub-bar .settings-tabs{gap:16px}.hub-bar .settings-tabs button[aria-pressed=true]::after{bottom:0}.hub-grid{gap:24px 18px}}
+
+/* 官方视频和选集并排，原生 WebContentsView 只占左侧画面，不覆盖队列。 */
+.bili-video-page{width:100%;min-width:0}
+.bili-video-heading{
+  display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:6px 0 12px;
+  border-bottom:1px solid color-mix(in srgb,var(--line) 80%,transparent)
+}
+.bili-video-heading h1{
+  flex:1;min-width:0;margin:0;font-size:17px;font-weight:500;letter-spacing:.02em;
+  line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.bili-video-heading .icon-button{
+  width:32px;height:32px;padding:0;display:grid;place-items:center;
+  border:1px solid color-mix(in srgb,var(--line) 85%,transparent);
+  border-radius:4px;background:color-mix(in srgb,var(--surface) 70%,transparent);
+  color:var(--text);font-size:16px;line-height:1;transition:border-color .15s,color .15s,background .15s
+}
+.bili-video-heading .icon-button:hover{border-color:var(--accent);color:var(--accent);background:var(--soft)}
+.bili-account-button{
+  flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;
+  border:1px solid color-mix(in srgb,var(--line) 85%,transparent);border-radius:4px;
+  background:color-mix(in srgb,var(--surface) 70%,transparent);color:var(--text);
+  font:inherit;font-size:12px;padding:0 11px;white-space:nowrap;cursor:pointer;
+  transition:border-color .15s,color .15s,background .15s
+}
+.bili-account-button:hover,.bili-account-button:focus-visible{color:var(--accent);border-color:var(--accent);background:var(--soft)}
+.bili-account-button.is-logged-in::before{
+  content:'';width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0
+}
+.bili-video-surface{
+  width:100%;height:max(260px,calc(100vh - 296px));display:grid;place-items:center;
+  background:#05070a;color:#c9d1d9;border-radius:6px;overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--line) 75%,transparent)
+}
+.bili-video-stage{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;min-width:0}
+.bili-video-stage.has-bili-queue{grid-template-columns:minmax(0,1fr) minmax(220px,26%)}
+.bili-queue{
+  min-width:0;height:max(260px,calc(100vh - 296px));display:flex;flex-direction:column;
+  padding:12px 10px 10px;background:var(--surface);border:1px solid var(--line);border-radius:6px
+}
+.bili-queue[hidden]{display:none}
+.bili-queue-heading{
+  font:500 13.5px/1.4 GenRyu,GenWan,SourceJP,serif;letter-spacing:.04em;
+  margin:0 2px 10px;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--line) 75%,transparent);
+  color:var(--text)
+}
+.bili-queue-list{position:relative;overflow:auto;min-height:0;flex:1;padding-right:4px}
+.bili-queue-list::-webkit-scrollbar{width:5px}
+.bili-queue-list::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--line) 95%,transparent);border-radius:3px}
+.bili-queue-row{
+  width:100%;display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;text-align:left;align-items:start;
+  padding:8px 8px;margin-bottom:2px;border-radius:4px;border:none;background:transparent;
+  color:var(--muted);font-size:12px;line-height:1.45;cursor:pointer;transition:background .14s,color .14s
+}
+.bili-queue-row:hover,.bili-queue-row[aria-current=true]{background:var(--soft);color:var(--text)}
+.bili-queue-row[aria-current=true]{box-shadow:inset 2.5px 0 var(--accent);font-weight:500}
+.bili-queue-number{font-variant-numeric:tabular-nums;color:var(--accent);font-size:11px;padding-top:1px}
+.bili-queue-name{
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden
+}
+@media(max-width:780px){.bili-video-stage.has-bili-queue{grid-template-columns:minmax(0,1fr)}.bili-queue{height:180px}}
+
+.bilibili-playing:not(.playback-page) .player .queue-toggle{visibility:visible}
+
+.bili-details{
+  margin:12px 0 24px;padding:12px 16px;background:var(--surface);
+  border:1px solid var(--line);border-radius:6px;min-width:0;display:grid;gap:8px
+}
+.bili-details-bar{display:flex;gap:12px 18px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12.5px}
+.bili-category-label{display:inline-flex;gap:8px;align-items:center;color:var(--muted)}
+.bili-category-label select{
+  background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;
+  padding:5px 8px;font:inherit;font-size:12px;cursor:pointer
+}
+.bili-category-label select:focus{outline:none;border-color:var(--accent)}
+.bili-match-group{display:inline-flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.bili-match-label{color:var(--text);font-weight:500}
+.bili-match-label.is-unmatched{color:var(--muted);font-weight:400}
+.bili-match-trigger{
+  border:1px solid color-mix(in srgb,var(--accent) 55%,var(--line));border-radius:4px;
+  background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);
+  font:inherit;font-size:12px;padding:4px 10px;cursor:pointer;transition:background .15s,border-color .15s
+}
+.bili-match-trigger:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent)}
+.bili-detail-status{color:var(--muted);font-size:12px}
+.bili-lyrics-current{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  text-align:left;padding:10px 0 6px;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)
+}
+.bili-lyrics-text{flex:1 1 240px;min-width:0}
+.bili-lyric-nudge{display:inline-flex;align-items:center;gap:4px;flex:none}
+.bili-lyric-nudge[hidden]{display:none}
+.bili-nudge-btn,.bili-nudge-val,.bili-nudge-align{
+  font:inherit;font-size:11.5px;border-radius:3px;padding:4px 8px;cursor:pointer;
+  border:1px solid color-mix(in srgb,var(--line) 88%,transparent);
+  background:color-mix(in srgb,var(--bg) 45%,var(--surface));color:var(--text);
+  transition:border-color .14s,color .14s,background .14s
+}
+.bili-nudge-val{font-variant-numeric:tabular-nums;min-width:48px;text-align:center;color:var(--muted)}
+.bili-nudge-val.is-shifted{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.bili-nudge-align{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:color-mix(in srgb,var(--accent) 9%,transparent);margin-left:4px}
+.bili-nudge-btn:hover,.bili-nudge-val:hover,.bili-nudge-align:hover{border-color:var(--accent);color:var(--accent);background:var(--soft)}
+.bili-lyric-line{margin:0;font-family:GenRyu,GenWan,SourceJP,serif;color:var(--text);font-size:15.5px;letter-spacing:.04em}
+.bili-lyric-translation{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.bili-lyrics-tools summary{cursor:pointer;color:var(--muted);font-size:12px;padding:2px 0}
+.bili-lyrics-tools summary:hover{color:var(--text)}
+.bili-library-section:empty{display:none}.bili-library-section{margin:14px 0;padding:14px;border-top:1px solid var(--line)}.bili-library-section h2{font-family:GenRyu,GenWan,SourceJP,serif;font-weight:400;margin-bottom:10px}.bili-library-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.bili-library-row{display:grid;text-align:left;gap:4px;padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:3px}.bili-library-row span{overflow-wrap:anywhere}.bili-library-row small{color:var(--muted)}
+
+.bili-download-controls{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+.bili-download-controls .bili-download-btn{
+  border-radius:4px;padding:6px 13px;font-size:12px;
+  border:1px solid color-mix(in srgb,var(--line) 95%,transparent);
+  background:color-mix(in srgb,var(--bg) 45%,var(--surface));color:var(--text)
+}
+.bili-download-controls .bili-download-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.bili-download-status{font-size:11.5px;color:var(--muted)}
+
+/* 主题化确认弹窗 & 手动搜索关联歌曲弹窗（替代系统原生白框 confirm） */
+.bili-confirm-dialog,.bili-match-dialog{
+  box-sizing:border-box;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);color:var(--text);padding:20px 22px 18px;
+  box-shadow:0 24px 60px rgba(0,0,0,.42)
+}
+.bili-confirm-dialog{width:min(430px,calc(100vw - 32px))}
+.bili-match-dialog{width:min(520px,calc(100vw - 32px));max-height:min(78vh,620px);display:flex;flex-direction:column;gap:12px}
+.bili-confirm-dialog::backdrop,.bili-match-dialog::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(3px)}
+.bili-confirm-dialog h3,.bili-match-dialog h3{
+  margin:0;font-family:GenRyu,GenWan,SourceJP,serif;font-size:17px;font-weight:500;letter-spacing:.04em
+}
+.bili-confirm-dialog p{margin:12px 0 18px;font-size:13px;line-height:1.7;color:var(--muted)}
+.bili-dialog-actions{display:flex;justify-content:flex-end;gap:10px}
+.bili-dialog-actions .quiet,.bili-match-header .quiet{
+  border:1px solid var(--line);border-radius:4px;padding:6px 14px;font-size:12.5px;background:transparent;color:var(--text)
+}
+.bili-primary-btn{
+  border:1px solid var(--accent);border-radius:4px;padding:6px 16px;font:inherit;font-size:12.5px;font-weight:500;
+  background:var(--accent);color:var(--on-accent,var(--bg));cursor:pointer;transition:filter .15s
+}
+.bili-primary-btn:hover{filter:brightness(1.06)}
+.bili-match-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bili-match-form{display:flex;gap:8px}
+.bili-match-form input{
+  flex:1;min-width:0;font:inherit;font-size:13px;color:var(--text);background:var(--bg);
+  border:1px solid var(--line);border-radius:4px;padding:7px 11px
+}
+.bili-match-form input:focus{outline:none;border-color:var(--accent)}
+.bili-match-status{margin:0;font-size:12px;color:var(--muted);min-height:16px}
+.bili-match-results{display:grid;gap:6px;overflow:auto;min-height:0;padding-right:2px}
+.bili-match-row{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;
+  padding:9px 12px;border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:5px;
+  background:color-mix(in srgb,var(--bg) 45%,var(--surface));color:var(--text);cursor:pointer;
+  transition:border-color .15s,background .15s
+}
+.bili-match-row:hover{border-color:var(--accent);background:var(--soft)}
+.bili-match-row-info{display:grid;gap:2px;min-width:0}
+.bili-match-row-info strong{font-size:13.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bili-match-row-info small{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bili-match-badge{
+  flex:none;font-size:10.5px;padding:2px 7px;border-radius:3px;
+  border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 10%,transparent)
+}
+.bili-match-empty{margin:16px 0;text-align:center;font-size:12.5px;color:var(--muted)}

@@ -4,6 +4,7 @@ import { openNeteasePlayer, closeOnlinePlayer } from './online-player-dock.js';
 import { formatText, localizedMarkup, t } from '../localization/i18n.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import type { OnlineSourcesApi, OnlineSource } from '../../shared/online-sources.js';
+import { renameDialog } from '../components/rename-dialog.js';
 
 const names = { netease: '网易云音乐', qq: 'QQ 音乐', bilibili: '哔哩哔哩' };
 
@@ -94,6 +95,14 @@ export class OnlineSourcesView {
           applyLyric.title = this.current() ? uiTextTW('将该链接对应歌词套用到当前播放歌曲') : uiTextTW('先播放一首歌曲后即可套用歌词');
         }
 
+        button('重命名', async () => {
+          renameDialog(t('重命名'),source.title,async name=>{
+            if(!name)throw Error(t('名称不能为空，且不能超过 200 个字符'));
+            const items=await this.api.rename(source.key,name);
+            if(host.isConnected){render(items);status.textContent=t('名称已保存');}
+            if(source.platform==='bilibili')window.dispatchEvent(new Event('bilibili-library-changed'));
+          });
+        });
         button('原平台打开', () => this.api.open(source.key));
         button('移除', async () => render(await this.api.remove(source.key)));
         list.append(row);

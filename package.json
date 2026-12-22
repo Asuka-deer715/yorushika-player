@@ -12,6 +12,7 @@
     "test": "node scripts/build.cjs && node --test tests/*.test.js",
     "build": "node scripts/build.cjs",
     "package:win": "node scripts/package.cjs",
+    "package:win:update": "node scripts/create-win-update.cjs",
     "package:linux": "node scripts/package-linux.cjs",
     "package:deb": "node scripts/package-deb.cjs",
     "package:mac": "node scripts/package-mac.cjs",

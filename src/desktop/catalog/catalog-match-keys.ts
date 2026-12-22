@@ -54,12 +54,16 @@ const editionNote = /\b(?:instrumental|inst|karaoke|off[\s-]*vocal|live|demo|rem
 export const hasEditionNote = (input: string) => editionNote.test(input.normalize('NFKC'));
 const stripEp = (value: string) => value.normalize('NFKC').trim().replace(/\s*(?:[-–—:]\s*|\s+|\(\s*)EP\)?\s*$/iu, '');
 
+const songKeyForSingle=(release:Release)=>nameKey(release.name)===nameKey(release.tracks[0]??'');
 export function albumKeys(release: Release) {
  const published = release.album ?? release.name;
  if(release.advanceSingleOf) return {direct:nameKeys(published),aliases:nameKeys(release.name)};
  return {
   direct: nameKeys(published),
-  aliases: !release.album || release.album === release.name ? (albumTerms[release.id] ?? []).flatMap(nameKeys) : [],
+  aliases: !release.album || release.album === release.name ? [
+   ...(albumTerms[release.id] ?? []),
+   ...(release.tracks.length===1 && songKeyForSingle(release) ? titleAliases(release.name).flatMap(name=>[name,name+' - Single']) : []),
+  ].flatMap(nameKeys) : [],
  };
 }
 

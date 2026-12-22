@@ -16,7 +16,7 @@ export async function searchManualLyricCandidates(api:CollectionApi, provider:'n
   return api.searchPlatformLyrics(provider, title, artist);
 }
 
-export function onlineLyricsForm(api: CollectionApi, id: string, title: string, save: (lyrics: Lyrics) => void): HTMLElement {
+export function onlineLyricsForm(api: CollectionApi, id: string, title: string, save: (lyrics: Lyrics) => void, allowCover = true, fallbackArtist = 'ヨルシカ'): HTMLElement {
   const section = document.createElement('details');
   const summary = document.createElement('summary');
   summary.textContent = t('在线查找歌词');
@@ -29,7 +29,7 @@ export function onlineLyricsForm(api: CollectionApi, id: string, title: string, 
 
   // 自动拆分“歌手 - 歌名”，避免非乐队曲目（如 n-buna / suis 个人或合作曲）错误预填ヨルシカ
   const sep = title.indexOf(' - ');
-  const defaultArtist = sep > 0 ? title.slice(0, sep).trim() : 'ヨルシカ';
+  const defaultArtist = sep > 0 ? title.slice(0, sep).trim() : fallbackArtist;
   const defaultSong = sep > 0 ? title.slice(sep + 3).trim() : title;
 
   const form = document.createElement('form');
@@ -103,7 +103,7 @@ export function onlineLyricsForm(api: CollectionApi, id: string, title: string, 
           }
         };
         row.append(name, use);
-        if (candidate.cover) {
+        if (allowCover && candidate.cover) {
           const cover = document.createElement('button');
           cover.type = 'button';
           cover.className = 'quiet';

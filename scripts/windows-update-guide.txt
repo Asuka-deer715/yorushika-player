@@ -1,0 +1,6 @@
+Windows 双轨更新（实验）
+完整更新：保持 npm run package:win 和现有 Inno Setup 安装器。首次安装、跨版本/运行库变更、安装文件不匹配均使用完整安装包。
+轻量更新生成：npm run package:win:update -- <旧版干净解包目录> <新版干净解包目录> <输出目录> --zip
+输出 mode=light 时，--zip 生成 ZIP 与独立 SHA256（仅当正式包签名、CI、升级/卸载验证完成）。mode=full 表示改了运行库或差量过大，不生成补丁。
+实验安装：先关闭播放器，解压到安装目录外，node apply-win-update.cjs "<安装目录>" "<补丁目录>" --check；确认通过后删除 --check 执行。只更新发行文件，不访问 AppData 数据。路径、版本及全部旧发行文件哈希不匹配均拒绝。已完成的替换在常规错误下撤销；遇意外断电保留 .yorushika-update 备份，可用 node apply-win-update.cjs "<安装目录>" --recover 恢复到原版本或验证已完成版本。正式签名发布流程仍待验收。当前原型供开发验收，不是面向用户的自动更新入口。
+--installed-base-for-test 仅用于已安装版本的本地试跑，不允许以机器上的安装目录作为正式发行基线。

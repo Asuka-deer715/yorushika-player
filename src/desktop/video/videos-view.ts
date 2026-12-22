@@ -8,6 +8,8 @@
  */
 
 import { t } from '../localization/i18n.js';
+import {mountBilibiliVideoList} from './bilibili-library-list.js';
+import type {OnlineSource} from '../../shared/online-sources.js';
 import { renameDialog } from '../components/rename-dialog.js';
 import { removeVideoDialog } from './remove-video-dialog.js';
 import { loadVideoThumbnail, peekVideoThumbnail, purgeVideoThumbnail } from './video-thumbnail-cache.js';
@@ -52,7 +54,8 @@ export class VideosView {
     private changed: (items: MediaRecord[]) => void,
     private report: (message: string) => void,
     private importVideo: () => void,
-    private collection?: CollectionApi
+    private collection?: CollectionApi,
+    private playBilibili?:(source:OnlineSource)=>void
   ) {}
 
   /** 首次打开时自动落到有视频的分类（优先官方 MV → LIVE → 待分类），已有选择则保持不变。 */
@@ -557,6 +560,7 @@ export class VideosView {
 
       filmstrip.append(perfTop, track, edgeCode, perfBottom);
       body.append(filmstrip);
+      if(this.playBilibili){const online=document.createElement('section');online.className='bili-library-section';body.append(online);void mountBilibiliVideoList(online,activeCategory,this.query,this.playBilibili);}
     };
 
     search.oninput = () => {

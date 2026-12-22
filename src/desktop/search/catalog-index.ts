@@ -5,6 +5,8 @@ import { canonicalArtist } from '../online/track-editions.js';
 import { atlasArtist, atlasDate, catalogPages, recordingCredit, type AtlasPage } from '../story/atlas-editions.js';
 import { tieIns } from '../story/tie-ins.js';
 import { albumTerms, artistTerms, collections, trackTerms } from './catalog-terms.js';
+import { catalogLocalVariant } from '../catalog/catalog-local-variants.js';
+import { titleAliases } from '../../shared/song-aliases.js';
 
 // These are search terms only. Never treat a work name as
 // evidence for matching a local or streaming recording.
@@ -64,8 +66,9 @@ function makeEntry(page: AtlasPage) {
   const artist = atlasArtist(album);
   const role = album.category === 'collab-n' ? 'n-buna' : album.category === 'collab-s' ? 'suis' : '';
   const collection = collections[album.id] ?? album.album ?? displayCatalogTitle(album.name);
-  const titles = terms([title, ...page.aliases, ...(trackTerms[track] ?? trackTerms[catalogTitleKey(track)] ?? [])]);
-  const albums = terms([collection, album.name, ...(albumTerms[album.id] ?? [])]);
+  const editionNames = catalogLocalVariant(album,track)?.editionNames ?? [];
+  const titles = terms([title, ...page.aliases, ...editionNames, ...(trackTerms[track] ?? trackTerms[catalogTitleKey(track)] ?? [])]);
+  const albums = terms([collection, album.name, ...(albumTerms[album.id] ?? []), ...(album.tracks.length===1&&(!album.album||album.album===album.name)?titleAliases(album.name).flatMap(name=>[name,name+' - Single']):[])]);
   const creditedArtists = role ? artist.split(/\s*[×＆&、]\s*/u) : [];
   const artists = terms([artist, ...creditedArtists, ...(artistTerms[artist] ?? []), role, ...(artistTerms[role] ?? []),
     album.credit ?? '', ...(role ? ['合作作品', '合作曲', 'Collaboration', 'コラボ'] : [])]);
@@ -93,7 +96,9 @@ function catalogRows() {
   while (rows.length < pages.length) {
     const row = catalogEntry(pages[rows.length]);
     rows.push(row);
-    for (const key of row.page.aliases) {
+    // Exact edition aliases help find a local English-tagged file, but are not added to the global song aliases.
+    const {album,track}=row.page;
+    for (const key of new Set([...row.page.aliases,...(catalogLocalVariant(album,track)?.editionNames??[]).map(songKey)])) {
       if (!titled.has(key)) titled.set(key, []);
       titled.get(key)!.push(row);
     }

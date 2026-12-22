@@ -235,6 +235,23 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
   registerOnlineSourcesIpc(sourceStore, collectionStore, entryUrl);
   require('./online/bilibili-login.cjs').registerBilibiliLogin(entryUrl);
   bilibiliVideo=require('./online/bilibili-video.cjs').registerBilibiliVideo(entryUrl,sourceStore);
+  const libraryService = new LibraryService(store);
+  const readDefaultVideoDir = () => {
+    try {
+      const cfg = JSON.parse(require('node:fs').readFileSync(path.join(dataRoot, 'recorder-settings.json'), 'utf8'));
+      if (typeof cfg?.saveDir === 'string' && cfg.saveDir.trim() && path.isAbsolute(cfg.saveDir.trim())) {
+        return path.join(cfg.saveDir.trim(), 'Bilibili');
+      }
+    } catch { /* 使用系统默认视频目录 */ }
+    let base;
+    try { base = app.getPath('videos'); } catch { base = app.getPath('downloads'); }
+    return path.join(base, 'Bilibili');
+  };
+  require('./online/bilibili-download.cjs').registerBilibiliDownload(entryUrl,sourceStore,{
+    dataRoot,
+    defaultDownloadDir: readDefaultVideoDir,
+    onDownloaded: async filePath => { await libraryService.importFiles([filePath], 'mv'); },
+  });
   const { createSongVideoBackgrounds, registerSongVideoBackgroundIpc } = require('./video-tool/song-video-background.cjs');
   const songVideoBackgrounds = createSongVideoBackgrounds(dataRoot);
   const {createFilmPack,registerFilmPackIpc}=require('./video-tool/film-pack.cjs');
@@ -249,7 +266,7 @@ require('./catalog/community-fanart.cjs').registerCommunityFanart(dataRoot,entry
     getMainWindow: () => BrowserWindow.getAllWindows().find(window => !window.isDestroyed() && window.webContents.getURL() === entryUrl),
     activate: ffmpeg.useLocalBinary,
   });
-  registerLibraryIpc(new LibraryService(store), entryUrl, ffmpeg);
+  registerLibraryIpc(libraryService, entryUrl, ffmpeg);
   const subtitleOverlay=require('./subtitles/subtitle-overlay.cjs').registerSubtitleOverlay(dataRoot,entryUrl,store,ffmpeg);
   const platformAccounts=require('./online/platform-accounts.cjs').registerAccounts(dataRoot,entryUrl);
   const netease=require('./online/netease-account.cjs').createNetease(dataRoot,entryUrl);
