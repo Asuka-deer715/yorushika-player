@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 const require=createRequire(import.meta.url);
@@ -265,7 +265,9 @@ test('uses defaultDownloadDir without any OS picker and invokes onDownloaded to 
   const finalEvent=await done;
   assert.equal(finalEvent.imported,true);
   assert.equal(finalEvent.fileName,'BV1iy411i7ab-P2.mp4');
-  assert.deepEqual(importedFiles,[path.join(defaultDir,'BV1iy411i7ab-P2.mp4')]);
+  // The downloader resolves the destination: Windows short names and macOS /var aliases are equivalent.
+  assert.deepEqual(importedFiles,[path.join(await realpath(defaultDir),'BV1iy411i7ab-P2.mp4')]);
+  assert.equal(await readFile(importedFiles[0],'utf8'),'synthetic-video');
  } finally {
   await rm(dataRoot,{recursive:true,force:true});
   await rm(defaultDir,{recursive:true,force:true});
