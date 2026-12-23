@@ -102,7 +102,7 @@ jobs:
 
   ios:
     name: iPhone and iPad tests and unsigned IPA
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     defaults:
       run:
@@ -113,6 +113,7 @@ jobs:
           persist-credentials: false
       - name: Verify native build tools
         run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
           xcodebuild -version
           swift --version
           command -v xcodegen || brew install xcodegen
