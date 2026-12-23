@@ -967,7 +967,7 @@ fun OnlineScreen(
                                         },
                                         modifier = Modifier.testTag("online_netease_web_login"),
                                     ) {
-                                        Text("官网网页登录")
+                                        Text(strings.studio.neteaseWebLogin)
                                     }
                                 }
                                 OutlinedButton(

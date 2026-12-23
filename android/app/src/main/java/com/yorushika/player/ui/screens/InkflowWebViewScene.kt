@@ -7,11 +7,7 @@ import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -163,7 +159,7 @@ internal fun InkflowWebViewSceneContent(
         )
     }
 
-    if (webViewFailed) {
+    if (webViewFailed || !motion) {
         fallback()
         return
     }
@@ -194,6 +190,7 @@ internal fun InkflowWebViewSceneContent(
                 }
             }
             webViewRef = null
+            pageLoaded = false
         }
     }
 
@@ -212,17 +209,9 @@ internal fun InkflowWebViewSceneContent(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
                         setBackgroundColor(AndroidColor.parseColor("#DFD7D2"))
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
+                        configureOfflineAccess(domStorage = true)
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
-                        settings.allowFileAccess = true
-                        settings.allowContentAccess = true
-                        @Suppress("DEPRECATION")
-                        settings.allowFileAccessFromFileURLs = true
-                        @Suppress("DEPRECATION")
-                        settings.allowUniversalAccessFromFileURLs = true
-                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
                         settings.mediaPlaybackRequiresUserGesture = false
                         addJavascriptInterface(
                             InkflowJsBridge(
@@ -232,22 +221,9 @@ internal fun InkflowWebViewSceneContent(
                             "AndroidBridge",
                         )
                         webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                pageLoaded = true
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: WebResourceError?,
-                            ) {
-                                if (request?.isForMainFrame == true) {
-                                    webViewFailed = true
-                                }
-                            }
-                        }
-                        loadUrl("file:///android_asset/scenes/inkflow.html")
+                        webViewClient = OfflineRendererClient(ctx.applicationContext, OfflineRenderer.INKFLOW,
+                            onReady = { pageLoaded = true }, onError = { webViewFailed = true })
+                        loadUrl(OfflineRenderer.INKFLOW.entryUrl)
                         webViewRef = this
                     }
                 }.getOrElse {

@@ -1,5 +1,8 @@
 package com.yorushika.player
 
+import android.net.Uri
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.yorushika.player.core.CreativeState
 import com.yorushika.player.core.LyricLine
 import com.yorushika.player.core.LyricsData
@@ -7,6 +10,13 @@ import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.ThemePreset
 import com.yorushika.player.playback.resolveFloatingLyricSnapshot
+import com.yorushika.player.playback.PlayerController
+import com.yorushika.player.data.InMemoryPlayerRepository
+import com.yorushika.player.playback.floatingLyricsWindowAlpha
+import com.yorushika.player.ui.screens.OfflineRenderer
+import com.yorushika.player.ui.screens.isNeteaseLoginUrl
+import com.yorushika.player.ui.screens.limitCardExcerpt
+import com.yorushika.player.ui.screens.lyricBlocks
 import com.yorushika.player.ui.screens.Lyrics4UState
 import com.yorushika.player.ui.screens.buildInkflowPayloadJson
 import com.yorushika.player.ui.screens.buildLyrics4UStateJson
@@ -146,24 +156,92 @@ class MobileEnhancementsUnitTest {
     }
 
     @Test
-    fun prunedThemePresetsAreHiddenAndNormalizeToPaperLight() {
-        val visibleLocked = ThemePreset.visibleEntries(theme451Unlocked = false)
-        assertFalse(ThemePreset.RAIN_CAPPUCCINO in visibleLocked)
-        assertFalse(ThemePreset.MANUSCRIPT in visibleLocked)
-        assertFalse(ThemePreset.MAKEINU in visibleLocked)
-        assertFalse(ThemePreset.FIRE_451 in visibleLocked)
-        assertTrue(ThemePreset.PAPER_LIGHT in visibleLocked)
-        assertEquals(5, visibleLocked.size)
+    fun themesRemainAvailableAndPreserveSavedSelection() {
+        val regular = ThemePreset.entries.filter { it != ThemePreset.FIRE_451 }
+        assertEquals(regular, ThemePreset.visibleEntries(theme451Unlocked = false))
+        assertEquals(ThemePreset.entries.toList(), ThemePreset.visibleEntries(theme451Unlocked = true))
+        assertEquals(ThemePreset.RAIN_CAPPUCCINO, ThemePreset.DEFAULT)
+        regular.forEach { assertEquals(it, ThemePreset.normalize(it)) }
+        assertEquals(ThemePreset.RAIN_CAPPUCCINO, ThemePreset.normalize(ThemePreset.FIRE_451, false))
+        assertEquals(ThemePreset.FIRE_451, ThemePreset.normalize(ThemePreset.FIRE_451, true))
+    }
 
-        val visibleUnlocked = ThemePreset.visibleEntries(theme451Unlocked = true)
-        assertTrue(ThemePreset.FIRE_451 in visibleUnlocked)
-        assertEquals(6, visibleUnlocked.size)
+    @Test
+    fun neteaseLoginAllowsOnlyOfficialHttpsHosts() {
+        listOf("https://music.163.com", "https://y.music.163.com/m/login", "https://passport.163.com").forEach {
+            assertTrue(it, isNeteaseLoginUrl(Uri.parse(it)))
+        }
+        listOf("https://evil163.com", "https://music.163.com.evil.example", "https://music.163.com@evil.example",
+            "https://user@music.163.com", "http://music.163.com", "https://music.163.com:444", "file:///private").forEach {
+            assertFalse(it, isNeteaseLoginUrl(Uri.parse(it)))
+        }
+    }
 
-        assertEquals(ThemePreset.PAPER_LIGHT, ThemePreset.normalize(ThemePreset.RAIN_CAPPUCCINO))
-        assertEquals(ThemePreset.PAPER_LIGHT, ThemePreset.normalize(ThemePreset.MANUSCRIPT))
-        assertEquals(ThemePreset.PAPER_LIGHT, ThemePreset.normalize(ThemePreset.MAKEINU))
-        assertEquals(ThemePreset.PAPER_LIGHT, ThemePreset.normalize(ThemePreset.FIRE_451, theme451Unlocked = false))
-        assertEquals(ThemePreset.FIRE_451, ThemePreset.normalize(ThemePreset.FIRE_451, theme451Unlocked = true))
-        assertEquals(ThemePreset.TSUKI, ThemePreset.normalize(ThemePreset.TSUKI))
+    @Test
+    fun offlineRenderersOnlyServeBundledAssets() {
+        val renderer = OfflineRenderer.CARD
+        assertEquals(renderer.entry, renderer.assetFor(Uri.parse(renderer.entryUrl)))
+        assertEquals("card-generator/lyrics4u.bundle.js", renderer.assetFor(Uri.parse("${OfflineRenderer.ORIGIN}/assets/card-generator/lyrics4u.bundle.js")))
+        listOf("https://evil.example/assets/card-generator/index.html", "file:///android_asset/card-generator/index.html",
+            "content://private/settings", "${OfflineRenderer.ORIGIN}/assets/../private", "${OfflineRenderer.ORIGIN}/assets/%2e%2e/private",
+            "${OfflineRenderer.ORIGIN}/assets/scenes/inkflow.html", renderer.entryUrl + "?redirect=1").forEach {
+            assertNull(it, renderer.assetFor(Uri.parse(it)))
+        }
+    }
+
+    @Test
+    fun offlineFontAssetsAreShippedWithTheRenderers() {
+        val assets = ApplicationProvider.getApplicationContext<Context>().assets
+        for (font in listOf("fonts/gen_ryu_min_bold.woff2", "fonts/gen_wan_min_regular.woff2")) {
+            val uri = Uri.parse("${OfflineRenderer.ORIGIN}/assets/$font")
+            assertEquals(font, OfflineRenderer.CARD.assetFor(uri))
+            assertEquals(font, OfflineRenderer.INKFLOW.assetFor(uri))
+            assets.open(font).use { stream ->
+                val header = ByteArray(4)
+                assertEquals(4, stream.read(header))
+                assertEquals("wOF2", header.toString(Charsets.US_ASCII))
+            }
+        }
+        assertTrue(assets.open("fonts/OFL-1.1.txt").bufferedReader().use { it.readText() }.contains("SIL OPEN FONT LICENSE"))
+    }
+
+    @Test
+    fun cardProgressUsesActualPlaybackTimeAndDuration() {
+        val timed = Lyrics4UState(showProgress = true, positionMs = 125_000L, durationMs = 375_000L)
+        val extras = JSONObject(buildLyrics4UStateJson(timed)).getJSONObject("extras")
+        assertTrue(extras.getBoolean("progress"))
+        assertEquals("02:05", extras.getString("cur"))
+        assertEquals("06:15", extras.getString("dur"))
+        val unknown = JSONObject(buildLyrics4UStateJson(timed.copy(durationMs = null))).getJSONObject("extras")
+        assertFalse(unknown.getBoolean("progress"))
+    }
+
+    @Test
+    fun cardDurationRequiresMeasuredPlaybackAndResetsBetweenTracks() {
+        val first = MediaTrack(id = "first", title = "First", uri = "file:///first.mp3")
+        val second = first.copy(id = "second", title = "Second")
+        val player = PlayerController(InMemoryPlayerRepository(initialTracks = listOf(first, second)))
+        player.playTrack(first.id)
+        assertNull(player.state.value.measuredPlaybackDurationMs)
+        player.syncPlaybackProgress(125_000L, 375_000L, true)
+        assertEquals(375_000L, player.state.value.measuredPlaybackDurationMs)
+        player.playTrack(second.id)
+        assertNull(player.state.value.measuredPlaybackDurationMs)
+    }
+
+    @Test
+    fun bilingualCardsPreserveUntranslatedLinesAndLimitExcerpt() {
+        val text = "one\n一\n\ntwo\n\nthree\n三\n\nfour\n\nfive\n五\n\nsix\n六"
+        val groups = lyricBlocks(limitCardExcerpt(text, "blocks"))
+        assertEquals(5, groups.size)
+        assertEquals("two" to "", groups[1])
+        assertEquals("three" to "三", groups[2])
+        assertEquals(5, limitCardExcerpt("1\n2\n3\n4\n5\n6", "single").lines().size)
+    }
+
+    @Test
+    fun lockedOverlayUsesTouchThroughOpacity() {
+        assertEquals(0.8f, floatingLyricsWindowAlpha(true, 0.8f), 0.001f)
+        assertEquals(1f, floatingLyricsWindowAlpha(false, 0.8f), 0.001f)
     }
 }

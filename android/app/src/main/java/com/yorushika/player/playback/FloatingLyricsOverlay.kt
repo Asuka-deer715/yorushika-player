@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -17,6 +18,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.yorushika.player.core.AppLanguage
+import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.PlayerUiState
 import kotlin.math.roundToInt
@@ -26,6 +29,7 @@ data class FloatingLyricSnapshot(
     val translationText: String,
     val locked: Boolean,
     val yRatio: Float,
+    val language: AppLanguage = AppLanguage.ZH_CN,
 )
 
 fun resolveFloatingLyricSnapshot(state: PlayerUiState): FloatingLyricSnapshot? {
@@ -53,8 +57,12 @@ fun resolveFloatingLyricSnapshot(state: PlayerUiState): FloatingLyricSnapshot? {
         translationText = translation,
         locked = state.creative.desktopLyricsLocked,
         yRatio = state.creative.desktopLyricsYRatio.coerceIn(0.05f, 0.85f),
+        language = state.appLanguage,
     )
 }
+
+internal fun floatingLyricsWindowAlpha(locked: Boolean, maxObscuringOpacity: Float): Float =
+    if (locked) maxObscuringOpacity.coerceIn(0f, 1f) else 1f
 
 fun canDrawFloatingLyrics(context: Context): Boolean {
     return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -95,6 +103,17 @@ class FloatingLyricsOverlay(
     private var controlsRow: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var lastLocked: Boolean? = null
+    private var lastSnapshot: FloatingLyricSnapshot? = null
+    private var dragging = false
+    private var lockButton: TextView? = null
+    private var closeButton: TextView? = null
+
+    private fun windowAlpha(locked: Boolean): Float {
+        val maxOpacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch ?: 0.8f
+        } else 1f
+        return floatingLyricsWindowAlpha(locked, maxOpacity)
+    }
 
     fun render(snapshot: FloatingLyricSnapshot?) {
         if (snapshot == null || !canDrawFloatingLyrics(context)) {
@@ -105,6 +124,10 @@ class FloatingLyricsOverlay(
         if (rootView == null) {
             attach(wm, snapshot)
         }
+        if (rootView == null || lastSnapshot == snapshot) return
+        val strings = AppStringsCatalog.forLanguage(snapshot.language)
+        lockButton?.contentDescription = strings.studio.desktopLyricsLock
+        closeButton?.contentDescription = strings.studio.desktopLyricsHide
         primaryView?.text = snapshot.primaryText
         translationView?.apply {
             if (snapshot.translationText.isNotEmpty()) {
@@ -119,11 +142,16 @@ class FloatingLyricsOverlay(
             lastLocked = snapshot.locked
             layoutParams?.let { params ->
                 params.flags = buildFlags(snapshot.locked)
+                params.alpha = windowAlpha(snapshot.locked)
             }
         }
         layoutParams?.let { params ->
+            if (!dragging && lastSnapshot?.yRatio != snapshot.yRatio) {
+                params.y = (context.resources.displayMetrics.heightPixels * snapshot.yRatio).roundToInt()
+            }
             runCatching { wm.updateViewLayout(rootView, params) }
         }
+        lastSnapshot = snapshot
     }
 
     fun hide() {
@@ -136,6 +164,10 @@ class FloatingLyricsOverlay(
         controlsRow = null
         layoutParams = null
         lastLocked = null
+        lastSnapshot = null
+        dragging = false
+        lockButton = null
+        closeButton = null
     }
 
     private fun buildFlags(locked: Boolean): Int {
@@ -157,6 +189,7 @@ class FloatingLyricsOverlay(
             buildFlags(initial.locked),
             PixelFormat.TRANSLUCENT,
         ).apply {
+            alpha = windowAlpha(initial.locked)
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = (displayHeight * initial.yRatio).roundToInt()
         }
@@ -209,7 +242,7 @@ class FloatingLyricsOverlay(
         }
 
         val lockBtn = TextView(context).apply {
-            text = "锁"
+            text = "🔒"
             setTextColor(Color.parseColor("#D8C7A8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(6), dp(4), dp(6), dp(4))
@@ -232,13 +265,14 @@ class FloatingLyricsOverlay(
 
         var startY = 0
         var touchStartY = 0f
-        container.setOnTouchListener { _, event ->
+        textColumn.setOnTouchListener { view, event ->
             if (lastLocked == true) return@setOnTouchListener false
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startY = params.y
                     touchStartY = event.rawY
-                    false
+                    dragging = true
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val delta = (event.rawY - touchStartY).roundToInt()
@@ -248,8 +282,16 @@ class FloatingLyricsOverlay(
                 }
                 MotionEvent.ACTION_UP -> {
                     val ratio = (params.y.toFloat() / displayHeight.toFloat()).coerceIn(0.05f, 0.85f)
+                    dragging = false
                     onPositionChanged(ratio)
-                    false
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    params.y = startY
+                    runCatching { wm.updateViewLayout(container, params) }
+                    true
                 }
                 else -> false
             }
@@ -261,6 +303,8 @@ class FloatingLyricsOverlay(
             primaryView = primary
             translationView = translation
             controlsRow = actions
+            lockButton = lockBtn
+            closeButton = closeBtn
             layoutParams = params
             lastLocked = initial.locked
         }

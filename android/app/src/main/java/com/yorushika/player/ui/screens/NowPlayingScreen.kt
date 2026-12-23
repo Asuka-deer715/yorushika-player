@@ -218,16 +218,21 @@ fun NowPlayingScreen(
         val song = track ?: return
         val data = lyrics ?: return
         val start = activeLineIndex.coerceAtLeast(0)
+        fun translatedLines(startIndex: Int, count: Int): String {
+            if (data.translationLines.isEmpty()) return ""
+            return data.lines.drop(startIndex).take(count).mapIndexed { offset, line ->
+                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, startIndex + offset))
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            }.joinToString("\n\n")
+        }
         card = CardInput(song.id, song.title, song.artist,
             data.lines.drop(start).take(5).joinToString("\n") { it.text },
             data.lines.joinToString("\n") { it.text }, song.coverUrl, release?.coverKey,
-            if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else null,
-            translatedExcerpt = data.lines.drop(start).take(5).mapIndexed { offset, line ->
-                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, start + offset)).joinToString("  /  ")
-            }.joinToString("\n"),
-            translatedFull = data.lines.mapIndexed { index, line ->
-                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, index)).joinToString("  /  ")
-            }.joinToString("\n"))
+            state.measuredPlaybackDurationMs?.let { (state.positionMs.toFloat() / it).coerceIn(0f, 1f) },
+            translatedExcerpt = translatedLines(start, 5),
+            translatedFull = translatedLines(0, data.lines.size),
+            positionMs = state.positionMs,
+            durationMs = state.measuredPlaybackDurationMs)
     }
 
     @Composable fun PlayerTools() {

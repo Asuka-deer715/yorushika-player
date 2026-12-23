@@ -2307,6 +2307,12 @@ class StudioStrings(language: AppLanguage) {
     val reduceMotion = listOf("减少动态效果", "減少動態效果", "視覚効果を減らす", "Reduce motion")[index]
     val next = listOf("下一张", "下一張", "次へ", "Next picture")[index]
     val onlineShort = listOf("在线", "線上", "オンライン", "Online")[index]
+    val neteaseWebLogin = listOf("网易云官网登录", "網易雲官網登入", "NetEase 公式サイトログイン", "NetEase website login")[index]
+    val neteaseWebLoginHint = listOf("登录成功后自动同步账号（支持验证码 / 密码 / 扫码）", "登入成功後自動同步帳號（支援驗證碼 / 密碼 / 掃碼）", "ログイン後にアカウントを同期します（認証コード・パスワード・QR）", "Sync your account after signing in (code, password or QR).")[index]
+    val neteaseUseCurrentAccount = listOf("使用当前网页账号", "使用目前網頁帳號", "現在のアカウントを使用", "Use current website account")[index]
+    val playbackConnectionFailed = listOf("播放服务连接失败", "播放服務連線失敗", "再生サービスに接続できません", "Unable to connect to playback service")[index]
+    val desktopLyricsShow = listOf("开启桌面歌词", "開啟桌面歌詞", "フローティング歌詞を表示", "Show floating lyrics")[index]
+    val desktopLyricsHide = listOf("关闭桌面歌词", "關閉桌面歌詞", "フローティング歌詞を閉じる", "Hide floating lyrics")[index]
     val desktopLyrics = listOf("桌面歌词", "桌面歌詞", "デスクトップ歌詞", "Floating lyrics")[index]
     val desktopLyricsDesc = listOf(
         "在应用外悬浮显示当前歌词，支持拖动与锁定防误触",

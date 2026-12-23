@@ -119,6 +119,7 @@ fun SettingsScreen(
 
         item {
             TextButton(onAdvanced) { Text(strings.studio.advanced) }
+            TextButton(onTogether) { Text(strings.studio.together) }
             SettingsGroup(title = strings.groupPlayback) {
                 Row(
                     modifier = Modifier

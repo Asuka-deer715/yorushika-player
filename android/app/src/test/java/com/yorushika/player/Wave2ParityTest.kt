@@ -146,7 +146,7 @@ class Wave2ParityTest {
         // Locked Theme 451 cannot be applied before collecting all 10 chapters
         assertFalse(c1.state.value.theme451Unlocked)
         c1.setThemePreset(ThemePreset.FIRE_451)
-        assertEquals(ThemePreset.DEFAULT, c1.state.value.themePreset)
+        assertEquals(ThemePreset.RAIN_CAPPUCCINO, c1.state.value.themePreset)
 
         // K02: Playing chapter 0 track does NOT unlock immediately or at 5s
         c1.playTrack("st_0")

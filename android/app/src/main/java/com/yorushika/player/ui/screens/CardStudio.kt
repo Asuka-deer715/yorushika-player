@@ -38,6 +38,8 @@ data class CardInput(
     val progress: Float? = null,
     val translatedExcerpt: String = "",
     val translatedFull: String = "",
+    val positionMs: Long? = null,
+    val durationMs: Long? = null,
 )
 
 private val TEMPLATE_IDS = listOf("compact", "classic", "immersive", "depth", "quiet")
@@ -48,7 +50,28 @@ private val VARIANT_IDS = listOf("content", "tonal", "vibrant", "mono")
 private val DARK_MODE_IDS = listOf("auto", "light", "dark")
 private val BLUR_IDS = listOf("light", "mid", "heavy")
 
-private fun Lyrics4UState.toFallbackCardDesign(neteaseId: String?): CardDesign {
+internal fun lyricBlocks(text: String): List<Pair<String, String>> = text.trim()
+    .split(Regex("\\r?\\n[ \\t]*\\r?\\n"))
+    .map { block ->
+        val lines = block.lines().filter { it.isNotBlank() }
+        lines.firstOrNull().orEmpty() to lines.drop(1).joinToString("\n")
+    }.filter { it.first.isNotBlank() }
+
+internal fun limitCardExcerpt(text: String, mode: String): String {
+    if (mode != "blocks") return text.lines().take(5).joinToString("\n")
+    var groups = 0
+    var startsGroup = true
+    return text.lines().takeWhile { line ->
+        if (line.isBlank()) startsGroup = true
+        else if (startsGroup) {
+            groups++
+            startsGroup = false
+        }
+        groups <= 5
+    }.joinToString("\n")
+}
+
+internal fun Lyrics4UState.toFallbackCardDesign(neteaseId: String?): CardDesign {
     val tplIdx = TEMPLATE_IDS.indexOf(template).coerceAtLeast(0)
     val aspectIdx = when (ratio) {
         "1:1" -> 1
@@ -74,7 +97,9 @@ private fun Lyrics4UState.toFallbackCardDesign(neteaseId: String?): CardDesign {
     return CardDesign(
         title = title,
         artist = artist,
-        text = lyrics,
+        text = if (parseMode == "blocks") lyricBlocks(lyrics).joinToString("\n") { (original, translation) ->
+            if (showTrans && translation.isNotBlank()) "$original  /  $translation" else original
+        } else lyrics,
         template = tplIdx,
         aspect = aspectIdx,
         resolution = resolution,
@@ -114,10 +139,12 @@ fun CardStudio(input: CardInput, dismiss: () -> Unit) {
                 title = input.title,
                 artist = input.artist,
                 lyrics = initialText,
-                parseMode = if (hasBilingual) "bilingual" else "single",
+                parseMode = if (hasBilingual) "blocks" else "single",
                 showTrans = hasBilingual,
                 showProgress = input.progress != null,
                 progress = input.progress,
+                positionMs = input.positionMs,
+                durationMs = input.durationMs,
                 shareLink = shareLink,
             ),
         )
@@ -297,7 +324,7 @@ fun CardStudio(input: CardInput, dismiss: () -> Unit) {
                     OutlinedTextField(
                         draft.lyrics,
                         { next ->
-                            val limited = if (whole) next else next.lines().take(10).joinToString("\n")
+                            val limited = if (whole) next else limitCardExcerpt(next, draft.parseMode)
                             draft = draft.copy(lyrics = limited)
                         },
                         label = { Text(s.lyricsEdit) },
@@ -316,11 +343,8 @@ fun CardStudio(input: CardInput, dismiss: () -> Unit) {
                     Text(s.focus, style = MaterialTheme.typography.labelMedium)
                     val selectableLines = remember(draft.lyrics, draft.parseMode) {
                         val raw = draft.lyrics.lines().filter { it.isNotBlank() }
-                        if (draft.parseMode == "bilingual") {
-                            raw.chunked(2).map { it.first() }
-                        } else {
-                            raw
-                        }
+                        if (draft.parseMode == "blocks") lyricBlocks(draft.lyrics).map { it.first }
+                        else raw
                     }
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -349,7 +373,7 @@ fun CardStudio(input: CardInput, dismiss: () -> Unit) {
                             }
                             draft = draft.copy(
                                 lyrics = nextText,
-                                parseMode = if (value) "bilingual" else "single",
+                                parseMode = if (value) "blocks" else "single",
                                 showTrans = value,
                                 focusIndex = null,
                             )
@@ -358,7 +382,7 @@ fun CardStudio(input: CardInput, dismiss: () -> Unit) {
                     CardToggle(s.ruby, draft.showRuby) { draft = draft.copy(showRuby = it) }
                     CardToggle(s.coverColor, draft.useCoverColor) { draft = draft.copy(useCoverColor = it) }
                     CardToggle(s.date, draft.showDate) { draft = draft.copy(showDate = it) }
-                    if (input.progress != null) {
+                    if (input.durationMs != null && input.progress != null) {
                         CardToggle(s.progress, draft.showProgress) { draft = draft.copy(showProgress = it) }
                     }
                     if (draft.supportsQr && shareLink.isNotBlank()) {

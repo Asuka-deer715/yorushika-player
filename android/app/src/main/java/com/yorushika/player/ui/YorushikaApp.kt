@@ -79,12 +79,6 @@ fun YorushikaApp(
     asyncNetwork: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
-    LaunchedEffect(controller) {
-        while (true) {
-            kotlinx.coroutines.delay(2500)
-            kotlinx.coroutines.withContext(Dispatchers.IO) { controller.pollRoom() }
-        }
-    }
     val context=LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(asyncNetwork){

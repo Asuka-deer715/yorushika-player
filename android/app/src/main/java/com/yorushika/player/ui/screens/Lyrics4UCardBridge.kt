@@ -9,9 +9,7 @@ import android.os.Looper
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,7 +32,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.yorushika.player.core.CardDesign
 import com.yorushika.player.core.CardDesignRenderer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +61,7 @@ data class Lyrics4UState(
     val title: String = "",
     val artist: String = "",
     val lyrics: String = "",
-    val parseMode: String = "single", // single | bilingual
+    val parseMode: String = "single", // single | bilingual | blocks
     val focusIndex: Int? = null,
     val showTrans: Boolean = true,
     val showRuby: Boolean = true,
@@ -72,6 +69,8 @@ data class Lyrics4UState(
     val showDate: Boolean = false,
     val showProgress: Boolean = false,
     val progress: Float? = null,
+    val positionMs: Long? = null,
+    val durationMs: Long? = null,
     val showQr: Boolean = false,
     val shareLink: String = "",
     val noteText: String = "",
@@ -99,11 +98,15 @@ internal fun buildLyrics4UStateJson(state: Lyrics4UState): String {
     val focusArr = JSONArray().apply {
         state.focusIndex?.takeIf { it >= 0 }?.let { put(it) }
     }
-    val progressRatio = state.progress?.coerceIn(0f, 1f)
-    val fakeDurationSec = 240
-    val curSec = progressRatio?.let { (it * fakeDurationSec).toInt() } ?: 0
-    val curClock = String.format(Locale.US, "%02d:%02d", curSec / 60, curSec % 60)
-    val durClock = String.format(Locale.US, "%02d:%02d", fakeDurationSec / 60, fakeDurationSec % 60)
+    val duration = state.durationMs?.takeIf { it > 0 }
+    val current = duration?.let { total -> state.positionMs?.coerceIn(0, total)
+        ?: state.progress?.coerceIn(0f, 1f)?.let { (it * total).toLong() } }
+    fun clock(ms: Long): String {
+        val seconds = ms / 1000
+        return String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+    }
+    val curClock = current?.let(::clock).orEmpty()
+    val durClock = duration?.let(::clock).orEmpty()
     val today = SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
 
     val extras = JSONObject().apply {
@@ -111,7 +114,7 @@ internal fun buildLyrics4UStateJson(state: Lyrics4UState): String {
         put("dateText", if (state.showDate) today else "")
         put("note", state.supportsNote && state.noteText.isNotBlank())
         put("noteText", state.noteText.trim())
-        put("progress", state.showProgress && progressRatio != null)
+        put("progress", state.showProgress && current != null)
         put("cur", curClock)
         put("dur", durClock)
         put("qr", state.supportsQr && state.showQr && state.shareLink.isNotBlank())
@@ -222,22 +225,13 @@ internal fun Lyrics4UCardPreview(
     val stateJson = remember(state) { buildLyrics4UStateJson(state) }
     val coverDataUrl = remember(coverBitmap) { bitmapToPngDataUrl(coverBitmap) }
 
-    val fallbackPreview by produceState<Bitmap?>(null, state, coverBitmap) {
-        if (renderedBitmap != null) return@produceState
+    val needsFallback = renderedBitmap == null
+    val fallbackPreview by produceState<Bitmap?>(null, state, coverBitmap, needsFallback) {
+        if (!needsFallback) return@produceState
         value = withContext(Dispatchers.Default) {
             runCatching {
                 CardDesignRenderer.render(
-                    CardDesign(
-                        title = state.title,
-                        artist = state.artist,
-                        text = state.lyrics,
-                        template = listOf("compact", "classic", "immersive", "depth", "quiet")
-                            .indexOf(state.template).coerceAtLeast(0),
-                        coverColors = state.useCoverColor,
-                        showDate = state.showDate,
-                        progress = if (state.showProgress) state.progress else null,
-                        showRuby = state.showRuby,
-                    ),
+                    state.toFallbackCardDesign(null),
                     coverBitmap,
                     480,
                 )
@@ -287,15 +281,7 @@ internal fun Lyrics4UCardPreview(
             factory = { ctx ->
                 WebView(ctx).apply {
                     setBackgroundColor(AndroidColor.TRANSPARENT)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.allowFileAccess = true
-                    settings.allowContentAccess = true
-                    @Suppress("DEPRECATION")
-                    settings.allowFileAccessFromFileURLs = true
-                    @Suppress("DEPRECATION")
-                    settings.allowUniversalAccessFromFileURLs = true
-                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                    configureOfflineAccess(domStorage = false)
                     addJavascriptInterface(
                         object {
                             @JavascriptInterface
@@ -329,16 +315,20 @@ internal fun Lyrics4UCardPreview(
 
                             @JavascriptInterface
                             fun onHostError(@Suppress("UNUSED_PARAMETER") message: String) {
-                                // 保持原生回退预览可见
+                                mainHandler.post { renderedBitmap = null }
                             }
                         },
                         "AndroidCardBridge",
                     )
                     webChromeClient = WebChromeClient()
-                    webViewClient = WebViewClient()
+                    webViewClient = OfflineRendererClient(ctx.applicationContext, OfflineRenderer.CARD, onError = {
+                        renderedBitmap = null
+                        hostReady = false
+                        exportController.ready = false
+                    })
                     exportController.webView = this
                     webViewRef = this
-                    loadUrl("file:///android_asset/card-generator/index.html")
+                    loadUrl(OfflineRenderer.CARD.entryUrl)
                 }
             },
         )

@@ -15,13 +15,11 @@ enum class ThemePreset(
     val subtitle: String,
     val previewColors: List<Long>,
     val isHiddenUntilUnlocked: Boolean = false,
-    val isDeprecated: Boolean = false,
 ) {
     RAIN_CAPPUCCINO(
         "Rain with Cappuccino",
         "浅色 · 奶咖雨雾",
         listOf(0xFFF7F0E5, 0xFFE5EEED, 0xFF86563B, 0xFF3E494B),
-        isDeprecated = true,
     ),
     PAPER_LIGHT(
         "暖白 · Paper",
@@ -47,13 +45,11 @@ enum class ThemePreset(
         "負け犬にアンコールはいらない",
         "浅色 · 复古胶片",
         listOf(0xFFF2ECE2, 0xFFE8DFD1, 0xFFA66336, 0xFF231C17),
-        isDeprecated = true,
     ),
     MANUSCRIPT(
         "原稿墨流 · 手书文字流",
         "浅色 · 素宣稿纸",
         listOf(0xFFDFD7D2, 0xFFEBE4E0, 0xFF8E4C5C, 0xFF24272C),
-        isDeprecated = true,
     ),
     TSUKI(
         "月を歩いている",
@@ -69,13 +65,12 @@ enum class ThemePreset(
     ;
 
     companion object {
-        val DEFAULT: ThemePreset = PAPER_LIGHT
+        val DEFAULT: ThemePreset = RAIN_CAPPUCCINO
 
         fun visibleEntries(theme451Unlocked: Boolean): List<ThemePreset> =
-            entries.filter { !it.isDeprecated && (!it.isHiddenUntilUnlocked || theme451Unlocked) }
+            entries.filter { !it.isHiddenUntilUnlocked || theme451Unlocked }
 
         fun normalize(preset: ThemePreset, theme451Unlocked: Boolean = true): ThemePreset = when {
-            preset.isDeprecated -> DEFAULT
             preset == FIRE_451 && !theme451Unlocked -> DEFAULT
             else -> preset
         }
@@ -476,6 +471,7 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val measuredPlaybackDurationMs: Long? = null,
     val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL,
     val themePreset: ThemePreset = ThemePreset.DEFAULT,
     val seekThumbPreset: SeekThumbPreset = SeekThumbPreset.DEFAULT_DOT,

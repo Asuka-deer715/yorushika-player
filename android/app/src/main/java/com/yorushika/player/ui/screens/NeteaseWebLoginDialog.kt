@@ -1,6 +1,7 @@
 package com.yorushika.player.ui.screens
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -31,7 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.yorushika.player.core.LocalAppStrings
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 internal fun extractNeteaseEssentialCookie(rawCookie: String?): String? {
     if (rawCookie.isNullOrBlank()) return null
@@ -50,31 +54,74 @@ internal fun extractNeteaseEssentialCookie(rawCookie: String?): String? {
     return map.entries.joinToString("; ") { (k, v) -> "$k=$v" }
 }
 
+private val loginCookieOrigins = listOf("https://music.163.com", "https://y.music.163.com")
+
+internal fun isNeteaseLoginUrl(uri: Uri): Boolean {
+    val host = uri.host?.lowercase() ?: return false
+    return uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1, 443) &&
+        (host == "music.163.com" || host.endsWith(".music.163.com") ||
+            host in setOf("passport.163.com", "reg.163.com", "id.163.com", "account.163.com", "login.163.com"))
+}
+
+private fun musicToken(cookie: String): String? = cookie.split(';')
+    .map { it.trim() }.firstOrNull { it.startsWith("MUSIC_U=") }?.substringAfter('=')
+
+private fun CookieManager.loginCookies(): List<String> = loginCookieOrigins
+    .mapNotNull { extractNeteaseEssentialCookie(getCookie(it)) }
+
+private suspend fun CookieManager.expireLoginCookies() {
+    for (origin in loginCookieOrigins) {
+        for (name in listOf("MUSIC_U", "MUSIC_A", "__csrf")) {
+            for (domain in listOf("", "; Domain=.music.163.com", "; Domain=.163.com")) {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    setCookie(origin, "$name=; Max-Age=0; Path=/$domain") {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                }
+            }
+        }
+    }
+    flush()
+}
+
 /**
  * 对齐 PC 端 netease-web-login.cjs 的网易云官网登录弹窗：
  * 支持手机号验证码 / 密码 / 扫码在官方页面登录，自动读取 MUSIC_U Cookie 后关闭。
  */
 @SuppressLint("SetJavaScriptEnabled")
+@Suppress("DEPRECATION")
 @Composable
 internal fun NeteaseWebLoginDialog(
     onCookieCaptured: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var captured by remember { mutableStateOf(false) }
+    var existingAccountCookie by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    LaunchedEffect(Unit) {
+    fun capture(cookie: String) {
+        if (captured) return
+        captured = true
+        onCookieCaptured(cookie)
+    }
+
+    LaunchedEffect(webViewRef) {
+        val webView = webViewRef ?: return@LaunchedEffect
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
+        val oldTokens = cm.loginCookies().mapNotNull(::musicToken).toSet()
+        cm.expireLoginCookies()
+        webView.loadUrl("https://y.music.163.com/m/login")
         while (!captured) {
             delay(1200L)
-            val cookie = extractNeteaseEssentialCookie(cm.getCookie("https://music.163.com"))
-                ?: extractNeteaseEssentialCookie(cm.getCookie("https://y.music.163.com"))
-            if (cookie != null) {
-                captured = true
-                onCookieCaptured(cookie)
+            val cookies = cm.loginCookies()
+            val fresh = cookies.firstOrNull { musicToken(it) !in oldTokens }
+            if (fresh != null) {
+                capture(fresh)
                 break
             }
+            existingAccountCookie = cookies.firstOrNull()
         }
     }
 
@@ -110,14 +157,18 @@ internal fun NeteaseWebLoginDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("网易云官网登录", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.studio.neteaseWebLogin, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "登录成功后自动同步账号（支持验证码 / 密码 / 扫码）",
+                            strings.studio.neteaseWebLoginHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = onDismiss) { Text("关闭") }
+                    TextButton(onClick = onDismiss) { Text(strings.close) }
+                }
+
+                existingAccountCookie?.let { cookie ->
+                    TextButton(onClick = { capture(cookie) }) { Text(strings.studio.neteaseUseCurrentAccount) }
                 }
 
                 AndroidView(
@@ -129,6 +180,11 @@ internal fun NeteaseWebLoginDialog(
                             val cm = CookieManager.getInstance()
                             cm.setAcceptCookie(true)
                             cm.setAcceptThirdPartyCookies(this, true)
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.allowFileAccessFromFileURLs = false
+                            settings.allowUniversalAccessFromFileURLs = false
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.cacheMode = WebSettings.LOAD_DEFAULT
@@ -140,16 +196,11 @@ internal fun NeteaseWebLoginDialog(
                                     view: WebView?,
                                     request: WebResourceRequest?,
                                 ): Boolean {
-                                    val url = request?.url ?: return false
-                                    val host = url.host.orEmpty()
-                                    if (url.scheme == "https" && (host.endsWith("163.com") || host.endsWith("126.net"))) {
-                                        return false
-                                    }
-                                    return true
+                                    val navigation = request ?: return true
+                                    return navigation.isForMainFrame && !isNeteaseLoginUrl(navigation.url)
                                 }
                             }
                             webViewRef = this
-                            loadUrl("https://y.music.163.com/m/login")
                         }
                     },
                 )
