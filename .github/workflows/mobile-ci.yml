@@ -40,7 +40,18 @@ jobs:
           echo "$ANDROID_SDK_ROOT/emulator" >> "$GITHUB_PATH"
       - name: Unit tests and APK
         working-directory: android
-        run: gradle --no-daemon testDebugUnitTest assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+              exit 0
+            fi
+            if ! grep -q 'Received status code 429 from server' "$RUNNER_TEMP/gradle-build.log" || [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 60))"
+          done
       - name: Prepare Android test APK
         shell: bash
         run: |
@@ -102,7 +113,7 @@ jobs:
 
   ios:
     name: iPhone and iPad tests and unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     defaults:
       run:
@@ -126,7 +137,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/yorushika-device" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/yorushika-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           APP="$RUNNER_TEMP/yorushika-device/Build/Products/Release-iphoneos/YorushikaPlayer.app"
           test -d "$APP"
           EXEC=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
@@ -151,7 +162,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
           APP="$RUNNER_TEMP/yorushika-sim/Build/Products/Debug-iphonesimulator/YorushikaPlayer.app"
           test -d "$APP"
           ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
