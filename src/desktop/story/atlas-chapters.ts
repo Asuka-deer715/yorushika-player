@@ -38,7 +38,7 @@ export function chapterPage(key: StoryChapterKey, pages: readonly AtlasPage[], s
 export function readableEchoes(
   page: AtlasPage, pages: readonly AtlasPage[], state: ReturnType<typeof loadStoryUnlockState>, preview: boolean,
 ) {
-  const readable = ({ chapterKey }: AtlasPage) => chapterKey && (preview || canReadChapter(state, chapterKey));
+  const readable = ({ chapterKey }: AtlasPage) => !chapterKey || preview || canReadChapter(state, chapterKey);
   if (!readable(page)) return [];
   return songEchoes(page, pages).filter(link => readable(link.target));
 }

@@ -250,7 +250,7 @@ test('图录、呼应曲和放大视图共用本地画稿，备用 SVG 引用互
       art.add(createHash('sha256').update(data).digest('hex'));
     }
   }
-  assert.equal(art.size, 67);
+  assert.equal(art.size, 69);
   assert.equal(images.size, exhibition().length);
 });
 
@@ -271,9 +271,9 @@ test('图录涵盖全部发行，十一张唱片的 39 节可直达封面曲和�
   const pages = exhibition();
   const stories = pages.filter(page => page.chapterKey);
   const appendix = pages.filter(page => page.chapterKey === undefined);
-  assert.equal(pages.length, 220);
+  assert.equal(pages.length, 222);
   assert.equal(stories.length, 154);
-  assert.equal(appendix.length, 66);
+  assert.equal(appendix.length, 68);
   assert.equal(new Set(stories.map(page => page.album.id)).size, 11);
   for (const page of pages) {
     assert.ok(hasSongAtlas(page.album.id, page.track), page.track);
@@ -799,7 +799,7 @@ test('曲名与出处指向同一首歌，画集和书信的延伸材料不互�
   assert.ok(refs['second-person'].some(r => r.url === 'https://ototoy.jp/feature/2026030402/1'));
 });
 
-test('28 组呼应在四种语言下双向可达，出处、版本和方向正确，每侧最多一条', async context => {
+test('29 组呼应在四种语言下双向可达，出处、版本和方向正确，每侧最多一条', async context => {
   const values = storage(context);
   const { echoes } = await import('../dist/browser/desktop/story/song-echoes.js');
   const { series } = await import('../dist/browser/desktop/story/story-volumes.js');
@@ -807,9 +807,9 @@ test('28 组呼应在四种语言下双向可达，出处、版本和方向正�
   const id = p => p.album.id + ':' + (p.index + 1);
   const story = p => series.find(group => group.some(album => album.id === p.album.id));
   const state = { chapters: {}, keepsakes: {} };
-  assert.equal(echoes.length, 28);
+  assert.equal(echoes.length, 29);
   const pairs = new Set(echoes.flatMap(([a, b]) => [a + '>' + b, b + '>' + a]));
-  assert.equal(pairs.size, 56);
+  assert.equal(pairs.size, 58);
   for (const locale of ['zh-CN', 'zh-TW', 'ja', 'en']) {
     values.set('desktop-language', locale);
     const seen = new Set();
@@ -847,6 +847,11 @@ test('呼应须两端都可读，预览可跨锁定章节但不修改存档，�
     const state = { chapters: {}, keepsakes: {} };
     const linked = (p, q, preview = false) => readableEchoes(p, pages, state, preview).some(e => e.target === q);
     assert.equal(linked(a, b, true), true, from);
+    if (!a.chapterKey && !b.chapterKey) {
+      assert.deepEqual([from,to], ['collab-n-unravel:1','collab-band-unravel:1']);
+      assert.ok(linked(a,b) && linked(b,a));
+      continue;
+    }
     assert.equal(linked(a, b), false, from);
     assert.equal(linked(b, a), false, to);
     state.chapters[a.chapterKey] = { songTitle: a.track, unlockedAt: '2026.09.01' };

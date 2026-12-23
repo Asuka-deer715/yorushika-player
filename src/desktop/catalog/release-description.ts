@@ -106,6 +106,8 @@ const descriptions: Record<string, string> = {
   'nbuna-Silence feat. Sarah Furukawa': 'n-buna 邀请 Sarah Furukawa 献唱的个人数字单曲，以克制的器乐铺陈与英文人声营造出静谧空灵的氛围。',
   'collab-n-Silence feat. Sarah Furukawa': 'n-buna 邀请 Sarah Furukawa 献唱的合作单曲，以克制的器乐铺陈与英文人声营造出静谧空灵的氛围。',
   'collab-band-uresansan': 'ヨルシカ为摇滚乐队 クリープハイプ（CreepHyp）致敬专辑《もしも生まれ変わったならそっとこんな声になって》录制的翻唱曲目。',
+  'collab-band-shadow': '井上陽水出道五十周年致敬专辑的开场曲，由 n-buna 编曲、ヨルシカ演奏并演唱。',
+  'collab-band-unravel': 'ヨルシカ为 TK from 凛として時雨 十五周年致敬专辑《Tribute to Khaos》录制的翻唱，同日发行单曲。',
   'collab-band-darma': 'ヨルシカ为 RADWIMPS 致敬专辑《Dear Jubilee -RADWIMPS TRIBUTE-》录制的翻唱曲目。',
 };
 
@@ -124,6 +126,8 @@ const appleMusicUrls: Record<string, string> = {
   'band-あぶく': 'https://music.apple.com/album/1889425900',
   'band-茜': 'https://music.apple.com/album/1869557597',
   'band-斜陽': 'https://music.apple.com/album/1684164647',
+  'collab-band-shadow': 'https://music.apple.com/album/1488299767?i=1488299770',
+  'collab-band-unravel': 'https://music.apple.com/album/6850084964?i=6850084967',
   'collab-band-uresansan': 'https://music.apple.com/album/1763788599',
   'nbuna-Silence feat. Sarah Furukawa': 'https://music.apple.com/album/1674453272',
   'collab-n-Silence feat. Sarah Furukawa': 'https://music.apple.com/album/1674453272',

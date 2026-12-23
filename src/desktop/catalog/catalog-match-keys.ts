@@ -1,3 +1,4 @@
+import type { CatalogTags } from '../../shared/library.js';
 import { titleAliases, catalogCharacterKey } from '../../shared/song-aliases.js';
 import { toTraditional } from '../localization/i18n.js';
 import { artistTerms, albumTerms } from '../search/catalog-terms.js';
@@ -54,13 +55,27 @@ const editionNote = /\b(?:instrumental|inst|karaoke|off[\s-]*vocal|live|demo|rem
 export const hasEditionNote = (input: string) => editionNote.test(input.normalize('NFKC'));
 const stripEp = (value: string) => value.normalize('NFKC').trim().replace(/\s*(?:[-–—:]\s*|\s+|\(\s*)EP\)?\s*$/iu, '');
 
+// Only full album tags can restore a shortened track title. Never expand bare filenames.
+const exhibitionRemix = 'unravel (n-buna from ヨルシカ Remix Exhibition edit)';
+const lucaSoundtrack = 'あの夏のルカ (オリジナル・サウンドトラック)';
+const lucaSong = '少年時代 (あの夏のルカ ver.)';
+export function taggedTitle({title,album,artist}: CatalogTags) {
+ if (nameKey(title)==='unravel' && nameKey(album)===nameKey(exhibitionRemix) &&
+     artistSignature(artist)===artistSignature('TK from 凛として時雨')) return exhibitionRemix;
+ if (nameKey(title)==='少年時代' && nameKey(album)===nameKey(lucaSoundtrack) &&
+     artistSignature(artist)===artistSignature('suis')) return lucaSong;
+ return title;
+}
+
 const songKeyForSingle=(release:Release)=>nameKey(release.name)===nameKey(release.tracks[0]??'');
 export function albumKeys(release: Release) {
  const published = release.album ?? release.name;
+ if(release.id==='collab-band-unravel') return {direct:nameKeys(published),aliases:['unravel','unravel - Single'].flatMap(nameKeys)};
  if(release.advanceSingleOf) return {direct:nameKeys(published),aliases:nameKeys(release.name)};
  return {
   direct: nameKeys(published),
   aliases: !release.album || release.album === release.name ? [
+   ...(release.id==='suis-'+lucaSong ? [lucaSoundtrack] : []),
    ...(albumTerms[release.id] ?? []),
    ...(release.tracks.length===1 && songKeyForSingle(release) ? titleAliases(release.name).flatMap(name=>[name,name+' - Single']) : []),
   ].flatMap(nameKeys) : [],
@@ -68,7 +83,7 @@ export function albumKeys(release: Release) {
 }
 
 export function matchedAlbumRank(alias: {direct: string[]; aliases: string[]}, title: string) {
- if (hasEditionNote(title)) return 0;
+ if (hasEditionNote(title) && nameKey(title)!==nameKey(exhibitionRemix)) return 0;
  const keys = nameKeys(stripEp(title));
  return intersects(keys, alias.direct) ? 2 : intersects(keys, alias.aliases) ? 1 : 0;
 }

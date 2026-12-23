@@ -2,7 +2,7 @@ import { localRecording } from '../../shared/media-name.js';
 import type { CatalogAssignment } from '../../shared/collection.js';
 import type { CatalogTags, MediaRecord } from '../../shared/library.js';
 import { releases, type Release } from './catalog-data.js';
-import { albumKeys, artistSignature, exactTitleRank, matchedAlbumRank, preparedSourceTitle, preparedTrackTitle, prefixTitleRank, releaseArtist } from './catalog-match-keys.js';
+import { taggedTitle, albumKeys, artistSignature, exactTitleRank, matchedAlbumRank, preparedSourceTitle, preparedTrackTitle, prefixTitleRank, releaseArtist } from './catalog-match-keys.js';
 
 export type TaggedTarget = { releaseId: string; track: string };
 type MatchFailure = 'artist' | 'album' | 'title' | 'ambiguous';
@@ -68,7 +68,7 @@ function taggedResolution(tags:CatalogTags,index:CatalogIndex):Resolution {
  const edition=published.filter(item=>item.rank===strongest).map(item=>item.entry);
  // Do not let an apparent filename override a contradictory credited album.
  if (!edition.length) return noMatch('album');
- const inAlbum=resolveTitle(edition,tags.title);
+ const inAlbum=resolveTitle(edition,taggedTitle(tags));
  if (inAlbum.target || inAlbum.reason!=='title') return inAlbum;
  const elsewhere=resolveTitle(entries,tags.title);
  return elsewhere.target || elsewhere.reason==='ambiguous' ? noMatch('album') : inAlbum;

@@ -24,6 +24,8 @@ const verifiedCollaborations:Release[]=[
  {id:'collab-n-eien',name:'永遠はきらい',date:'2019-07-10',category:'collab-n',artist:'上白石萌音',tracks:['永遠はきらい'],credit:'上白石萌音 · 作曲、编曲',source:'https://yorushika.com/news/detail/10598'},
  // 演唱者与 Remix 制作者分开：在线匹配必须使用 TK 的艺人身份。
  {id:'collab-n-unravel',name:'unravel (n-buna from ヨルシカ Remix Exhibition edit)',date:'2021-02-10',category:'collab-n',artist:'TK from 凛として時雨',tracks:['unravel (n-buna from ヨルシカ Remix Exhibition edit)'],credit:'TK from 凛として時雨 · n-buna Remix',source:'https://yorushika.com/news/detail/11242'},
+ {id:'collab-band-shadow',name:'Make-up Shadow',date:'2019-11-27',category:'band',artist:'ヨルシカ',album:'井上陽水トリビュート',tracks:['Make-up Shadow'],credit:'井上陽水 · 致敬专辑',source:'https://yorushika.com/news/detail/43'},
+ {id:'collab-band-unravel',name:'unravel',date:'2026-12-23',category:'band',artist:'ヨルシカ',album:'Tribute to Khaos',tracks:['unravel'],credit:'TK from 凛として時雨 · 致敬专辑',source:'https://yorushika.com/news/detail/11851'},
  {id:'collab-band-uresansan',name:'憂、燦々',date:'2024-08-28',category:'band',artist:'ヨルシカ',album:'もしも生まれ変わったならそっとこんな声になって',tracks:['憂、燦々'],credit:'クリープハイプ · 致敬专辑',source:'https://www.creephyp.com/news/detail/108060'},
  {id:'collab-band-darma',name:'DARMA GRAND PRIX',date:'2025-11-19',category:'band',artist:'ヨルシカ',album:'Dear Jubilee -RADWIMPS TRIBUTE-',tracks:['DARMA GRAND PRIX'],credit:'RADWIMPS · 致敬专辑',source:'https://yorushika.com/news/detail/11733'}
 ];
