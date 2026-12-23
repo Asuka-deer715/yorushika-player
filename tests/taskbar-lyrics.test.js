@@ -10,8 +10,8 @@ test('taskbar lyrics pill docks at bottom-left inside Windows taskbar height and
     bounds: { x: 0, y: 0, width: 1920, height: 1080 },
     workArea: { x: 0, y: 0, width: 1920, height: 1032 }, // 48px 任务栏
   };
-  const pill = computeTaskbarBounds(display, false);
-  const card = computeTaskbarBounds(display, true);
+  const pill = computeTaskbarBounds(display, false, 'win32');
+  const card = computeTaskbarBounds(display, true, 'win32');
   assert.equal(pill.x, 14);
   assert.equal(card.x, 14);
   assert.equal(pill.height, 42);
@@ -26,7 +26,21 @@ test('taskbar lyrics falls back to floating above bottom edge when taskbar auto-
     bounds: { x: 0, y: 0, width: 1440, height: 900 },
     workArea: { x: 0, y: 0, width: 1440, height: 900 },
   };
-  const pill = computeTaskbarBounds(display, false);
+  const pill = computeTaskbarBounds(display, false, 'win32');
   assert.equal(pill.height, 40);
   assert.equal(pill.y + pill.height, 890);
+});
+
+test('macOS keeps lyrics above the Dock and anchors both sizes to the visible desktop', () => {
+  for (const workArea of [
+    { x: 0, y: 34, width: 1470, height: 856 },
+    { x: 64, y: 34, width: 1406, height: 922 },
+  ]) {
+    const display = { bounds: { x: 0, y: 0, width: 1470, height: 956 }, workArea };
+    for (const expanded of [false, true]) {
+      const rect = computeTaskbarBounds(display, expanded, 'darwin');
+      assert.equal(rect.x, workArea.x + 14);
+      assert.equal(rect.y + rect.height, workArea.y + workArea.height - 10);
+    }
+  }
 });

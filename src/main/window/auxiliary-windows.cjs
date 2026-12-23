@@ -11,8 +11,9 @@ const TASKBAR_CARD_WIDTH=520;
 const TASKBAR_EXPANDED_HEIGHT=272;
 
 /** 计算主屏底部任务栏歌词胶囊与上弹卡片的屏幕坐标，使底边始终稳稳贴合任务栏。 */
-function computeTaskbarBounds(display, expanded=false){
- const bounds=display?.bounds||{x:0,y:0,width:1280,height:720};
+function computeTaskbarBounds(display, expanded=false, platform=process.platform){
+ // macOS 的 Dock 可能停靠在底部或侧边，两个状态都应锚定可用桌面。
+ const bounds=(platform==='darwin' && display?.workArea)||display?.bounds||{x:0,y:0,width:1280,height:720};
  const workArea=display?.workArea||bounds;
  const bottomBar=Math.max(0,(bounds.y+bounds.height)-(workArea.y+workArea.height));
  const pillHeight=bottomBar>=36?Math.min(42,Math.max(34,bottomBar-6)):40;
