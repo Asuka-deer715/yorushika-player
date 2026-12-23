@@ -121,26 +121,6 @@ jobs:
         run: swift test
       - name: Generate Xcode project
         run: xcodegen generate
-      - name: Build and launch on iPhone and iPad simulators
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" CODE_SIGNING_ALLOWED=NO build
-          APP="$RUNNER_TEMP/yorushika-sim/Build/Products/Debug-iphonesimulator/YorushikaPlayer.app"
-          test -d "$APP"
-          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/yorushika-devices.json"
-          for FAMILY in iPhone iPad; do
-            UDID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; family=sys.argv[2]; print(next(x["udid"] for runtime,items in reversed(list(d.items())) if "iOS" in runtime for x in items if x["name"].startswith(family) and x.get("isAvailable", False)))' "$RUNNER_TEMP/yorushika-devices.json" "$FAMILY")
-            xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl install "$UDID" "$APP"
-            xcrun simctl launch "$UDID" "$ID"
-            sleep 5
-            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/yorushika-$FAMILY.png"
-            xcrun simctl terminate "$UDID" "$ID"
-            xcrun simctl shutdown "$UDID"
-          done
       - name: Build unsigned iPhone and iPad device IPA
         shell: bash
         run: |
@@ -149,8 +129,8 @@ jobs:
           APP="$RUNNER_TEMP/yorushika-device/Build/Products/Release-iphoneos/YorushikaPlayer.app"
           test -d "$APP"
           EXEC=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
-          xcrun lipo -verify_arch arm64 "$APP/$EXEC"
-          xcrun vtool -show-build "$APP/$EXEC" | grep -E 'platform IOS$'
+          xcrun lipo "$APP/$EXEC" -verify_arch arm64
+          xcrun vtool -show-build "$APP/$EXEC" | grep -E '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$'
           DEST="$GITHUB_WORKSPACE/mobile-artifacts"
           mkdir -p "$DEST" "$RUNNER_TEMP/yorushika-ipa/Payload"
           ditto "$APP" "$RUNNER_TEMP/yorushika-ipa/Payload/YorushikaPlayer.app"
@@ -166,6 +146,26 @@ jobs:
           path: mobile-artifacts/
           if-no-files-found: error
           retention-days: 30
+      - name: Build and launch on iPhone and iPad simulators
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          APP="$RUNNER_TEMP/yorushika-sim/Build/Products/Debug-iphonesimulator/YorushikaPlayer.app"
+          test -d "$APP"
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/yorushika-devices.json"
+          for FAMILY in iPhone iPad; do
+            UDID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; family=sys.argv[2]; print(next(x["udid"] for runtime,items in reversed(list(d.items())) if "iOS" in runtime for x in items if x["name"].startswith(family) and x.get("isAvailable", False)))' "$RUNNER_TEMP/yorushika-devices.json" "$FAMILY")
+            xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl install "$UDID" "$APP"
+            xcrun simctl launch "$UDID" "$ID"
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/yorushika-$FAMILY.png"
+            xcrun simctl terminate "$UDID" "$ID"
+            xcrun simctl shutdown "$UDID"
+          done
       - name: Upload simulator smoke screenshots
         if: always()
         uses: actions/upload-artifact@v4
