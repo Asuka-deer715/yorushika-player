@@ -18,12 +18,17 @@ data class CreativeState(
     val filmPhotos:List<String> = emptyList(),
     val moonWalked:Set<String> = emptySet(),
     val playlistOrder: List<String> = emptyList(),
+    val desktopLyricsEnabled: Boolean = false,
+    val desktopLyricsLocked: Boolean = false,
+    val desktopLyricsShowTranslation: Boolean = true,
+    val desktopLyricsYRatio: Float = 0.14f,
 ) {
     fun encode() = JSONObject().apply {
         put("stories",JSONArray(stories.map { JSONObject().put("id",it.id).put("title",it.title).put("body",it.body).put("image",it.image).put("clipTrackId",it.clipTrackId).put("clipStartMs",it.clipStartMs) }))
         put("colors",JSONArray(colors));put("lyricSizes",JSONArray(lyricSizes));put("highlight",highlight)
         put("vertical",vertical);put("titleLanguage",titleLanguage);put("playlistView",playlistView)
         put("videoCategories",JSONObject(videoCategories));put("videoTitles",JSONObject(videoTitles));put("reduceMotion",reduceMotion);put("filmPhotos",JSONArray(filmPhotos));put("moonWalked",JSONArray(moonWalked.toList()));put("playlistOrder",JSONArray(playlistOrder))
+        put("desktopLyricsEnabled",desktopLyricsEnabled);put("desktopLyricsLocked",desktopLyricsLocked);put("desktopLyricsShowTranslation",desktopLyricsShowTranslation);put("desktopLyricsYRatio",desktopLyricsYRatio.toDouble())
     }.toString()
     companion object {
         fun decode(raw:String):CreativeState = runCatching {
@@ -42,7 +47,11 @@ data class CreativeState(
                 categories.keys().asSequence().associateWith{categories.optInt(it)},titles.keys().asSequence().associateWith{titles.optString(it)},obj.optBoolean("reduceMotion"),
                 obj.optJSONArray("filmPhotos")?.let{arr-> (0 until arr.length()).map{arr.optString(it)}}?:emptyList(),
                 obj.optJSONArray("moonWalked")?.let{arr->(0 until arr.length()).map{arr.optString(it)}.toSet()}?:emptySet(),
-                obj.optJSONArray("playlistOrder")?.let{arr->(0 until arr.length()).map{arr.optString(it)}}?:emptyList())
+                obj.optJSONArray("playlistOrder")?.let{arr->(0 until arr.length()).map{arr.optString(it)}}?:emptyList(),
+                desktopLyricsEnabled = obj.optBoolean("desktopLyricsEnabled", false),
+                desktopLyricsLocked = obj.optBoolean("desktopLyricsLocked", false),
+                desktopLyricsShowTranslation = obj.optBoolean("desktopLyricsShowTranslation", true),
+                desktopLyricsYRatio = obj.optDouble("desktopLyricsYRatio", 0.14).toFloat().coerceIn(0.05f, 0.85f))
         }.getOrDefault(CreativeState())
     }
 }

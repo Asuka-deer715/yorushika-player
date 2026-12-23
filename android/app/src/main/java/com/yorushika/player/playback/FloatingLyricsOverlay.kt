@@ -1,0 +1,312 @@
+package com.yorushika.player.playback
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.yorushika.player.core.AppLanguage
+import com.yorushika.player.core.AppStringsCatalog
+import com.yorushika.player.core.LyricsParser
+import com.yorushika.player.core.PlayerUiState
+import kotlin.math.roundToInt
+
+data class FloatingLyricSnapshot(
+    val primaryText: String,
+    val translationText: String,
+    val locked: Boolean,
+    val yRatio: Float,
+    val language: AppLanguage = AppLanguage.ZH_CN,
+)
+
+fun resolveFloatingLyricSnapshot(state: PlayerUiState): FloatingLyricSnapshot? {
+    if (!state.creative.desktopLyricsEnabled) return null
+    val lyrics = state.currentLyrics
+    val activeIdx = lyrics?.let { LyricsParser.activeLineIndex(it.lines, state.positionMs, it.offsetMs) } ?: -1
+    val primary = if (lyrics != null && activeIdx >= 0) {
+        lyrics.lines.getOrNull(activeIdx)?.text?.trim().orEmpty()
+    } else {
+        state.currentTrack?.title?.trim().orEmpty()
+    }
+    if (primary.isEmpty()) return null
+    val translation = if (
+        lyrics != null &&
+        activeIdx >= 0 &&
+        state.creative.desktopLyricsShowTranslation
+    ) {
+        val lineTime = lyrics.lines.getOrNull(activeIdx)?.timeMs
+        LyricsParser.findMatchedText(lyrics.translationLines, lineTime, activeIdx)?.trim().orEmpty()
+    } else {
+        ""
+    }
+    return FloatingLyricSnapshot(
+        primaryText = primary,
+        translationText = translation,
+        locked = state.creative.desktopLyricsLocked,
+        yRatio = state.creative.desktopLyricsYRatio.coerceIn(0.05f, 0.85f),
+        language = state.appLanguage,
+    )
+}
+
+internal fun floatingLyricsWindowAlpha(locked: Boolean, maxObscuringOpacity: Float): Float =
+    if (locked) maxObscuringOpacity.coerceIn(0f, 1f) else 1f
+
+fun canDrawFloatingLyrics(context: Context): Boolean {
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+}
+
+fun openOverlayPermissionSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+fun openAppDetailsSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+/**
+ * Android 系统级悬浮桌面歌词窗口：
+ * - 基于 WindowManager TYPE_APPLICATION_OVERLAY，支持跨应用悬浮展示；
+ * - 未锁定时可上下拖动定位，带快捷「锁 / 关」按钮；
+ * - 锁定后自动切换 FLAG_NOT_TOUCHABLE 透传点击，避免误触其他应用。
+ */
+class FloatingLyricsOverlay(
+    private val context: Context,
+    private val onToggleLock: () -> Unit,
+    private val onDismiss: () -> Unit,
+    private val onPositionChanged: (Float) -> Unit,
+) {
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+    private var rootView: LinearLayout? = null
+    private var primaryView: TextView? = null
+    private var translationView: TextView? = null
+    private var controlsRow: LinearLayout? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private var lastLocked: Boolean? = null
+    private var lastSnapshot: FloatingLyricSnapshot? = null
+    private var dragging = false
+    private var lockButton: TextView? = null
+    private var closeButton: TextView? = null
+
+    private fun windowAlpha(locked: Boolean): Float {
+        val maxOpacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch ?: 0.8f
+        } else 1f
+        return floatingLyricsWindowAlpha(locked, maxOpacity)
+    }
+
+    fun render(snapshot: FloatingLyricSnapshot?) {
+        if (snapshot == null || !canDrawFloatingLyrics(context)) {
+            hide()
+            return
+        }
+        val wm = windowManager ?: return
+        if (rootView == null) {
+            attach(wm, snapshot)
+        }
+        if (rootView == null || lastSnapshot == snapshot) return
+        val strings = AppStringsCatalog.forLanguage(snapshot.language)
+        lockButton?.contentDescription = strings.studio.desktopLyricsLock
+        closeButton?.contentDescription = strings.studio.desktopLyricsHide
+        primaryView?.text = snapshot.primaryText
+        translationView?.apply {
+            if (snapshot.translationText.isNotEmpty()) {
+                text = snapshot.translationText
+                visibility = View.VISIBLE
+            } else {
+                visibility = View.GONE
+            }
+        }
+        controlsRow?.visibility = if (snapshot.locked) View.GONE else View.VISIBLE
+        if (lastLocked != snapshot.locked) {
+            lastLocked = snapshot.locked
+            layoutParams?.let { params ->
+                params.flags = buildFlags(snapshot.locked)
+                params.alpha = windowAlpha(snapshot.locked)
+            }
+        }
+        layoutParams?.let { params ->
+            if (!dragging && lastSnapshot?.yRatio != snapshot.yRatio) {
+                params.y = (context.resources.displayMetrics.heightPixels * snapshot.yRatio).roundToInt()
+            }
+            runCatching { wm.updateViewLayout(rootView, params) }
+        }
+        lastSnapshot = snapshot
+    }
+
+    fun hide() {
+        val wm = windowManager ?: return
+        val view = rootView ?: return
+        runCatching { wm.removeViewImmediate(view) }
+        rootView = null
+        primaryView = null
+        translationView = null
+        controlsRow = null
+        layoutParams = null
+        lastLocked = null
+        lastSnapshot = null
+        dragging = false
+        lockButton = null
+        closeButton = null
+    }
+
+    private fun buildFlags(locked: Boolean): Int {
+        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        return if (locked) base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else base
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics)
+            .roundToInt()
+
+    private fun attach(wm: WindowManager, initial: FloatingLyricSnapshot) {
+        val displayHeight = context.resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            buildFlags(initial.locked),
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            alpha = windowAlpha(initial.locked)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (displayHeight * initial.yRatio).roundToInt()
+        }
+
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(9), dp(14), dp(9))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#CC191D24"))
+                setStroke(dp(1), Color.parseColor("#33EEEAE3"))
+            }
+        }
+
+        val textColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        val primary = TextView(context).apply {
+            setTextColor(Color.parseColor("#F6F2EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            minWidth = dp(220)
+            maxWidth = (context.resources.displayMetrics.widthPixels * 0.72f).roundToInt()
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        val translation = TextView(context).apply {
+            setTextColor(Color.parseColor("#C8C3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (context.resources.displayMetrics.widthPixels * 0.72f).roundToInt()
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(2), 0, 0)
+        }
+
+        textColumn.addView(primary)
+        textColumn.addView(translation)
+
+        val actions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+
+        val lockBtn = TextView(context).apply {
+            text = "🔒"
+            setTextColor(Color.parseColor("#D8C7A8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setOnClickListener { onToggleLock() }
+        }
+
+        val closeBtn = TextView(context).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#B8B4AC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(6), dp(4), dp(4), dp(4))
+            setOnClickListener { onDismiss() }
+        }
+
+        actions.addView(lockBtn)
+        actions.addView(closeBtn)
+
+        container.addView(textColumn)
+        container.addView(actions)
+
+        var startY = 0
+        var touchStartY = 0f
+        textColumn.setOnTouchListener { view, event ->
+            if (lastLocked == true) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startY = params.y
+                    touchStartY = event.rawY
+                    dragging = true
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val delta = (event.rawY - touchStartY).roundToInt()
+                    params.y = (startY + delta).coerceIn(dp(24), (displayHeight * 0.85f).roundToInt())
+                    runCatching { wm.updateViewLayout(container, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val ratio = (params.y.toFloat() / displayHeight.toFloat()).coerceIn(0.05f, 0.85f)
+                    dragging = false
+                    onPositionChanged(ratio)
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    params.y = startY
+                    runCatching { wm.updateViewLayout(container, params) }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        runCatching {
+            wm.addView(container, params)
+            rootView = container
+            primaryView = primary
+            translationView = translation
+            controlsRow = actions
+            lockButton = lockBtn
+            closeButton = closeBtn
+            layoutParams = params
+            lastLocked = initial.locked
+        }
+    }
+}

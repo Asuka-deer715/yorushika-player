@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
@@ -191,8 +192,44 @@ fun HomeScreen(
                         )
                     }
                 }
-                IconButton({ onOpenSecondary(SecondaryDestination.SEARCH) }, Modifier.testTag("home_search")) {
-                    Icon(Icons.Rounded.Search, strings.homeSearchLabel)
+                val anyOnlineConnected = state.onlineAccounts.values.any { it.connected }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenSecondary(SecondaryDestination.ONLINE) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("home_open_online"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = strings.onlineSources,
+                            tint = if (anyOnlineConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = strings.studio.onlineShort,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (anyOnlineConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        if (anyOnlineConnected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    }
+                    IconButton({ onOpenSecondary(SecondaryDestination.SEARCH) }, Modifier.testTag("home_search")) {
+                        Icon(Icons.Rounded.Search, strings.homeSearchLabel)
+                    }
                 }
             }
         }
@@ -390,7 +427,7 @@ fun HomeScreen(
                 ) {
                     Surface(
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { onOpenSecondary(SecondaryDestination.MV) }
                             .testTag("home_open_mv"),
@@ -403,26 +440,6 @@ fun HomeScreen(
                                 "${state.mvItems.size} ${strings.unitVideos}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onOpenSecondary(SecondaryDestination.ONLINE) }
-                            .testTag("home_open_online"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(strings.onlineSources, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                            Text(
-                                state.sourcePriority.joinToString("·") { strings.platformShortLabel(it) },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

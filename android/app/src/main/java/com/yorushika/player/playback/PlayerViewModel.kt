@@ -156,11 +156,7 @@ class PlayerController(
             repository.saveTheme451Unlocked(true)
         }
         val savedTheme = repository.loadThemePreset()
-        val effectiveTheme = if (savedTheme == ThemePreset.FIRE_451 && !theme451Unlocked) {
-            ThemePreset.RAIN_CAPPUCCINO
-        } else {
-            savedTheme
-        }
+        val effectiveTheme = ThemePreset.normalize(savedTheme, theme451Unlocked)
         val (seekPlayedHex, seekRemainingHex) = repository.loadSeekCustomColors()
         return PlayerUiState(
             tracks = tracks,
@@ -399,6 +395,7 @@ class PlayerController(
                 nowPlayingOpen = !removedActive && current.nowPlayingOpen,
                 queueIds = current.queueIds.filterNot { it in trackIds },
                 currentTrackId = if (removedActive) null else current.currentTrackId,
+                measuredPlaybackDurationMs = if (removedActive) null else current.measuredPlaybackDurationMs,
                 isPlaying = if (removedActive) false else current.isPlaying,
                 currentLyrics = if (removedActive) null else current.currentLyrics,
                 statusMessage = strings.libraryRemoved(trackIds.size),
@@ -1048,6 +1045,7 @@ class PlayerController(
                 isPlaying = true,
                 positionMs = startPositionMs,
                 durationMs = if (track.durationMs > 0L) track.durationMs else 240_000L,
+                measuredPlaybackDurationMs = null,
                 currentLyrics = lyrics,
                 onlineLyricResults = emptyList(),
                 activeOnlinePlatform = parseOnlineTrackStub(track)?.platform,
@@ -1253,6 +1251,7 @@ class PlayerController(
         resetPlayCountSession(trackId, positionMs.coerceAtLeast(0))
         _state.update { it.copy(currentTrackId = trackId, queueIds = queue,
             positionMs = positionMs.coerceAtLeast(0), durationMs = durationMs.takeIf { it > 0 } ?: track.durationMs,
+            measuredPlaybackDurationMs = durationMs.takeIf { it > 0 },
             currentLyrics = loadLyricsWithFallback(track), isPlaying = isPlaying,
             activeOnlinePlatform = parseOnlineTrackStub(track)?.platform) }
     }
@@ -1287,6 +1286,7 @@ class PlayerController(
             it.copy(
                 positionMs = safePos,
                 durationMs = if (durationMs > 0L) durationMs else it.durationMs,
+                measuredPlaybackDurationMs = durationMs.takeIf { it > 0L } ?: it.measuredPlaybackDurationMs,
                 isPlaying = isPlaying,
             )
         }
@@ -2495,6 +2495,7 @@ class PlayerController(
                 isPlaying = true,
                 positionMs = startPositionMs,
                 durationMs = mediaTrack.durationMs,
+                measuredPlaybackDurationMs = null,
                 currentLyrics = lyrics,
                 onlineLyricResults = emptyList(),
                 activeOnlinePlatform = resolution.resolvedPlatform,

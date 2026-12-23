@@ -2306,4 +2306,40 @@ class StudioStrings(language: AppLanguage) {
     val fire = listOf("451 燃烧", "451 燃燒", "451 炎", "451 Fire")[index]
     val reduceMotion = listOf("减少动态效果", "減少動態效果", "視覚効果を減らす", "Reduce motion")[index]
     val next = listOf("下一张", "下一張", "次へ", "Next picture")[index]
+    val onlineShort = listOf("在线", "線上", "オンライン", "Online")[index]
+    val neteaseWebLogin = listOf("网易云官网登录", "網易雲官網登入", "NetEase 公式サイトログイン", "NetEase website login")[index]
+    val neteaseWebLoginHint = listOf("登录成功后自动同步账号（支持验证码 / 密码 / 扫码）", "登入成功後自動同步帳號（支援驗證碼 / 密碼 / 掃碼）", "ログイン後にアカウントを同期します（認証コード・パスワード・QR）", "Sync your account after signing in (code, password or QR).")[index]
+    val neteaseUseCurrentAccount = listOf("使用当前网页账号", "使用目前網頁帳號", "現在のアカウントを使用", "Use current website account")[index]
+    val playbackConnectionFailed = listOf("播放服务连接失败", "播放服務連線失敗", "再生サービスに接続できません", "Unable to connect to playback service")[index]
+    val desktopLyricsShow = listOf("开启桌面歌词", "開啟桌面歌詞", "フローティング歌詞を表示", "Show floating lyrics")[index]
+    val desktopLyricsHide = listOf("关闭桌面歌词", "關閉桌面歌詞", "フローティング歌詞を閉じる", "Hide floating lyrics")[index]
+    val desktopLyrics = listOf("桌面歌词", "桌面歌詞", "デスクトップ歌詞", "Floating lyrics")[index]
+    val desktopLyricsDesc = listOf(
+        "在应用外悬浮显示当前歌词，支持拖动与锁定防误触",
+        "在應用程式外懸浮顯示目前歌詞，支援拖曳與鎖定防誤觸",
+        "他のアプリの上に歌詞を重ねて表示（ドラッグ・ロック対応）",
+        "Show floating lyrics over other apps with drag and lock",
+    )[index]
+    val desktopLyricsLock = listOf("锁定悬浮歌词", "鎖定懸浮歌詞", "歌詞ウィンドウをロック", "Lock floating lyrics")[index]
+    val desktopLyricsUnlock = listOf("解锁悬浮歌词", "解鎖懸浮歌詞", "歌詞のロックを解除", "Unlock floating lyrics")[index]
+    val desktopLyricsTranslation = listOf("悬浮歌词显示译文", "懸浮歌詞顯示譯文", "フローティング歌詞に翻訳を表示", "Show translation in floating lyrics")[index]
+    val desktopLyricsPermission = listOf(
+        "请在系统设置中允许「显示在其他应用上层」后再开启桌面歌词",
+        "請在系統設定中允許「顯示在其他應用程式上層」後再開啟桌面歌詞",
+        "システム設定で「他のアプリの上に重ねて表示」を許可してください",
+        "Allow 'Display over other apps' in system settings first",
+    )[index]
+    val cardAutoRatio = listOf("长图", "長圖", "自動", "Auto")[index]
+    val cardThemeMode = listOf("明暗", "明暗", "明暗", "Appearance")[index]
+    val cardThemeAuto = listOf("自动", "自動", "自動", "Auto")[index]
+    val cardVariantContent = listOf("忠实", "忠實", "忠実", "Faithful")[index]
+    val cardVariantTonal = listOf("柔和", "柔和", "ソフト", "Tonal")[index]
+    val cardVariantVibrant = listOf("鲜明", "鮮明", "鮮やか", "Vibrant")[index]
+    val cardVariantMono = listOf("单色", "單色", "モノクロ", "Mono")[index]
+    val cardBlurLight = listOf("轻", "輕", "弱", "Light")[index]
+    val cardBlurMid = listOf("中", "中", "中", "Medium")[index]
+    val cardBlurHeavy = listOf("重", "重", "強", "Heavy")[index]
+    val cardNote = listOf("页脚短评", "頁尾短評", "メモ", "Footer note")[index]
+    val cardGenRyu = listOf("源流明体", "源流明體", "源流明朝", "GenRyu")[index]
+    val cardGenWan = listOf("源云明体", "源雲明體", "源雲明朝", "GenWan")[index]
 }

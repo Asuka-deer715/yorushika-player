@@ -140,7 +140,7 @@ class InMemoryPlayerRepository(
     private val unlockedChapters = mutableSetOf<String>()
     private val gallery = initialGallery.associateBy { it.id }.toMutableMap()
     private val mvs = mutableMapOf<String, MvItem>()
-    private var theme = ThemePreset.RAIN_CAPPUCCINO
+    private var theme = ThemePreset.DEFAULT
     private var appLanguage = AppLanguage.ZH_CN
     private var themeEffectsEnabled = true
     private var playbackScene = PlaybackScene.RAIN
@@ -685,7 +685,10 @@ class SqlitePlayerRepository(context: Context) :
     }
 
     override fun loadThemePreset(): ThemePreset =
-        getPref("theme")?.let { runCatching { ThemePreset.valueOf(it) }.getOrNull() } ?: ThemePreset.RAIN_CAPPUCCINO
+        getPref("theme")
+            ?.let { runCatching { ThemePreset.valueOf(it) }.getOrNull() }
+            ?.let { ThemePreset.normalize(it) }
+            ?: ThemePreset.DEFAULT
 
     override fun saveThemePreset(preset: ThemePreset) = setPref("theme", preset.name)
 

@@ -62,6 +62,19 @@ enum class ThemePreset(
         listOf(0xFF120E0F, 0xFF1D1618, 0xFFE64A4F, 0xFFECE7DF),
         isHiddenUntilUnlocked = true,
     ),
+    ;
+
+    companion object {
+        val DEFAULT: ThemePreset = RAIN_CAPPUCCINO
+
+        fun visibleEntries(theme451Unlocked: Boolean): List<ThemePreset> =
+            entries.filter { !it.isHiddenUntilUnlocked || theme451Unlocked }
+
+        fun normalize(preset: ThemePreset, theme451Unlocked: Boolean = true): ThemePreset = when {
+            preset == FIRE_451 && !theme451Unlocked -> DEFAULT
+            else -> preset
+        }
+    }
 }
 
 enum class SeekThumbPreset(val label: String) {
@@ -458,8 +471,9 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val measuredPlaybackDurationMs: Long? = null,
     val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL,
-    val themePreset: ThemePreset = ThemePreset.RAIN_CAPPUCCINO,
+    val themePreset: ThemePreset = ThemePreset.DEFAULT,
     val seekThumbPreset: SeekThumbPreset = SeekThumbPreset.DEFAULT_DOT,
     val seekPlayedColorHex: String = "",
     val seekRemainingColorHex: String = "",

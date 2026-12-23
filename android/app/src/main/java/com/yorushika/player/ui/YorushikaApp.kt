@@ -79,12 +79,6 @@ fun YorushikaApp(
     asyncNetwork: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
-    LaunchedEffect(controller) {
-        while (true) {
-            kotlinx.coroutines.delay(2500)
-            kotlinx.coroutines.withContext(Dispatchers.IO) { controller.pollRoom() }
-        }
-    }
     val context=LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(asyncNetwork){
@@ -378,6 +372,21 @@ fun YorushikaApp(
                                     onTogether = { controller.openSecondary(SecondaryDestination.TOGETHER) },
                                     onImmersive = { controller.openSecondary(SecondaryDestination.IMMERSIVE) },
                                     onOpenHomeCarouselManager = { controller.openSecondary(SecondaryDestination.PROFILE) },
+                                    onToggleDesktopLyrics = { enabled ->
+                                        controller.updateCreative {
+                                            it.copy(
+                                                desktopLyricsEnabled = enabled,
+                                                desktopLyricsLocked = if (enabled) it.desktopLyricsLocked else false,
+                                            )
+                                        }
+                                    },
+                                    onToggleDesktopLyricsLock = { locked ->
+                                        controller.updateCreative { it.copy(desktopLyricsLocked = locked) }
+                                    },
+                                    onToggleDesktopLyricsTranslation = { show ->
+                                        controller.updateCreative { it.copy(desktopLyricsShowTranslation = show) }
+                                    },
+                                    onNotifyStatus = controller::notifyStatus,
                                 )
                             }
                         }
