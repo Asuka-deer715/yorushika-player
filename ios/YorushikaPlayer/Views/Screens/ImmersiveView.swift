@@ -1,0 +1,193 @@
+import SwiftUI
+import PhotosUI
+import AVFoundation
+import UIKit
+import YorushikaCore
+
+struct ImmersiveView: View {
+    @Environment(\.yorushikaStrings) private var strings
+    @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let store:YorushikaAppStore
+    @State private var scene=0
+    @State private var windowVideo=false
+    private var linked:MvItem?{store.mvItems.first{$0.linkedTrackId==store.currentTrackId}}
+    @State private var picture=0
+    @State private var fireworks=0
+    @State private var picks:[PhotosPickerItem]=[]
+    @State private var showChapters=false
+    private var chapter:String?{MoonChapters.titles.first{CatalogData.sameSongTitle(store.currentTrack?.title ?? "",$0)}}
+    private var photos:[String]{store.creative.filmPhotos ?? []}
+    private var walked:Set<String>{store.creative.moonWalked ?? []}
+    private var s:StudioStrings{strings.studio}
+    private var progress:Double{store.durationSeconds>0 ? max(0,min(1,store.positionSeconds/store.durationSeconds)):0}
+    private var line:String {
+        guard let lyrics=store.currentLyrics,let index=LyricsParser.activeLineIndex(in:lyrics.lines,positionSeconds:store.positionSeconds,offsetSeconds:lyrics.offsetSeconds),lyrics.lines.indices.contains(index)else{return store.currentTrack?.title ?? ""}
+        return lyrics.lines[index].text
+    }
+    var body:some View{
+        VStack(alignment:.leading,spacing:12){
+            CreativeHeader(title:s.scene){store.secondaryDestination=nil}
+            ScrollView(.horizontal,showsIndicators:false){HStack{
+                ForEach(Array(([s.window,s.film,s.ink,s.moon]+(store.theme451Unlocked ? [s.fire]:[])).enumerated()),id:\.offset){index,title in
+                    Button(title){scene=index}.buttonStyle(.bordered).tint(scene==index ? palette.primary : palette.muted)
+                }
+            }}
+            if scene==0 && linked != nil {Toggle(s.onlineMv,isOn:$windowVideo)}
+            if scene==1 {
+                HStack {
+                    PhotosPicker(selection:$picks,maxSelectionCount:18,matching:.images){Text(s.illustration+" · \(photos.count)/18")}
+                    if !photos.isEmpty {Button(strings.confirmDelete,role:.destructive){store.creative.filmPhotos=photos.filter{$0 != photos[picture%photos.count]};store.persist()}}
+                }
+            }
+            if scene==3 {Button((chapter ?? s.moon)+" · \(walked.count)/15"){showChapters=true}}
+            TimelineView(.animation(paused:reduced || store.creative.reduceMotion || !store.themeEffectsEnabled)){timeline in
+                let phase=timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:16)/16
+                ZStack {
+                    Canvas{ctx,size in
+                        let w=size.width,h=size.height
+                        func rect(_ color:Color,_ x:CGFloat,_ y:CGFloat,_ width:CGFloat,_ height:CGFloat){ctx.fill(Path(CGRect(x:x,y:y,width:width,height:height)),with:.color(color))}
+                        func circle(_ color:Color,_ x:CGFloat,_ y:CGFloat,_ radius:CGFloat){ctx.fill(Path(ellipseIn:CGRect(x:x-radius,y:y-radius,width:radius*2,height:radius*2)),with:.color(color))}
+                        switch scene {
+                        case 0:
+                            ctx.fill(Path(CGRect(origin:.zero,size:size)),with:.linearGradient(Gradient(colors:[Color(hex:0x132D49),Color(hex:0x486A81),Color(hex:0x101F35)]),startPoint:.zero,endPoint:CGPoint(x:0,y:h)))
+                            for j in 0...12 {
+                                let x=(Double(j)*0.19-phase*0.7).truncatingRemainder(dividingBy:1)
+                                let left=(x<0 ? x+1:x)*w
+                                let height=h*(0.12+Double(j%4)*0.06)
+                                rect(Color(hex:0x14272E),left,h*0.69-height,w*0.13,height)
+                                for k in 0...2{rect(Color(hex:0xD3B882),left+w*0.01,h*0.69-height+Double(k)*height/4,w*0.018,height*0.1)}
+                            }
+                            rect(Color(hex:0x12181F),0,h*0.68,w,h*0.045);rect(Color(hex:0x12181F),w*0.48,0,w*0.045,h*0.72)
+                            for j in 0..<min(8,fireworks){for k in 0..<12{
+                                let angle=Double(k)*Double.pi/6,r=w*(0.03+0.13*phase)
+                                circle(Color(hex:0xFFD08B),w*(0.2+Double(j%3)*0.27)+cos(angle)*r,h*(0.2+Double(j%2)*0.17)+sin(angle)*r,2)
+                            }}
+                        case 1:
+                            rect(Color(hex:0x25201A),0,0,w,h)
+                            for j in 0...16 {rect(Color(hex:0xE9D7B8),w*0.03,Double(j)*h/16,w*0.055,h*0.027);rect(Color(hex:0xE9D7B8),w*0.91,Double(j)*h/16,w*0.055,h*0.027)}
+                        case 2:
+                            rect(Color(hex:0xE5DED1),0,0,w,h)
+                            for j in 1...10 {rect(Color(hex:0x9A8D80).opacity(0.3),Double(j)*w/11,0,1,h)}
+                            circle(Color(hex:0x81656A).opacity(0.14),w*0.76,h*0.22,w*(0.16+0.4*phase))
+                        case 3:
+                            ctx.fill(Path(CGRect(origin:.zero,size:size)),with:.linearGradient(Gradient(colors:[Color(hex:0x07142F),Color(hex:0x315070),Color(hex:0x15223F)]),startPoint:.zero,endPoint:CGPoint(x:0,y:h)))
+                            circle(Color(hex:0xF7E5A2),w*0.7,h*0.21,w*0.14)
+                            for j in 0...36{circle(.white.opacity(0.4),Double(j*71%101)*w/101,Double(j*43%58)*h/100,1.3)}
+                            rect(Color(hex:0xCFB978),0,h*0.79,w,2)
+                            for j in 0...12{circle(Color(hex:0xE4D18A).opacity(Double(j)/12<=progress ? 0.8:0.12),Double(j)*w/14+w*0.02,h*0.78+Double(j%2)*7,w*0.012)}
+                        default:
+                            rect(Color(hex:0x160A0B),0,0,w,h)
+                            for j in 0...21{
+                                let x=Double(j*43%101)*w/101,t=h*(0.42+0.3*sin(Double(j)+phase*6.28))
+                                var path=Path();path.move(to:CGPoint(x:x,y:h));path.addQuadCurve(to:CGPoint(x:x+w*0.04,y:t),control:CGPoint(x:x-w*0.05,y:t+h*0.18));path.addQuadCurve(to:CGPoint(x:x+w*0.09,y:h),control:CGPoint(x:x+w*0.10,y:t+h*0.25));path.closeSubpath()
+                                ctx.fill(path,with:.linearGradient(Gradient(colors:[Color(hex:0xFFC666),Color(hex:0x9F1D1F)]),startPoint:CGPoint(x:0,y:t),endPoint:CGPoint(x:0,y:h)))
+                            }
+                        }
+                    }
+                    if scene==0{
+                        ZStack{
+                            if windowVideo,let linked{TrainWindowPlayer(item:linked,store:store)}
+                            Image("scene_train").resizable().scaledToFill()
+                            Image("scene_train_grips").resizable().scaledToFill()
+                        }.aspectRatio(1.6,contentMode:.fit).clipped()
+                    }
+                    if scene==3{
+                        Image("scene_moon_girl").resizable().scaledToFit().frame(maxWidth:150,maxHeight:180)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing).opacity(0.8)
+                    }
+                    if scene==0,CatalogData.sameSongTitle(store.currentTrack?.title ?? "","春泥棒"),progress>0.8{
+                        Canvas{context,size in
+                            for j in 0..<24{
+                                let x=(Double(j)*0.17+phase*0.3).truncatingRemainder(dividingBy:1)*size.width
+                                let y=(Double(j)*0.13+phase).truncatingRemainder(dividingBy:1)*size.height
+                                context.fill(Path(ellipseIn:CGRect(x:x,y:y,width:10,height:6)),with:.color(Color(hex:0xF2C0C9).opacity(0.68)))
+                            }
+                        }
+                    }
+                    if scene==1 {
+                        if !photos.isEmpty {
+                            let item=photos[picture%photos.count]
+                            VStack{SquareCoverImage(assetName:nil,size:200,localImagePath:item);Button(s.next){picture+=1}}.foregroundStyle(.white)
+                        }
+                    }else if scene==3 && (walked.count>=5 || chapter==MoonChapters.titles.last){
+                        VStack{Text("🐸").font(.largeTitle);Text(line).foregroundStyle(.white)}
+                    }else if scene==4{
+                        let reveal=reduced || store.creative.reduceMotion ? 1.0:min(1,phase*1.8)
+                        Text(String(line.prefix(Int(Double(line.count)*reveal)))).font(.title2).foregroundStyle(Color(hex:0xFFCC99))
+                    }else if scene != 0{
+                        Text(scene==2 ? line.map(String.init).joined(separator:"\n"):line)
+                            .foregroundStyle(scene==2 ? Color.black:.white).font(.title3).multilineTextAlignment(.center).padding(20)
+                    }
+                }.clipped().onTapGesture{fireworks+=1}
+            }
+            if scene==0 && !line.isEmpty{Text(line).font(.caption)}
+            Text(store.currentTrack?.title ?? "").font(.headline)
+            ProgressView(value:progress)
+            Button(store.isPlaying ? s.pause : s.play){store.togglePlayPause()}.buttonStyle(.borderedProminent)
+        }.padding(16)
+        .onAppear{
+            switch store.themePreset{
+            case .makeinu:scene=1
+            case .manuscript:scene=2
+            case .tsuki:scene=3
+            case .fire451:scene=store.theme451Unlocked ? 4:0
+            default:scene=0
+            }
+        }
+        .task(id:chapter){if let chapter,store.isPlaying,scene==3 {store.creative.moonWalked=walked.union([chapter]);store.persist()}}
+        .onChange(of:scene){if let chapter,scene==3,store.isPlaying {store.creative.moonWalked=walked.union([chapter]);store.persist()}}
+        .sheet(isPresented:$showChapters){NavigationStack{List(Array(MoonChapters.titles.enumerated()),id:\.offset){index,title in
+            Text(String(format:"%02d",index+1)+" · "+title+(walked.contains(title) ? " ✓":""))
+        }.navigationTitle(s.moon).toolbar{Button(strings.cancel){showChapters=false}}}}
+        .task(id:picks){
+            let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("film-photos",isDirectory:true)
+            try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            var saved=photos
+            for pick in picks.prefix(max(0,18-photos.count)){
+                if let data=try? await pick.loadTransferable(type:Data.self),let image=UIImage(data:data),let jpeg=image.jpegData(compressionQuality:0.8){
+                    let url=folder.appendingPathComponent(UUID().uuidString+".jpg")
+                    if (try? jpeg.write(to:url,options:.atomic)) != nil{saved.append(url.path)}
+                }
+            }
+            if saved != photos{store.creative.filmPhotos=saved;store.persist()}
+        }
+    }
+}
+
+private final class TrainVideoLayer:UIView {
+    override class var layerClass:AnyClass{AVPlayerLayer.self}
+    var playerLayer:AVPlayerLayer{layer as! AVPlayerLayer}
+}
+private struct TrainVideoSurface:UIViewRepresentable {
+    let player:AVPlayer
+    func makeUIView(context:Context)->TrainVideoLayer{
+        let view=TrainVideoLayer();view.playerLayer.player=player;view.playerLayer.videoGravity = .resizeAspectFill;return view
+    }
+    func updateUIView(_ view:TrainVideoLayer,context:Context){view.playerLayer.player=player}
+}
+private struct TrainWindowPlayer:View {
+    let item:MvItem
+    let store:YorushikaAppStore
+    @State private var player=AVPlayer()
+    @State private var scoped:URL?
+    var body:some View{
+        TrainVideoSurface(player:player)
+            .task(id:item.id){
+                scoped?.stopAccessingSecurityScopedResource();scoped=nil
+                var stale=false
+                let url=item.bookmarkData.flatMap{try? URL(resolvingBookmarkData:$0,options:[],relativeTo:nil,bookmarkDataIsStale:&stale)} ?? URL(string:item.filePath)
+                guard let url else{return}
+                if url.startAccessingSecurityScopedResource(){scoped=url}
+                player.isMuted=true;player.replaceCurrentItem(with:AVPlayerItem(url:url));sync()
+            }
+            .onChange(of:store.positionSeconds){sync()}
+            .onChange(of:store.isPlaying){sync()}
+            .onDisappear{player.pause();player.replaceCurrentItem(with:nil);scoped?.stopAccessingSecurityScopedResource()}
+    }
+    private func sync(){
+        let time=player.currentTime().seconds
+        if !time.isFinite || abs(time-store.positionSeconds)>1 {player.seek(to:CMTime(seconds:store.positionSeconds,preferredTimescale:600))}
+        if store.isPlaying{player.play()}else{player.pause()}
+    }
+}

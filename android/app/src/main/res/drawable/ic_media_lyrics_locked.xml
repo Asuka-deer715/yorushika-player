@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- CJK 词 + bottom-right mini lock badge -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4,5.5L6,7.3M3.2,10.2H6.6V17L8.6,15M10.2,5.5H18.2V11.2M10.5,9.5H15M10.8,12.5H14V15.5H10.8Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16.2,15.2V14C16.2,13 17,12.2 18,12.2C19,12.2 19.8,13 19.8,14V15.2M15.2,15.2H20.8V20H15.2Z" />
+</vector>
