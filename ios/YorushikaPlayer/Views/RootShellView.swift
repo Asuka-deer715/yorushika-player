@@ -131,6 +131,12 @@ struct RootShellView: View {
             }
         }
         .task{
+            // 启动时先加载缓存的远程作品目录，再静默联网同步 catalog-updates.json（无需重新打包即可更新新歌）
+            let cachedCount = CatalogUpdatesSync.loadCached()
+            let remoteCount = await CatalogUpdatesSync.syncRemote()
+            if cachedCount + remoteCount > 0 {
+                store.catalogSyncVersion = CatalogData.remoteVersion
+            }
             let key="release-check-last"
             let now=Date().timeIntervalSince1970
             if now-UserDefaults.standard.double(forKey:key)<86400{return}

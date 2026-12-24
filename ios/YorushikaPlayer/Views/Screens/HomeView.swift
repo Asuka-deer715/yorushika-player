@@ -120,6 +120,28 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     Spacer()
+                    // 同步 Android 主页右上角独立「在线」快捷入口（已连接平台时显示圆点提示）
+                    let hasOnlineConnected = store.onlineAccounts.values.contains { $0.connected }
+                    Button { store.secondaryDestination = .online } label: {
+                        ZStack(alignment: .topTrailing) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 14, weight: .medium))
+                                Text("在线")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .foregroundStyle(hasOnlineConnected ? palette.primary : palette.muted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            if hasOnlineConnected {
+                                Circle()
+                                    .fill(palette.primary)
+                                    .frame(width: 5, height: 5)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.onlineSources)
                     Button { store.secondaryDestination = .immersive } label: {
                         Image(systemName: "sparkles").frame(width: 40, height: 40)
                     }

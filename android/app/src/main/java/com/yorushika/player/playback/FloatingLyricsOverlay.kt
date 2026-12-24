@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -138,10 +139,10 @@ class FloatingLyricsOverlay(
             }
         }
         // 锁定后彻底透明以融合在游戏/桌面之上；未锁定时仅留极淡描边方便拖动定位
-        rootView?.background = if (snapshot.locked) {
-            null
+        if (snapshot.locked) {
+            rootView?.setBackgroundColor(Color.TRANSPARENT)
         } else {
-            GradientDrawable().apply {
+            rootView?.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
                 setColor(Color.parseColor("#3312151B"))
@@ -157,10 +158,16 @@ class FloatingLyricsOverlay(
             }
         }
         layoutParams?.let { params ->
+            val displayMetrics = context.resources.displayMetrics
+            val targetWidth = (displayMetrics.widthPixels * 0.94f).roundToInt().coerceAtLeast(dp(240))
+            if (params.width != targetWidth) {
+                params.width = targetWidth
+            }
             if (!dragging && lastSnapshot?.yRatio != snapshot.yRatio) {
-                params.y = (context.resources.displayMetrics.heightPixels * snapshot.yRatio).roundToInt()
+                params.y = (displayMetrics.heightPixels * snapshot.yRatio).roundToInt()
             }
             runCatching { wm.updateViewLayout(rootView, params) }
+                .onFailure { Log.w("FloatingLyrics", "updateViewLayout failed", it) }
         }
         lastSnapshot = snapshot
     }
@@ -194,9 +201,12 @@ class FloatingLyricsOverlay(
             .roundToInt()
 
     private fun attach(wm: WindowManager, initial: FloatingLyricSnapshot) {
-        val displayHeight = context.resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val displayMetrics = context.resources.displayMetrics
+        val displayWidth = displayMetrics.widthPixels.coerceAtLeast(1)
+        val displayHeight = displayMetrics.heightPixels.coerceAtLeast(1)
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            // 使用显式宽度而非 WRAP_CONTENT，避免 HyperOS/MIUI 等 ROM 上双行歌词被裁切或异常偏移
+            (displayWidth * 0.94f).roundToInt().coerceAtLeast(dp(240)),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             buildFlags(initial.locked),
@@ -216,10 +226,10 @@ class FloatingLyricsOverlay(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(6), dp(12), dp(6))
             // 默认锁定态完全透明底，未锁定态仅提供轻微半透底板便于拖拽与点击按钮
-            background = if (initial.locked) {
-                null
+            if (initial.locked) {
+                setBackgroundColor(Color.TRANSPARENT)
             } else {
-                GradientDrawable().apply {
+                background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(12).toFloat()
                     setColor(Color.parseColor("#3312151B"))
@@ -231,9 +241,10 @@ class FloatingLyricsOverlay(
         val textColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        val maxLyricWidth = (context.resources.displayMetrics.widthPixels * 0.92f).roundToInt()
+        val maxLyricWidth = (displayWidth * 0.90f).roundToInt()
 
         val primary = TextView(context).apply {
             setTextColor(Color.parseColor("#FFFFFFFF"))
@@ -242,7 +253,6 @@ class FloatingLyricsOverlay(
             // 允许最多双行并加宽显示区域，防止长歌词被截断
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            minWidth = dp(220)
             maxWidth = maxLyricWidth
             gravity = Gravity.CENTER_HORIZONTAL
             // 透明底时通过深色描边阴影保障在亮色/游戏画面上的清晰度
@@ -325,8 +335,22 @@ class FloatingLyricsOverlay(
             }
         }
 
-        runCatching {
+        val attached = runCatching {
             wm.addView(container, params)
+            true
+        }.getOrElse { firstErr ->
+            // 部分 ROM（如 HyperOS/MIUI）在 FLAG_LAYOUT_NO_LIMITS 下可能拒绝添加悬浮窗，降级重试一次
+            Log.w("FloatingLyrics", "addView with NO_LIMITS failed, retrying safely", firstErr)
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
+            runCatching {
+                wm.addView(container, params)
+                true
+            }.getOrElse { secondErr ->
+                Log.w("FloatingLyrics", "addView fallback failed", secondErr)
+                false
+            }
+        }
+        if (attached) {
             rootView = container
             primaryView = primary
             translationView = translation

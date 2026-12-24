@@ -101,6 +101,15 @@ fun YorushikaApp(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(asyncNetwork){
         if(!asyncNetwork)return@LaunchedEffect
+        // 优先加载本地缓存的远程作品目录，再静默联网拉取 catalog-updates.json（发新歌/翻唱无需重新打包）
+        val catalogChanged = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val cachedCount = com.yorushika.player.core.CatalogUpdatesSync.loadCached(context)
+            val remoteCount = com.yorushika.player.core.CatalogUpdatesSync.syncRemote(context)
+            cachedCount + remoteCount
+        }
+        if (catalogChanged > 0) {
+            controller.notifyCatalogUpdated()
+        }
         val prefs=context.getSharedPreferences("release-check",android.content.Context.MODE_PRIVATE)
         val now=System.currentTimeMillis()
         if(now-prefs.getLong("last",0)<86400000)return@LaunchedEffect

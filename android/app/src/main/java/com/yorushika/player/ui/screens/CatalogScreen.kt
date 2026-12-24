@@ -165,7 +165,7 @@ private fun CatalogOverviewContent(
     onAssignTrackToCatalog: (String, String, String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val baseReleases = remember(state.catalogCategory) {
+    val baseReleases = remember(state.catalogCategory, state.catalogSyncVersion) {
         CatalogData.releasesByCategory(state.catalogCategory)
     }
     val visibleReleases = remember(baseReleases, state.catalogFavoritesOnly, state.favoriteReleaseIds) {

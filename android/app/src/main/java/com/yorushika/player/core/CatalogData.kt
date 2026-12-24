@@ -20,7 +20,7 @@ object CatalogData {
 
     fun displayCatalogTitle(title: String): String = displayTitleOverrides[title] ?: title
 
-    val releases: List<YorushikaRelease> = listOf(
+    private val builtInReleases: List<YorushikaRelease> = listOf(
         YorushikaRelease(
             id = "second-person",
             title = "二人称",
@@ -1206,6 +1206,48 @@ object CatalogData {
             tracks = listOf("宇宙の季節"),
         ),
     )
+
+    // 当前生效的作品目录（内置目录 + 远程 catalog-updates.json 合并结果）
+    @Volatile
+    var releases: List<YorushikaRelease> = builtInReleases
+        private set
+
+    @Volatile
+    var remoteVersion: Int = 0
+        private set
+
+    /** 将远程同步到的新作品与简介合并进内存目录，返回新增或更新的条数。 */
+    @Synchronized
+    fun applyRemoteReleases(
+        remoteReleases: List<YorushikaRelease>,
+        descriptions: Map<String, String> = emptyMap(),
+    ): Int {
+        if (remoteReleases.isEmpty() && descriptions.isEmpty()) return 0
+        val currentMap = releases.associateBy { it.id }.toMutableMap()
+        var changed = 0
+        for (item in remoteReleases) {
+            val desc = descriptions[item.id] ?: item.description
+            val merged = if (desc != item.description) item.copy(description = desc) else item
+            val prev = currentMap[item.id]
+            if (prev == null || prev != merged) {
+                currentMap[item.id] = merged
+                changed++
+            }
+        }
+        // 同步更新内置条目的远程简介补充
+        for ((id, desc) in descriptions) {
+            val existing = currentMap[id] ?: continue
+            if (existing.description != desc) {
+                currentMap[id] = existing.copy(description = desc)
+                changed++
+            }
+        }
+        if (changed > 0) {
+            releases = currentMap.values.sortedByDescending { it.releaseDate }
+            remoteVersion++
+        }
+        return changed
+    }
 
     fun releasesByCategory(category: ReleaseCategory): List<YorushikaRelease> = when (category) {
         ReleaseCategory.ALL -> releases

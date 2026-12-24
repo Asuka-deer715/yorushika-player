@@ -31,6 +31,7 @@ public final class YorushikaAppStore {
     public var manualCatalogAssignments: [String: String] = [:]
     public var catalogExclusions: Set<String> = []
     public var catalogTrackMvLinks: [String: String] = [:]
+    public var catalogSyncVersion: Int = 0
     public var mvItems: [MvItem] = []
     public var activeMvId: String?
 
@@ -1265,22 +1266,36 @@ public final class YorushikaAppStore {
         if roomStep(1){return}
         let queue = (queueIds.isEmpty ? tracks.map(\.id) : queueIds).filter { !missingTrackIds.contains($0) }
         guard !queue.isEmpty else { return }
-        let idx = currentTrackId.flatMap { queue.firstIndex(of: $0) } ?? -1
+        // 若精确 ID 未命中（如跨平台容灾切换了 track.id 或占位 ID 被替换），回退按歌名+歌手匹配避免误跳回第一首
+        let rawIdx = currentTrackId.flatMap { queue.firstIndex(of: $0) } ?? -1
+        let idx: Int
+        if rawIdx >= 0 {
+            idx = rawIdx
+        } else if let active = currentTrack {
+            idx = queue.firstIndex { id in
+                guard let candidate = tracks.first(where: { $0.id == id }) else { return false }
+                return candidate.title.caseInsensitiveCompare(active.title) == .orderedSame &&
+                    candidate.artist.caseInsensitiveCompare(active.artist) == .orderedSame
+            } ?? -1
+        } else {
+            idx = -1
+        }
+        let effectiveIdx = max(0, idx)
         let nextId: String
         switch playbackMode {
         case .repeatOne:
             if fromTrackEnd {
                 nextId = currentTrackId ?? queue[0]
             } else {
-                nextId = queue[(idx + 1) % queue.count]
+                nextId = queue[(effectiveIdx + 1) % queue.count]
             }
         case .shuffle:
             nextId = queue.filter { $0 != currentTrackId }.randomElement() ?? queue[0]
         case .repeatAll:
-            nextId = queue[(idx + 1) % queue.count]
+            nextId = queue[(effectiveIdx + 1) % queue.count]
         case .sequential:
-            if idx + 1 < queue.count {
-                nextId = queue[idx + 1]
+            if effectiveIdx + 1 < queue.count {
+                nextId = queue[effectiveIdx + 1]
             } else {
                 isPlaying = false
                 engine.setPlaying(false)
@@ -2450,7 +2465,16 @@ public final class YorushikaAppStore {
             tracks.append(media)
         }
         currentTrackId = media.id
-        queueIds = singleTrack ? [media.id] : Array((queueOverride?.isEmpty == false ? queueOverride! : tracks.map(\.id)).prefix(1000))
+        if singleTrack {
+            queueIds = [media.id]
+        } else {
+            // 跨平台容灾切换后同步替换队列里的旧 track.id 为实际解析出的 media.id，防止切歌回到第一首
+            let base = (queueOverride?.isEmpty == false ? queueOverride! : tracks.map(\.id))
+                .map { $0 == track.id ? media.id : $0 }
+            let ensured = base.contains(media.id) ? base : base + [media.id]
+            var seen = Set<String>()
+            queueIds = Array(ensured.filter { seen.insert($0).inserted }.prefix(1000))
+        }
         positionSeconds = startAt
         durationSeconds = media.durationSeconds > 0 ? media.durationSeconds : 240
         isPlaying = true

@@ -181,9 +181,13 @@ fun ImmersiveScreen(state: PlayerUiState, controller: PlayerController) {
         }
         onDispose {
             activity?.requestedOrientation = prevOrientation
-            if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = prevCutoutMode
+            if (window != null) {
+                // 退出沉浸场景后恢复系统栏内边距适配，防止播放页/主页顶栏与底栏被状态栏和导航栏遮挡
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes = window.attributes.apply {
+                        layoutInDisplayCutoutMode = prevCutoutMode
+                    }
                 }
             }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
@@ -354,16 +358,20 @@ fun ImmersiveScreen(state: PlayerUiState, controller: PlayerController) {
                 activeTranslation = activeTranslation,
                 trackTitle = state.currentTrack?.title.orEmpty(),
             )
-            2 -> InkflowNativeSceneContent(
+            // 按用户要求沿用 updated.zip 的 WebView 墨流实现（加载 assets/scenes/inkflow.html）
+            2 -> InkflowWebViewSceneContent(
                 phase = phase,
                 motion = motion,
+                trackId = state.currentTrackId.orEmpty(),
                 lyrics = lyrics,
                 activeIdx = activeIdx,
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
+                isPlaying = state.isPlaying,
                 trackTitle = state.currentTrack?.title.orEmpty(),
                 artist = state.currentTrack?.artist.orEmpty(),
                 onSeekTo = { ms -> controller.seekTo(ms) },
+                onToggleHud = { showHud = !showHud },
             )
             3 -> TsukiSceneContent(
                 phase = phase,
