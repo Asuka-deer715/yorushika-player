@@ -98,7 +98,7 @@ public enum CatalogUpdatesSync {
                     kind: !kind.isEmpty ? kind : (!album.isEmpty ? album : (tracks.count == 1 ? "Digital Single" : "Album")),
                     category: category,
                     description: (item.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                    coverKey: "",
+                    coverAssetName: "",
                     coverUrl: coverUrl.hasPrefix("https://") ? coverUrl : "",
                     artist: String((artist.isEmpty ? defaultArtist : artist).prefix(120)),
                     credit: String((item.credit ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)),
