@@ -15,6 +15,26 @@ struct GalleryView: View {
     @State private var renameDraft: String = ""
     @State private var deletingItem: GalleryItem?
 
+    /// 清洗画廊标题：去除【配信】/ Digital Single / 【Blu-ray & DVD】等冗长前缀，优先提取书名号内的干净作品名
+    private func cleanGalleryCaption(_ raw: String) -> String {
+        if let start = raw.firstIndex(of: "「"), let end = raw.firstIndex(of: "」"), start < end {
+            let inner = raw[raw.index(after: start)..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !inner.isEmpty { return inner }
+        }
+        return raw
+            .replacingOccurrences(of: "^【[^】]+】\\s*", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "^(Digital Single|LIVE|Album|Single|EP)\\s*", with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func cleanGalleryTag(_ rawTitle: String, _ rawSubtitle: String) -> String {
+        let lowerTitle = rawTitle.lowercased()
+        if lowerTitle.contains("blu-ray") || lowerTitle.contains("dvd") || lowerTitle.contains("live") { return "LIVE" }
+        if lowerTitle.contains("digital single") || rawTitle.contains("配信") { return "Single" }
+        if rawSubtitle.lowercased().contains("yorushika.com") || rawSubtitle.lowercased().contains("official artwork") { return "" }
+        return rawSubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var visibleItems: [GalleryItem] {
         switch activeRoom {
         case .favorites:
@@ -112,15 +132,16 @@ struct GalleryView: View {
                                     }
                                     .buttonStyle(.plain)
 
-                                    HStack(alignment: .top, spacing: 4) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.title)
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(palette.text.opacity(0.88))
-                                                .lineLimit(1)
-                                            Text(item.subtitle)
+                                    HStack(alignment: .center, spacing: 4) {
+                                        Text(cleanGalleryCaption(item.title))
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(palette.text)
+                                            .lineLimit(1)
+                                        let tag = cleanGalleryTag(item.title, item.subtitle)
+                                        if !tag.isEmpty && !isUserPhoto {
+                                            Text(tag)
                                                 .font(.caption2)
-                                                .foregroundStyle(palette.muted)
+                                                .foregroundStyle(palette.muted.opacity(0.75))
                                                 .lineLimit(1)
                                         }
                                         Spacer(minLength: 2)

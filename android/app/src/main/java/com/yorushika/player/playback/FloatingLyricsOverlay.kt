@@ -137,6 +137,17 @@ class FloatingLyricsOverlay(
                 visibility = View.GONE
             }
         }
+        // 锁定后彻底透明以融合在游戏/桌面之上；未锁定时仅留极淡描边方便拖动定位
+        rootView?.background = if (snapshot.locked) {
+            null
+        } else {
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#3312151B"))
+                setStroke(dp(1), Color.parseColor("#44EEEAE3"))
+            }
+        }
         controlsRow?.visibility = if (snapshot.locked) View.GONE else View.VISIBLE
         if (lastLocked != snapshot.locked) {
             lastLocked = snapshot.locked
@@ -171,8 +182,10 @@ class FloatingLyricsOverlay(
     }
 
     private fun buildFlags(locked: Boolean): Int {
+        // FLAG_LAYOUT_NO_LIMITS 确保悬浮歌词可贴近全屏游戏/刘海边缘展示，不被系统栏区域挤压
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         return if (locked) base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else base
     }
 
@@ -192,17 +205,26 @@ class FloatingLyricsOverlay(
             alpha = windowAlpha(initial.locked)
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = (displayHeight * initial.yRatio).roundToInt()
+            // 适配挖孔/刘海屏（Android 9+），避免横屏游戏时悬浮窗被黑边裁切
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(9), dp(14), dp(9))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#CC191D24"))
-                setStroke(dp(1), Color.parseColor("#33EEEAE3"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            // 默认锁定态完全透明底，未锁定态仅提供轻微半透底板便于拖拽与点击按钮
+            background = if (initial.locked) {
+                null
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#3312151B"))
+                    setStroke(dp(1), Color.parseColor("#44EEEAE3"))
+                }
             }
         }
 
@@ -211,25 +233,31 @@ class FloatingLyricsOverlay(
             gravity = Gravity.CENTER_HORIZONTAL
         }
 
+        val maxLyricWidth = (context.resources.displayMetrics.widthPixels * 0.92f).roundToInt()
+
         val primary = TextView(context).apply {
-            setTextColor(Color.parseColor("#F6F2EB"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextColor(Color.parseColor("#FFFFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
-            maxLines = 1
+            // 允许最多双行并加宽显示区域，防止长歌词被截断
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             minWidth = dp(220)
-            maxWidth = (context.resources.displayMetrics.widthPixels * 0.72f).roundToInt()
+            maxWidth = maxLyricWidth
             gravity = Gravity.CENTER_HORIZONTAL
+            // 透明底时通过深色描边阴影保障在亮色/游戏画面上的清晰度
+            setShadowLayer(6f, 0f, 1.5f, Color.parseColor("#E6000000"))
         }
 
         val translation = TextView(context).apply {
-            setTextColor(Color.parseColor("#C8C3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            maxLines = 1
+            setTextColor(Color.parseColor("#EDE8DF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (context.resources.displayMetrics.widthPixels * 0.72f).roundToInt()
+            maxWidth = maxLyricWidth
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(2), 0, 0)
+            setShadowLayer(5f, 0f, 1.2f, Color.parseColor("#E6000000"))
         }
 
         textColumn.addView(primary)

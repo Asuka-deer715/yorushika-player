@@ -83,9 +83,9 @@ struct NowPlayingView: View {
                     Spacer()
 
                     VStack(spacing: 2) {
-                        Text(fullScreenLyrics ? (track?.title ?? strings.lyricsTitle) : (release?.title ?? strings.nowPlayingTitle))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.text)
+                        Text(fullScreenLyrics ? (track?.title ?? strings.lyricsTitle) : strings.nowPlayingTitle)
+                            .font(fullScreenLyrics ? .subheadline.weight(.semibold) : .caption.weight(.medium))
+                            .foregroundStyle(fullScreenLyrics ? palette.text : palette.muted)
                             .lineLimit(1)
                         if fullScreenLyrics, let track {
                             Text(track.artist)
@@ -102,18 +102,30 @@ struct NowPlayingView: View {
                                 .foregroundStyle(palette.primary).frame(width: 40, height: 40)
                         }.buttonStyle(.plain)
                     }
-                    if sizeClass != .regular && !fullScreenLyrics && !store.showLyrics { playerToolsMenu() }
+                    // 「更多」按钮统一放在右上角
+                    playerToolsMenu()
                 }
 
                 if showOnlineLyricPanel {
                     VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(store.onlineLyricLoading ? "正在在线搜索歌词…" : strings.searchOnlineLyrics)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(palette.muted)
+                            Spacer()
+                            Button(strings.close) {
+                                showOnlineLyricPanel = false
+                            }
+                            .font(.caption)
+                            .foregroundStyle(palette.primary)
+                        }
                         HStack(spacing: 8) {
                             TextField(strings.lyricsSearchKeywordHint, text: $onlineLyricKeyword)
                                 .font(.caption)
                                 .padding(8)
                                 .background(palette.background)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                            Button(strings.searchTitle) {
+                            Button(store.onlineLyricLoading ? "搜索中" : strings.searchTitle) {
                                 let q = onlineLyricKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
                                 Task { await store.searchOnlineLyricsForCurrent(customQuery: q.isEmpty ? nil : q) }
                             }
@@ -141,6 +153,8 @@ struct NowPlayingView: View {
                                         if !cand.syncedLrc.isEmpty || !cand.plainLyrics.isEmpty {
                                             Button(strings.applyLyricsOnlyAction) {
                                                 store.applyOnlineLyricCandidate(cand, applyLyrics: true, applyCover: false)
+                                                // 应用歌词后自动收起在线搜索面板
+                                                showOnlineLyricPanel = false
                                             }
                                             .font(.caption2.weight(.medium))
                                             .padding(.horizontal, 8)
@@ -152,6 +166,8 @@ struct NowPlayingView: View {
                                         if !cand.coverUrl.isEmpty {
                                             Button(strings.applyCoverOnlyAction) {
                                                 store.applyOnlineLyricCandidate(cand, applyLyrics: false, applyCover: true)
+                                                // 应用封面后自动收起在线搜索面板
+                                                showOnlineLyricPanel = false
                                             }
                                             .font(.caption2.weight(.medium))
                                             .padding(.horizontal, 8)

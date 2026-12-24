@@ -124,8 +124,36 @@ struct ImmersiveView: View {
             if scene==0 && !line.isEmpty{Text(line).font(.caption)}
             Text(store.currentTrack?.title ?? "").font(.headline)
             ProgressView(value:progress)
-            Button(store.isPlaying ? s.pause : s.play){store.togglePlayPause()}.buttonStyle(.borderedProminent)
+            // 沉浸模式切歌控制：上一曲 / 播放暂停 / 下一曲
+            HStack(spacing: 24) {
+                Button {
+                    store.skipPrevious()
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                        .font(.title3)
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                .accessibilityLabel("上一曲")
+
+                Button(store.isPlaying ? s.pause : s.play) {
+                    store.togglePlayPause()
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    store.skipNext()
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.title3)
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                .accessibilityLabel("下一曲")
+            }
+            .frame(maxWidth: .infinity)
         }.padding(16)
+        // 沉浸场景铺满整个屏幕（含刘海/灵动岛区域），适配各种屏幕比例避免侧边黑边
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(hex: 0x0E131B).ignoresSafeArea())
         .onAppear{
             switch store.themePreset{
             case .makeinu:scene=1
@@ -137,9 +165,33 @@ struct ImmersiveView: View {
         }
         .task(id:chapter){if let chapter,store.isPlaying,scene==3 {store.creative.moonWalked=walked.union([chapter]);store.persist()}}
         .onChange(of:scene){if let chapter,scene==3,store.isPlaying {store.creative.moonWalked=walked.union([chapter]);store.persist()}}
-        .sheet(isPresented:$showChapters){NavigationStack{List(Array(MoonChapters.titles.enumerated()),id:\.offset){index,title in
-            Text(String(format:"%02d",index+1)+" · "+title+(walked.contains(title) ? " ✓":""))
-        }.navigationTitle(s.moon).toolbar{Button(strings.cancel){showChapters=false}}}}
+        // 对齐 PC 端 tsuki-scene.ts：说明《月を歩いている》(2016) 15 章绘本足迹与彩蛋解锁规则
+        .sheet(isPresented:$showChapters){
+            NavigationStack{
+                List{
+                    Section{
+                        Text("《月を歩いている》(2016) 绘本足迹：播放对应曲目即可点亮章节，集齐 15 章解锁初回限定彩蛋『花の咲いたカエル（帰る）』。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section{
+                        ForEach(Array(MoonChapters.titles.enumerated()),id:\.offset){index,title in
+                            let isWalked = walked.contains(title)
+                            HStack{
+                                Text(String(format:"%02d · %@",index+1,title))
+                                    .foregroundStyle(isWalked ? palette.primary : .secondary)
+                                Spacer()
+                                Text(isWalked ? "● 已点亮" : "○")
+                                    .font(.caption)
+                                    .foregroundStyle(isWalked ? palette.primary : .secondary.opacity(0.6))
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("\(s.moon) · \(walked.count)/15")
+                .toolbar{Button(strings.cancel){showChapters=false}}
+            }
+        }
         .task(id:picks){
             let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("film-photos",isDirectory:true)
             try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

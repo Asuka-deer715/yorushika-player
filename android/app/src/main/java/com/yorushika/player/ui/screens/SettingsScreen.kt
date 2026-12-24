@@ -53,6 +53,12 @@ import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.core.SeekThumbPreset
 import com.yorushika.player.core.ThemePreset
+import com.yorushika.player.ui.theme.AppFontMode
+import com.yorushika.player.ui.theme.LocalAppFontMode
+import com.yorushika.player.ui.theme.LocalOnChangeFontMode
+import com.yorushika.player.ui.theme.LocalOnChangeTargetFps
+import com.yorushika.player.ui.theme.LocalTargetFps
+import com.yorushika.player.ui.theme.TARGET_FPS_OPTIONS
 import com.yorushika.player.playback.canDrawFloatingLyrics
 import com.yorushika.player.playback.openAppDetailsSettings
 import com.yorushika.player.playback.openOverlayPermissionSettings
@@ -293,7 +299,40 @@ fun SettingsScreen(
         }
 
         item {
+            val fontMode = LocalAppFontMode.current
+            val onChangeFontMode = LocalOnChangeFontMode.current
+            val targetFps = LocalTargetFps.current
+            val onChangeTargetFps = LocalOnChangeTargetFps.current
             SettingsGroup(title = strings.groupAppearance) {
+                SettingsNavRow(
+                    title = strings.studio.font,
+                    subtitle = when (fontMode) {
+                        AppFontMode.MINCHO -> "源流 / 源雲明朝（PC 同款）"
+                        AppFontMode.SANS -> "现代无衬线黑体"
+                    },
+                    tag = "settings_font_mode",
+                    onClick = {
+                        onChangeFontMode(
+                            if (fontMode == AppFontMode.MINCHO) AppFontMode.SANS else AppFontMode.MINCHO,
+                        )
+                    },
+                )
+                SettingsDivider()
+                SettingsNavRow(
+                    title = "目标帧率",
+                    subtitle = when (targetFps) {
+                        45 -> "45 fps（省电稳帧）"
+                        120 -> "120 fps（高刷流畅，需屏幕支持）"
+                        else -> "60 fps（默认标准）"
+                    },
+                    tag = "settings_target_fps",
+                    onClick = {
+                        val idx = TARGET_FPS_OPTIONS.indexOf(targetFps)
+                        val next = TARGET_FPS_OPTIONS[(idx + 1) % TARGET_FPS_OPTIONS.size]
+                        onChangeTargetFps(next)
+                    },
+                )
+                SettingsDivider()
                 SettingsNavRow(
                     title = "${strings.themeTitle} (${availableThemes.size})",
                     subtitle = state.themePreset.label,

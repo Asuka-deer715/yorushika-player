@@ -70,7 +70,11 @@ struct MiniPlayerBar: View {
         }
         .background(palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(palette.outline.opacity(0.55), lineWidth: 0.8)
+        )
+        .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .contentShape(Rectangle())

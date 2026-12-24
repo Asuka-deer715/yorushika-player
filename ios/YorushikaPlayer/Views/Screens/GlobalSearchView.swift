@@ -22,15 +22,42 @@ struct GlobalSearchView: View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let input = SearchInput(query: q, tracks: store.tracks, missing: store.missingTrackIds)
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            // 返回按钮与大圆角胶囊搜索框并排，内置放大镜与清空按钮
+            HStack(spacing: 6) {
                 Button { store.secondaryDestination = nil } label: {
-                    Image(systemName: "chevron.left").frame(width: 40, height: 44)
-                }.accessibilityLabel(strings.searchBack)
-                Text(strings.searchTitle).font(.title2.bold())
+                    Image(systemName: "chevron.left")
+                        .font(.headline)
+                        .frame(width: 36, height: 40)
+                }
+                .accessibilityLabel(strings.searchBack)
+                .buttonStyle(.plain)
+
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.muted)
+                    TextField(strings.searchPlaceholder, text: $query)
+                        .focused($focused)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(palette.muted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(palette.surface, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(palette.outline.opacity(0.32), lineWidth: 0.6)
+                )
             }
-            TextField(strings.searchPlaceholder, text: $query)
-                .focused($focused).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.top, 6)
             if let feedback { Text(feedback).font(.caption).foregroundStyle(palette.muted) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
