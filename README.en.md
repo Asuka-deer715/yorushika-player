@@ -2,14 +2,12 @@
 
 # Yorushika Player
 
-<img src="src/desktop/assets/elma.svg" width="128" alt="Elma">
-
 **A place for the sounds you love.**<br>
-A local-first Windows / Linux music player centered on ヨルシカ and your own collection.
+A local-first Windows / Linux / macOS music player centered on ヨルシカ and your own collection.
 
 [简体中文](README.md) · [English](README.en.md)
 
-[Download for Windows](https://github.com/Asuka-deer715/yorushika-player/releases) · [Getting started](#getting-started) · [Features](#features) · [Development](#development) · [Report an issue](https://github.com/Asuka-deer715/yorushika-player/issues)
+[Download for Windows](https://github.com/Asuka-deer715/yorushika-player/releases) · [macOS Downloads and Installation](docs/install-macos.en.md) · [Getting started](#getting-started) · [Features](#features) · [Development](#development) · [Report an issue](https://github.com/Asuka-deer715/yorushika-player/issues)
 
 </div>
 
@@ -110,6 +108,8 @@ $env:YORUSHIKA_FFMPEG = "<full path to your ffmpeg.exe>"
 npm run package:win
 ```
 
+On macOS 13 or later, use Node.js 24 and run `npm ci`, `npm run verify:electron`, then `npm run package:mac`. The ad hoc signed app and DMG are for local review. The default data directory is `~/Library/Application Support/Yorushika Mac/`. Close the window to keep listening or press Command-Q to quit. See the [Mac build notes](docs/developer/platforms-and-release.md#macos-本地试用) for Intel and optional FFmpeg setup.
+
 Linux development and packaging (x64 / arm64; uses system `ffmpeg` on `PATH` by default, or bundles `YORUSHIKA_FFMPEG` if specified):
 
 ```bash
@@ -137,7 +137,5 @@ The current source references `src/renderer/yorushika-official-mark.svg` and `sr
 Project-owned code is licensed under the [MIT License](LICENSE), permitting use, modification, distribution and commercial use with copyright and permission notices retained. Publishing modified source is not required.
 
 This is an unofficial fan project, not affiliated with ヨルシカ or music platforms. Music, video, lyrics, artwork, trademarks and fonts belong to their respective rights holders and are excluded from this project's MIT grant. Third-party code and dependencies retain their own licenses. MIT does not replace the lyric-card component's AGPL-3.0 license or separately granted author permissions; distributions of the integrated application must still comply with applicable third-party terms. Official release information is available from the [Yorushika website](https://yorushika.com/discography/).
-
-The interface organization takes inspiration from [Twilight Echo](https://github.com/Px-asen/Twilight_Echo); its source code was not copied.
 
 Lyric cards integrate [spacedge / Lyrics 4U](https://github.com/spacedge/lyric-card-generator) with the maintainer's cooperation authorization. Upstream AGPL-3.0 text, attribution and [third-party notices](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt) are retained.

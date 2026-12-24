@@ -1,0 +1,54 @@
+.listening:has(>.toubou-display){background:#222625}
+.listening:has(>.toubou-display)>:not(.toubou-display,.inkflow-song-matte){visibility:hidden}
+.toubou-display{
+  position:absolute;inset:0;z-index:6;isolation:isolate;overflow:hidden;
+  background:radial-gradient(ellipse at 42% 42%,#343a36,#1d201f 76%);
+  color:#faf7f0;
+}
+/* With no imported media the lettering sits on the same uninterrupted
+   indigo surface as the surrounding player, not on a separate colour panel. */
+.listening:has(>.toubou-display:not(.has-song-video-background)),
+.toubou-display:not(.has-song-video-background){
+  background:var(--bg,#101023)
+}
+.toubou-display .inkflow-scene-top>button{
+  border-radius:3px;color:#faf7f0;background:#191b1ad9;border-color:#ffffff4d;
+}
+.toubou-display .inkflow-scene-top>button:hover{border-color:#ffffffe0}
+.toubou-display:not(.has-song-video-background) .inkflow-scene-top>button{
+  background:color-mix(in srgb,var(--surface,#1b1b38) 88%,transparent);
+  border-color:var(--line,#404065)
+}
+.toubou-display:not(.has-song-video-background) .inkflow-scene-top>button:hover{
+  border-color:var(--accent,#ff526e)
+}
+
+/* Only the active source-size recording changes the preview framing. */
+:root .listening>.toubou-display[data-native-recording]{
+  inset:auto!important;left:var(--native-rec-left)!important;top:var(--native-rec-top)!important;
+  width:var(--native-rec-width)!important;height:var(--native-rec-height)!important;
+  aspect-ratio:auto!important;transform:none!important
+}
+.toubou-display[data-native-recording]>.inkflow-song-video{object-fit:contain!important;filter:none!important}
+.toubou-display[data-native-recording]>.inkflow-song-ambient,
+.toubou-display[data-native-recording] :is(.inkflow-scene-top,.inkflow-visual-popover,.inkflow-video-feedback),
+.toubou-display[data-native-recording]::after,
+body[data-recording-native] #notice{display:none!important}
+.toubou-display[data-native-recording],.toubou-display[data-native-recording] *{cursor:none!important}
+.listening:has(>.toubou-display[data-native-recording])>.scene-recorder-status--native{
+  position:absolute;left:var(--native-rec-stop-x);top:var(--native-rec-stop-y);min-height:36px;margin-top:3px;
+  transform:translateX(-50%);display:inline-flex;align-items:center;gap:7px;padding:0 9px;
+  -webkit-app-region:no-drag;font:500 12px system-ui,sans-serif;cursor:pointer;
+  visibility:visible!important;background:#252522e8;color:#fff;border:1px solid #ffffff54;border-radius:7px;
+  white-space:nowrap;z-index:12
+}
+
+.film-pack-backdrops summary{cursor:pointer;color:var(--text);font-size:13px}
+.film-pack-backdrops .inkflow-visual-hint{margin:6px 0}
+.film-pack-backdrops-grid{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:5px 0;
+  max-height:170px;overflow:auto;
+}
+.film-pack-backdrops-grid:empty{display:none}
+.film-pack-backdrop.quiet{padding:0;display:block;overflow:hidden;border-radius:3px}
+.film-pack-backdrop img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}

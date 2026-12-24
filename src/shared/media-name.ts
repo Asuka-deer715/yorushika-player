@@ -31,7 +31,7 @@ export function applyAudioPrefix(name:string,prefix:string):string {
 }
 export function removeTrackNumber(name:string):string {
  const clean=name.trim();
- const strip=(title:string)=>title.replace(/^\d{1,2}(?:\s*[.、_-]\s*|\s+)(?=[^\d\s])/u,'');
+ const strip=(title:string)=>title.replace(/^\d{1,3}(?:\s*[.、_-]\s*|\s+)(?=[^\d\s])/u,'');
  const pair=clean.match(/^(.{1,80}?\s*[-–—]\s*)(.+)$/u);
  if(pair&&!/^\d+\s*[-–—]/u.test(clean))return pair[1]+strip(pair[2]);
  return strip(clean);

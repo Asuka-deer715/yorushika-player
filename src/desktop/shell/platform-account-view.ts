@@ -1,4 +1,5 @@
 import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
+import { macLoginStorageHint } from '../online/login-storage.js';
 import type { MemberStatus, PlatformId, PlatformLoginMode } from '../../shared/platform-accounts.js';
 
 /** 格式化保守的会员状态文案，不把未知状态当作会员或非会员。 */
@@ -52,8 +53,8 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
         area.append(wechat);
       }
       if (notifyParent) onChange?.();
-    } catch {
-      if (host.isConnected && token === generation) status.textContent = uiTextTW('无法读取登录状态，请检查网络。');
+    } catch (error) {
+      if (host.isConnected && token === generation) status.textContent = macLoginStorageHint(error) ?? uiTextTW('无法读取登录状态，请检查网络。');
     }
   };
 
@@ -109,13 +110,24 @@ export function mountPlatformAccount(host: HTMLElement, platform: PlatformId, on
           }
           status.textContent = code === 802 ? uiTextTW('已扫码，请在手机上确认') : uiTextTW('请扫码登录');
           setTimeout(() => void poll(), 2000);
-        } catch {
-          if (host.isConnected && token === generation) status.textContent = uiTextTW('检查登录状态失败，请重试。');
+        } catch (error) {
+          if (!host.isConnected || token !== generation) return;
+          const hint = macLoginStorageHint(error);
+          if (hint) {
+            area.replaceChildren();
+            void window.platformAccounts.cancelQr(platform).catch(() => {});
+          }
+          status.textContent = hint ?? uiTextTW('检查登录状态失败，请重试。');
         }
       };
       void poll();
     } catch (error) {
       if (host.isConnected && token === generation) {
+        const hint = macLoginStorageHint(error);
+        if (hint) {
+          status.textContent = hint;
+          return;
+        }
         // Linux 缺少密钥环时不能把加密不可用误报为网络故障。
         const detail = error instanceof Error ? error.message : '';
         status.textContent = detail.includes('系统加密不可用')

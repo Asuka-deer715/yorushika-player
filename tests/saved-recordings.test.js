@@ -137,23 +137,23 @@ test('旧记录、专辑缺失、损坏署名、现场版和无关本地记录�
   assert.equal(local.actualTrack,undefined);
 });
 
-test('原源失败后，候选录音与原始请求分别保存，不复用上一平台的专辑',async t=>{
+test('同曲不同发行时，收藏和失败切源不替换请求的录音版本',async t=>{
   environment(t);
   const store=new CollectionStore(':memory:');
   t.after(()=>store.close());
   const order=[];
   const deps={records:()=>[],order:()=>['qq','netease'],connected:async p=>{order.push(p);return true;},
-    search:async p=>p==='qq'?[{...recent,id:'ABC'}]:[{title:recent.title,artist:recent.artist,id:'12'}],prefetch(){}};
+    search:async p=>p==='qq'?[{...recent,id:'WRONG'},{...original,id:'ABC'}]:[{title:recent.title,artist:recent.artist,id:'12'},{...original,id:'13'}],prefetch(){}};
   const first=await recoverSource({id:'request',kind:'audio',missing:true,routing:original},deps);
   const [liked]=store.setLikedTrack(first,true);
-  checkEdition(liked,'70');
+  checkEdition(liked,'7');
   const failedOver=await recoverSource(liked,deps,new Set([liked.id]));
-  assert.equal(failedOver.id,'netease:12');
+  assert.equal(failedOver.id,'netease:13');
   assert.deepEqual(order,['qq','qq','netease']);
   const saved=store.addOnline(store.create('测试')[0].id,failedOver)[0].onlineTracks[0];
   assert.deepEqual(saved.routing,original);
-  assert.equal(saved.actualTrack.album,undefined);
-  checkEdition(saved,undefined);
+  assert.equal(saved.actualTrack.album,original.album);
+  checkEdition(saved,'7');
 });
 
 test('书签的时间轴和纯文本入口保留对应音频的实际署名，换平台后采用新录音',async t=>{
@@ -177,11 +177,11 @@ test('书签的时间轴和纯文本入口保留对应音频的实际署名，�
     assert.equal(changed.actualTrack,undefined);
     const recovered=await resolveBookmarkMedia({...bookmark,title:'另一位歌手 - 同名视频'},[],{
       order:['netease','qq'],preferOrder:true,connected:async()=>true,
-      search:async(_platform,title,artist)=>[{title,artist,album:original.album,id:'45'}],
+      search:async(_platform,title,artist)=>[{title,artist,album:original.album,id:'44'},{title,artist,album:recent.album,id:'45'}],
     });
     assert.equal(recovered.id,'netease:45');
     assert.deepEqual(recovered.routing,original);
-    checkEdition(recovered,'7');
+    checkEdition(recovered,'70');
   }
 });
 
@@ -292,4 +292,20 @@ test('平台无图时按实际发行取封面，不猜同名专辑或替现场�
   assert.equal(await onlineCover({},'123','藍二乗','qq'),'');
   assert.equal(await onlineCover({},'123','ヨルシカ - 藍二乗','qq',{title:'藍二乗',artist:'',album:'だから僕は音楽を辞めた'}),'');
   assert.equal(await catalogCoverForName({},'ヨルシカ - ヒッチコック'),'');
+});
+
+
+test('unambiguous fallback replaces provider credit without borrowing the previous album',async t=>{
+ environment(t);
+ const store=new CollectionStore(':memory:');t.after(()=>store.close());
+ const identity={title:'Fixture Song',artist:'Fixture Singer',album:'Requested Album'};
+ const opts={records:()=>[],order:()=>['qq','netease'],connected:async()=>true,
+  search:async platform=>platform==='qq'?[{...identity,id:'TEST',album:'Provider Album'}]:[{title:identity.title,artist:identity.artist,id:'21'}],prefetch(){}};
+ const start=await recoverSource({id:'request',kind:'audio',missing:true,routing:identity},opts);
+ assert.equal(start.actualTrack.album,'Provider Album');
+ const recovery=await recoverSource(start,opts,new Set(['qq:TEST']));
+ assert.equal(recovery?.id,'netease:21');
+ const saved=store.addOnline(store.create('fixture')[0].id,recovery)[0].onlineTracks[0];
+ assert.deepEqual(saved.routing,identity);
+ assert.equal(saved.actualTrack.album,undefined);
 });

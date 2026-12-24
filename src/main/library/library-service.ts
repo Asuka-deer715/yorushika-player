@@ -6,6 +6,8 @@ import { LibraryStore } from './library-store';
 import type { ImportResult, MediaKind, MediaRecord } from '../../shared/library';
 import {scanAudioFolder} from './audio-folder-scanner';
 
+import {readFlacCatalogTags} from './flac-catalog-tags';
+
 export const extensions = {
   audio: ['mp3', 'flac', 'm4a', 'wav', 'ogg', 'aac', 'opus'],
   mv: ['mp4', 'webm', 'mkv', 'mov'],
@@ -14,12 +16,22 @@ export const extensions = {
 export class LibraryService {
   constructor(private store: LibraryStore) {}
   async list(): Promise<MediaRecord[]> {
-    return Promise.all(this.store.list().map(async ({ id, name, kind, path }) => {
+    return Promise.all(this.store.list().map(async ({ id, name, kind, path, tagArtist, tagAlbum, tagTitle }) => {
       let missing = false;
       try { await access(path, constants.R_OK); }
       catch { missing = true; }
-      return { id, name:kind==='audio'?removeTrackNumber(displayMediaName(name)):displayMediaName(name), kind, missing, sourcePath:path, videoCategory:kind==='mv'?this.store.videoCategory(id):undefined, selfMade:kind==='mv'?this.store.videoSelfMade(id):undefined, url: `local-media://library/${id}` };
+      return { id, name:kind==='audio'?removeTrackNumber(displayMediaName(name)):displayMediaName(name), kind, missing, sourcePath:path, catalogTags:tagArtist&&tagAlbum&&tagTitle?{artist:tagArtist,album:tagAlbum,title:tagTitle}:undefined, videoCategory:kind==='mv'?this.store.videoCategory(id):undefined, selfMade:kind==='mv'?this.store.videoSelfMade(id):undefined, url: `local-media://library/${id}` };
     }));
+  }
+  async rescanCatalogTags(){
+    for(const item of this.store.list()){
+      if(item.kind==='audio'&&/\.flac$/i.test(item.path)){
+        // Library paths only; other IPC calls remain responsive during the asynchronous scan.
+        const tags=await readFlacCatalogTags(item.path);
+        if(tags)this.store.setCatalogTags(item.path,tags);
+      }
+    }
+    return this.list();
   }
   async rename(id:string,name:string){this.store.rename(id,name);return this.list();}
   async removeVideo(id:string){this.store.removeVideo(id);return this.list();}
@@ -43,6 +55,7 @@ export class LibraryService {
         const canonical = await this.checkFile(path, kind);
         const name=basename(path, extname(path));
         this.store.add(canonical,kind==='audio'?applyAudioPrefix(name,prefix):name,kind);
+        if(kind==='audio'&&/\.flac$/i.test(canonical)){const tags=await readFlacCatalogTags(canonical);if(tags)this.store.setCatalogTags(canonical,tags);}
       } catch (error) {
         failures.push({ name: basename(path), message: (error as Error).message });
       }
@@ -56,7 +69,9 @@ export class LibraryService {
   }
   async relink(id: string, path: string): Promise<MediaRecord[]> {
     const media = this.store.get(id);
-    this.store.relink(id, await this.checkFile(path, media.kind));
+    const canonical=await this.checkFile(path, media.kind);
+    this.store.relink(id,canonical);
+    if(media.kind==='audio'&&/\.flac$/i.test(canonical)){const tags=await readFlacCatalogTags(canonical);if(tags)this.store.setCatalogTags(canonical,tags);}
     return this.list();
   }
 }

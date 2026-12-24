@@ -8,12 +8,15 @@
   "scripts": {
     "start": "node scripts/build.cjs && node scripts/start.cjs",
     "verify:electron": "node scripts/start.cjs --check",
-    "check": "node --check scripts/start.cjs && node --check scripts/package-linux.cjs && node --check scripts/package-deb.cjs && node --check src/main/main.cjs && node --check src/renderer/app.js && node --check src/core/lyrics.js && node --check src/core/playback.js",
+    "check": "node --check scripts/start.cjs && node --check scripts/package-linux.cjs && node --check scripts/package-deb.cjs && node --check scripts/package-mac.cjs && node --check src/main/window/mac-menu.cjs && node --check src/main/main.cjs && node --check src/renderer/app.js && node --check src/core/lyrics.js && node --check src/core/playback.js",
     "test": "node scripts/build.cjs && node --test tests/*.test.js",
     "build": "node scripts/build.cjs",
     "package:win": "node scripts/package.cjs",
+    "package:win:update": "node scripts/create-win-update.cjs",
     "package:linux": "node scripts/package-linux.cjs",
-    "package:deb": "node scripts/package-deb.cjs"
+    "package:deb": "node scripts/package-deb.cjs",
+    "package:mac": "node scripts/package-mac.cjs",
+    "package:mac:x64": "node scripts/package-mac.cjs --arch=x64"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

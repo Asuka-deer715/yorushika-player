@@ -80,7 +80,7 @@ function readSanitizedRecentEvents(directory, maxLines = 8) {
 }
 
 /** 生成固定仓库的 GitHub Issue 预填链接，仅携带脱敏环境信息与白名单稳定性事件，URL 长度受控。 */
-function buildDiagnosticIssueUrl({ version, platform, arch, osRelease, packaged, recentEvents = [] }) {
+function buildDiagnosticIssueUrl({ version, build, platform, arch, osRelease, packaged, recentEvents = [] }) {
   const safeText = (value, max = 48) => String(value ?? 'unknown').replace(/[^0-9A-Za-z._\- ]/g, '').slice(0, max) || 'unknown';
   const lines = [
     '## 问题描述',
@@ -90,6 +90,9 @@ function buildDiagnosticIssueUrl({ version, platform, arch, osRelease, packaged,
     `- 应用版本：${safeText(version, 32)} (${packaged ? 'packaged' : 'dev'})`,
     `- 系统平台：${safeText(platform, 24)} / ${safeText(arch, 24)} (${safeText(osRelease, 40)})`,
   ];
+  if (typeof build === 'string' && /^review\.[a-f0-9]{7,40}$/i.test(build)) {
+    lines.push(`- 试用构建：${build}`);
+  }
   if (recentEvents.length > 0) {
     lines.push('', '### 最近稳定性事件', '```json');
     for (const item of recentEvents.slice(-8)) {

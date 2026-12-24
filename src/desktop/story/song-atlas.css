@@ -280,7 +280,7 @@ main:has(> #page > .atlas-page) > .page-toolbar { display: none; }
   vertical-align: middle;
   background: var(--atlas-binding);
 }
-.atlas-right .atlas-chapter { line-break: strict; }
+.atlas-right .atlas-chapter { line-break: strict; white-space-collapse: preserve-breaks; text-wrap-style: balance; }
 .atlas-sources, .atlas-related {
   display: flex;
   flex-wrap: wrap;

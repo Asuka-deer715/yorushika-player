@@ -1,3 +1,5 @@
+import {verifiedEnglishAlbums} from '../../shared/verified-english-titles.js';
+
 // Discoverability only. An album reissue, a translated title or a guest credit
 // must never substitute for the identity of the recording being played.
 export const collections: Record<string, string> = {
@@ -40,6 +42,11 @@ export const albumTerms: Record<string, string[]> = {
   '10': ['花与水饴 最终电车', '花与糖浆 末班电车', '花与水饴 末班车', 'Flowers and Syrup, the Final Train'],
   '11': ['谢幕之前', '在谢幕结束之前', '在谢幕停止之前', 'Before the Curtain Call Ends'],
 };
+
+// Verified original album aliases are also discoverability terms. Do not alter edition identity.
+for(const [id, data] of Object.entries(verifiedEnglishAlbums)) {
+  albumTerms[id]=[...new Set([...(albumTerms[id]??[]),...data.album])];
+}
 
 // Common listener queries and equivalents of the printed titles. These are
 // not presented as official translations or used to choose a streaming track.

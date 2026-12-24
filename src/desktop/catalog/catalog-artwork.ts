@@ -4,6 +4,7 @@ import { sameSongTitle } from '../../shared/song-aliases.js';
 import {canonicalArtist,recoverySearchQuery} from '../online/track-editions.js';
 import {recoveryTrackCandidates} from '../online/track-identity.js';
 import {verifiedReleaseCovers} from './verified-release-covers.js';
+import {advanceSingleCovers} from './advance-singles.js';
 const cache = new Map<string, Promise<string>>();
 let running = 0;
 const waiting: Array<() => void> = [];
@@ -20,8 +21,9 @@ export function releaseCover(api: CollectionApi, release: Release): Promise<stri
     try {
       const saved = await window.catalogCoverCache.get(release.id).catch(() => '');
       if (saved) return saved;
-      const verified=verifiedReleaseCovers[release.id];
+      const verified=advanceSingleCovers[release.id] ?? verifiedReleaseCovers[release.id];
       if(verified){try{return await window.catalogCoverCache.save(release.id,verified);}catch{/* 官方图暂不可达时再查平台。 */}}
+      if (release.advanceSingleOf) return '';
       const title = baseTitle(release.tracks[0] ?? release.name);
       const artist = release.artist ?? (release.category === 'band' ? 'ヨルシカ' : release.category === 'nbuna' ? 'n-buna' : release.category === 'suis' ? 'suis' : '');
       const candidates = await api.searchPlatformLyrics('netease', title, artist).catch(()=>[]);
@@ -34,7 +36,7 @@ export function releaseCover(api: CollectionApi, release: Release): Promise<stri
       // 网易云缺目录/版本时再查已登录QQ，严格身份核对后使用对应专辑图。
       if(!match&&artist){
         for(const platform of ['qq','kugou'] as const){
-          const rows=await window.platformAccounts.search(platform,recoverySearchQuery(release.tracks[0]??release.name,artist,platform)).catch(()=>[]);
+          const rows=await window.platformAccounts.search(platform,recoverySearchQuery(release.tracks[0]??release.name,artist,platform),'background').catch(()=>[]);
           match=recoveryTrackCandidates(rows,release.tracks[0]??release.name,artist,release.album??release.name).find(row=>row.cover) as typeof match;
           if(match)break;
         }

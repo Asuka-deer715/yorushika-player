@@ -7,6 +7,9 @@ function displaySource(source: string) {
 }
 // n-buna 的书架：收录夜鹿歌曲背后的文学原著与诗句出处（只呈现原著概要与歌词摘录，留白给听众自行体会）
 import { releases } from '../catalog/catalog-data.js';
+import { releaseArtist } from '../catalog/catalog-match-keys.js';
+import { additionalBookshelfEntries } from './nbuna-bookshelf-additions.js';
+import { OFFICIAL_MARK_DATA_URL, isOfficialMarkSrc } from '../shell/official-mark.js';
 import { releaseCover } from '../catalog/catalog-artwork.js';
 import { officialGallery } from '../gallery/official-gallery.js';
 import type { CollectionApi } from '../../shared/collection.js';
@@ -28,6 +31,7 @@ export interface BookshelfEntry {
   band: string;
   lyric: string;
   synopsis: string;
+  source?: string;
 }
 
 /** 首批核实收录的 13 册夜鹿文学与诗学藏书（歌词逐句核对自官方词页，后续可持续扩充）。 */
@@ -227,7 +231,14 @@ export const BOOKSHELF_ENTRIES: BookshelfEntry[] = [
     lyric: '「嘘つきなんてわかって 触れてエルマ　まだ まだ痛いよ もうさよならだって」',
     synopsis: '王尔德在美学对话录中提出著名论断：“人生模仿艺术远甚于艺术模仿人生”，主张艺术并非现实的被动摹本，而是先于现实并塑造人类感知的源泉。',
   },
+  ...additionalBookshelfEntries,
 ];
+
+export function bookshelfPlayback(entry: BookshelfEntry) {
+  if (!entry.playTitle) return undefined;
+  const release = releases.find(item => item.id === entry.releaseId);
+  return {title: entry.playTitle, artist: release ? releaseArtist(release) : 'ヨルシカ', album: entry.album};
+}
 
 const CATS: { id: 'all' | BookshelfCategory; label: string }[] = [
   { id: 'all', label: '全部藏书' },
@@ -238,6 +249,7 @@ const CATS: { id: 'all' | BookshelfCategory; label: string }[] = [
 
 /** 优先查找对应单曲的官方画廊封面，若无则回退至所属专辑官方封面。 */
 async function resolveBookCover(api: CollectionApi, entry: BookshelfEntry): Promise<string> {
+  if (entry.releaseId === '9') return './assets/home-covers/tousaku/moon-cover.webp';
   const quote = `「${entry.playTitle}」`;
   const artIndex = officialGallery.findIndex(item => item.name.includes(quote));
   if (artIndex >= 0) {
@@ -260,7 +272,7 @@ async function resolveBookCover(api: CollectionApi, entry: BookshelfEntry): Prom
       // 回退默认占位徽标
     }
   }
-  return '../renderer/yorushika-official-mark.svg';
+  return OFFICIAL_MARK_DATA_URL;
 }
 
 let savedView: 'cards' | 'shelf' = 'cards';
@@ -349,13 +361,18 @@ export function mountNbunaBookshelf(
     const coverFrame = document.createElement('div');
     coverFrame.className = 'bs-cover-frame';
     const coverImg = document.createElement('img');
-    coverImg.src = '../renderer/yorushika-official-mark.svg';
+    coverImg.src = OFFICIAL_MARK_DATA_URL;
     coverImg.alt = entry.song;
+    coverImg.addEventListener('error', () => {
+      if (coverImg.src === OFFICIAL_MARK_DATA_URL) return;
+      coverImg.classList.remove('is-art');
+      coverImg.src = OFFICIAL_MARK_DATA_URL;
+    });
     coverFrame.append(coverImg);
     void resolveBookCover(api, entry).then(url => {
       if (coverImg.isConnected && url) {
         coverImg.src = url;
-        coverImg.classList.toggle('is-art', !url.endsWith('yorushika-official-mark.svg'));
+        coverImg.classList.toggle('is-art', !isOfficialMarkSrc(url));
       }
     });
 
@@ -406,6 +423,15 @@ export function mountNbunaBookshelf(
     desc.className = 'bs-spread-desc';
     desc.textContent = uiTextTW(entry.synopsis);
     workSec.append(workKicker, desc);
+    if (entry.source) {
+      const source = document.createElement('a');
+      source.className = 'bs-plate-orig';
+      source.href = entry.source;
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
+      source.textContent = uiTextTW('出处 ↗');
+      workSec.append(source);
+    }
 
     const foot = document.createElement('div');
     foot.className = 'bs-spread-foot';
@@ -415,9 +441,10 @@ export function mountNbunaBookshelf(
     playBtn.textContent = `${uiTextTW("▶ 聆听《")}${entry.playTitle}》`;
     playBtn.onclick = () => {
       dialog.close();
-      onPlaySong(entry.playTitle, 'ヨルシカ', entry.album);
+      const request = bookshelfPlayback(entry);
+      if (request) onPlaySong(request.title, request.artist, request.album);
     };
-    foot.append(playBtn);
+    if (entry.playTitle) foot.append(playBtn);
     if (onOpenRelease) {
       const albumBtn = document.createElement('button');
       albumBtn.type = 'button';
@@ -430,7 +457,9 @@ export function mountNbunaBookshelf(
       foot.append(albumBtn);
     }
 
-    right.append(topBar, lyricSec, workSec, foot);
+    right.append(topBar);
+    if (entry.lyric) right.append(lyricSec);
+    right.append(workSec, foot);
     spread.append(left, right);
     dialog.append(spread);
     dialog.addEventListener('click', event => {
@@ -519,7 +548,8 @@ export function mountNbunaBookshelf(
         const lyricLine = document.createElement('p');
         lyricLine.className = 'bs-echo-lyric';
         lyricLine.textContent = b.lyric;
-        echo.append(songLine, lyricLine);
+        echo.append(songLine);
+        if (b.lyric) echo.append(lyricLine);
         echo.onclick = () => openBookSpread(b);
 
         const foot = document.createElement('div');
@@ -530,14 +560,16 @@ export function mountNbunaBookshelf(
         playBtn.textContent = `${uiTextTW("▶ 聆听《")}${b.playTitle}》`;
         playBtn.onclick = event => {
           event.stopPropagation();
-          onPlaySong(b.playTitle, 'ヨルシカ', b.album);
+          const request = bookshelfPlayback(b);
+          if (request) onPlaySong(request.title, request.artist, request.album);
         };
         const readBtn = document.createElement('button');
         readBtn.type = 'button';
         readBtn.className = 'bs-read-btn';
         readBtn.textContent = uiTextTW('翻阅详情 →');
         readBtn.onclick = () => openBookSpread(b);
-        foot.append(playBtn, readBtn);
+        if (b.playTitle) foot.append(playBtn);
+        foot.append(readBtn);
 
         card.append(meta, head, orig, echo, foot);
         grid.append(card);
@@ -565,7 +597,7 @@ export function mountNbunaBookshelf(
           titleEl.textContent = uiTextTW(b.book.replace(/[《》]/g, '').split(' / ')[0]);
           const songEl = document.createElement('span');
           songEl.className = 'bs-spine-song';
-          songEl.textContent = b.playTitle;
+          songEl.textContent = b.song;
 
           spine.append(noEl, titleEl, songEl);
           spine.onclick = () => openBookSpread(b);

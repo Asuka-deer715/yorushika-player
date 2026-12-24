@@ -6,6 +6,7 @@
  */
 const { dialog, ipcMain, app, shell } = require('electron');
 const { execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -13,18 +14,6 @@ const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
 const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
-
-let cachedHasFfmpeg = null;
-async function hasFfmpeg() {
-  if (cachedHasFfmpeg !== null) return cachedHasFfmpeg;
-  try {
-    await execFileAsync('ffmpeg', ['-version'], { timeout: 3000, windowsHide: true });
-    cachedHasFfmpeg = true;
-  } catch {
-    cachedHasFfmpeg = false;
-  }
-  return cachedHasFfmpeg;
-}
 
 function defaultSaveDir() {
   try {
@@ -34,7 +23,7 @@ function defaultSaveDir() {
   }
 }
 
-function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot) {
+function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot, ffmpeg) {
   const configFile = path.join(dataRoot || app.getPath('userData'), 'recorder-settings.json');
   const auth = event => {
     if (event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== entryUrl) {
@@ -114,26 +103,32 @@ function registerSceneRecorderIpc(mainWindow, entryUrl, dataRoot) {
     const now = new Date();
     const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
 
-    const canMp4 = await hasFfmpeg();
-    if (canMp4) {
-      const target = path.join(saveDir, `${safeBase}-${stamp}.mp4`);
-      const tmp = path.join(app.getPath('temp'), `yorushika-rec-${Date.now()}.webm`);
-      await fs.writeFile(tmp, bytes);
+    // Preserve the original recording until encoding has actually succeeded.
+    const base = path.join(saveDir, `${safeBase}-${stamp}-${randomUUID().slice(0, 12)}`);
+    const original = base + '.webm';
+    await fs.writeFile(original, bytes, { flag: 'wx' });
+    const binary = (await ffmpeg.lookup().catch(() => null))?.path;
+    if (binary) {
+      const target = base + '.mp4';
+      let temporary = '';
       try {
+        temporary = await fs.mkdtemp(path.join(app.getPath('temp'), 'yorushika-rec-'));
+        const output = path.join(temporary, 'output.mp4');
         await execFileAsync(
-          'ffmpeg',
-          ['-y', '-i', tmp, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', target],
+          binary,
+          ['-nostdin', '-i', original, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', output],
           { timeout: 240000, windowsHide: true },
         );
+        await fs.copyFile(output, target, fsSync.constants.COPYFILE_EXCL);
+        await fs.unlink(original).catch(() => {});
         return { saved: true, format: 'mp4', filePath: target };
+      } catch {
+        // A missing codec, changed FFmpeg path, or failed transcode must not lose the recording.
       } finally {
-        await fs.unlink(tmp).catch(() => {});
+        if (temporary) await fs.rm(temporary, { recursive: true, force: true }).catch(() => {});
       }
     }
-
-    const target = path.join(saveDir, `${safeBase}-${stamp}.webm`);
-    await fs.writeFile(target, bytes);
-    return { saved: true, format: 'webm', filePath: target };
+    return { saved: true, format: 'webm', filePath: original };
   });
 }
 

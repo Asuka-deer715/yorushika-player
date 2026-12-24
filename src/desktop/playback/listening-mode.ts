@@ -1,24 +1,68 @@
-import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
-/** One visible control coordinates existing story/train/film/inkflow/tsuki/fire451 lifecycles. */
-export function mountListeningMode(page:HTMLElement){
- const heading=page.querySelector<HTMLElement>('.section-heading');
- if(!heading)return;
- const story=heading.querySelector<HTMLButtonElement>('.story-cue');
- const train=page.querySelector<HTMLButtonElement>('.train-scene-toggle');
- const film=page.querySelector<HTMLButtonElement>('.film-scene-toggle');
- const inkflow=page.querySelector<HTMLButtonElement>('.inkflow-scene-toggle');
- const tsuki=page.querySelector<HTMLButtonElement>('.tsuki-scene-toggle');
- const fire451=page.querySelector<HTMLButtonElement>('.fire451-scene-toggle');
- if(!story&&!train&&!film&&!inkflow&&!tsuki&&!fire451)return;
- const button=document.createElement('button');button.type='button';button.className='quiet listening-mode-cycle';
- for(const trigger of [story,train,film,inkflow,tsuki,fire451])if(trigger){trigger.hidden=true;trigger.tabIndex=-1;}
- const mode=()=>fire451?.getAttribute('aria-pressed')==='true'?'fire451':tsuki?.getAttribute('aria-pressed')==='true'?'tsuki':inkflow?.getAttribute('aria-pressed')==='true'?'inkflow':film?.getAttribute('aria-pressed')==='true'?'film':train?.getAttribute('aria-pressed')==='true'?'train':story?.getAttribute('aria-expanded')==='true'?'story':'default';
- const order=['default',...(story?['story']:[]),...(train?['train']:[]),...(film?['film']:[]),...(inkflow?['inkflow']:[]),...(tsuki?['tsuki']:[]),...(fire451?['fire451']:[])];
- const names:Record<string,string>={default:'默认',story:'故事',train:'窗边',film:'胶片',inkflow:'墨流',tsuki:'月步',fire451:'451'};
- const sync=()=>{const active=mode();const next=order[(order.indexOf(active)+1)%order.length];button.textContent=names[active]+' ↻';button.title=`${uiTextTW("当前：")}${names[active]}${uiTextTW("；点击切换到")}${names[next]}`;button.setAttribute('aria-label',button.title);};
- button.onclick=()=>{const active=mode(),next=order[(order.indexOf(active)+1)%order.length];if(active==='train')train?.click();if(active==='story')story?.click();if(active==='film')film?.click();if(active==='inkflow')inkflow?.click();if(active==='tsuki')tsuki?.click();if(active==='fire451')fire451?.click();if(next==='train')train?.click();if(next==='story')story?.click();if(next==='film')film?.click();if(next==='inkflow')inkflow?.click();if(next==='tsuki')tsuki?.click();if(next==='fire451')fire451?.click();sync();};
- heading.append(button);sync();
- const observer=new MutationObserver(()=>{if(!page.isConnected){observer.disconnect();return;}sync();});
- for(const trigger of [story,train,film,inkflow,tsuki,fire451])if(trigger)observer.observe(trigger,{attributes:true,attributeFilter:['aria-pressed','aria-expanded']});
- page.querySelector('.story-reading-header')?.remove();
+import { visualCopy as copy } from './inkflow-visual-settings.js';
+
+type Entry = {
+  label: string;
+  trigger?: HTMLButtonElement;
+  state?: 'aria-expanded' | 'aria-pressed';
+  theme?: string;
+};
+
+/** One click advances to the next presentation allowed on the current theme. */
+export function mountListeningMode(page: HTMLElement, actions?: HTMLElement): (() => void) | undefined {
+  const heading = page.querySelector<HTMLElement>('.section-heading');
+  if (!heading) return;
+  const candidates = [
+    ['.story-cue', copy('故事', '物語', 'Story'), 'aria-expanded', undefined],
+    ['.train-scene-toggle', copy('窗边', '窓辺', 'Window'), 'aria-pressed', undefined],
+    ['.film-scene-toggle', copy('胶片', 'フィルム', 'Film'), 'aria-pressed', undefined],
+    ['.inkflow-scene-toggle', copy('原稿墨流', '原稿墨流', 'Inkflow'), 'aria-pressed', undefined],
+    ['.toubou-display-toggle', copy('《盗作》', '盗作', 'Tousaku'), 'aria-pressed', 'toubou'],
+    ['.tsuki-scene-toggle', copy('月步', '月歩', 'Moonwalk'), 'aria-pressed', undefined],
+    ['.fire451-scene-toggle', '451', 'aria-pressed', undefined],
+  ] as const;
+  const entries: Entry[] = [{ label: copy('默认', '既定', 'Default') }];
+  for (const [selector, label, state, theme] of candidates) {
+    const trigger = page.querySelector<HTMLButtonElement>(selector);
+    if (!trigger) continue;
+    trigger.hidden = true;
+    trigger.tabIndex = -1;
+    entries.push({ label, trigger, state, theme });
+  }
+  if (entries.length === 1) return;
+
+  const themeRoot = document.documentElement;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'quiet listening-mode-cycle';
+  const available = (item: Entry) => (!item.theme || themeRoot.dataset.theme === item.theme)
+    && (!item.trigger || (item.trigger.isConnected && !item.trigger.disabled));
+  const isOpen = (item: Entry) => item.state !== undefined && item.trigger?.getAttribute(item.state) === 'true';
+  function currentAndNext() {
+    const order = entries.filter(available);
+    const current = [...order].reverse().find(isOpen) ?? order[0];
+    return { current, next: order[(order.indexOf(current) + 1) % order.length] };
+  }
+  function sync() {
+    const { current, next } = currentAndNext();
+    button.hidden = next === current;
+    button.textContent = current.label;
+    const label = copy('播放展示：', '再生表示：', 'Playback display: ') + current.label
+      + copy('。点击切换到', '。次は ', '. Switch to ') + next.label;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+  button.onclick = () => {
+    const { current, next } = currentAndNext();
+    if (current === next) return;
+    for (const item of entries) if (item !== next && isOpen(item)) item.trigger?.click();
+    if (next.trigger && !isOpen(next)) next.trigger.click();
+    sync();
+  };
+  (actions ?? heading).append(button);
+  sync();
+  const observer = new MutationObserver(sync);
+  for (const { trigger, state } of entries) if (trigger && state) observer.observe(trigger, { attributes: true, attributeFilter: [state, 'disabled'] });
+  observer.observe(themeRoot, { attributes: true, attributeFilter: ['data-theme'] });
+  page.querySelector('.story-reading-header')?.remove();
+  return () => { observer.disconnect(); button.remove(); };
 }

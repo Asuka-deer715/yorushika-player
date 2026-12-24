@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -59,6 +60,16 @@ def parse_presets(ts_text: str) -> list[dict[str, str]]:
 def check_presets(ts_text: str, failures: list[str]) -> set[str]:
     """检查 1：预设主题完整性、唯一性与文字/背景 WCAG 对比度。"""
     presets = parse_presets(ts_text)
+    # 雨城与下载包共用 JSON，仍纳入原有预设对比度和 ID 检查。
+    for marker, preset_id, filename in (
+        ("rainPreset,", "rain", "rain-city.yoru-theme.json"),
+    ):
+        if marker in ts_text:
+            try:
+                pack = json.loads((THEME_TS.parent.parent / "theme-hub" / filename).read_text(encoding="utf-8"))
+                presets.append({"id": preset_id, "name": pack["name"], **pack["colors"]})
+            except (OSError, ValueError, KeyError):
+                failures.append(f"内置主题 [{preset_id}] 配置无效。")
     if not presets:
         failures.append("theme.ts 中未解析到任何 presets 主题")
         return set()

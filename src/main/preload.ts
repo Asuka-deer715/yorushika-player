@@ -1,9 +1,41 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { LibraryApi } from '../shared/library';
+import type { FfmpegApi } from '../shared/ffmpeg';
+import type { FfmpegDownloadApi } from '../shared/ffmpeg-download';
+import type { RoomAfterglowFontApi } from '../shared/room-afterglow-font';
+import type { SongVideoBackgroundApi } from '../shared/song-video-background';
+import type { FilmPackApi } from '../shared/film-pack';
+import type { MacCommand, MacDesktopApi } from '../shared/mac-desktop';
+
+if (process.platform === 'darwin') {
+  const commands = new Set<string>([
+    'play-pause', 'previous', 'next', 'search', 'settings',
+    'open-folder', 'lyrics', 'mini', 'volume-up', 'volume-down',
+  ] satisfies MacCommand[]);
+  const macDesktop: MacDesktopApi = {
+    onCommand(handler) {
+      const listener = (_event: unknown, command: unknown) => {
+        if (typeof command === 'string' && commands.has(command)) handler(command as MacCommand);
+      };
+      ipcRenderer.on('window:mac-command', listener);
+      return () => ipcRenderer.removeListener('window:mac-command', listener);
+    },
+    onFullScreen(handler) {
+      const listener = (_event: unknown, fullScreen: unknown) => {
+        if (typeof fullScreen === 'boolean') handler(fullScreen);
+      };
+      ipcRenderer.on('window:mac-fullscreen', listener);
+      return () => ipcRenderer.removeListener('window:mac-fullscreen', listener);
+    },
+  };
+  contextBridge.exposeInMainWorld('macDesktop', macDesktop);
+}
+
 
 const library: LibraryApi = {
   audioInfo:id=>ipcRenderer.invoke('library:audio-info',id),
   list: () => ipcRenderer.invoke('library:list'),
+  rescanCatalogTags:()=>ipcRenderer.invoke('library:rescan-catalog-tags'),
   rename:(id,name)=>ipcRenderer.invoke('library:rename',id,name),
   removeVideo:id=>ipcRenderer.invoke('library:remove-video',id),
   removeMedia:id=>ipcRenderer.invoke('library:remove-media',id),
@@ -19,6 +51,37 @@ const library: LibraryApi = {
   relink: id => ipcRenderer.invoke('library:relink', id),
 };
 contextBridge.exposeInMainWorld('library', library);
+const ffmpeg: FfmpegApi = {
+  status: () => ipcRenderer.invoke('ffmpeg:status'),
+  choose: () => ipcRenderer.invoke('ffmpeg:choose'),
+  reset: () => ipcRenderer.invoke('ffmpeg:reset'),
+  openDownload: () => ipcRenderer.invoke('ffmpeg:open-download'),
+};
+contextBridge.exposeInMainWorld('ffmpeg', ffmpeg);
+const ffmpegDownload: FfmpegDownloadApi = {
+  state: () => ipcRenderer.invoke('ffmpeg-download:state'),
+  start: () => ipcRenderer.invoke('ffmpeg-download:start'),
+  cancel: () => ipcRenderer.invoke('ffmpeg-download:cancel'),
+};
+contextBridge.exposeInMainWorld('ffmpegDownload', ffmpegDownload);
+const songVideoBackground: SongVideoBackgroundApi = {
+  get: id => ipcRenderer.invoke('song-video-background:get',id),
+  pick: id => ipcRenderer.invoke('song-video-background:pick',id),
+  clear: id => ipcRenderer.invoke('song-video-background:clear',id),
+};
+contextBridge.exposeInMainWorld('songVideoBackground',songVideoBackground);
+const filmPack:FilmPackApi={
+  list:()=>ipcRenderer.invoke('film-pack:list'),
+  install:()=>ipcRenderer.invoke('film-pack:install'),
+  apply:(songId,imageId)=>ipcRenderer.invoke('film-pack:apply',songId,imageId),
+};
+contextBridge.exposeInMainWorld('filmPack',filmPack);
+const roomAfterglowFont:RoomAfterglowFontApi={
+  get:id=>ipcRenderer.invoke('room-afterglow-font:get',id),
+  install:id=>ipcRenderer.invoke('room-afterglow-font:install',id),
+  cancel:id=>ipcRenderer.invoke('room-afterglow-font:cancel',id),
+};
+contextBridge.exposeInMainWorld('roomAfterglowFont',roomAfterglowFont);
 contextBridge.exposeInMainWorld('interfacePreferences', {
   defaultLanguage: process.argv.includes('--yorushika-default-language=zh-TW') ? 'zh-TW' : 'zh-CN',
   setLanguage: (language: string) => ipcRenderer.send('window:interface-language', language),
@@ -63,7 +126,7 @@ const sources:OnlineSourcesApi={
  bilibiliVideoBounds:bounds=>ipcRenderer.invoke('sources:bilibili-video-bounds',bounds),
  bilibiliVideoControl:(action,value)=>ipcRenderer.invoke('sources:bilibili-video-control',action,value),
  bilibiliVideoStop:()=>ipcRenderer.invoke('sources:bilibili-video-stop'),
- onBilibiliVideoState:callback=>{const listener:Parameters<typeof ipcRenderer.on>[1]=(_event,state)=>callback(state);ipcRenderer.on('sources:bilibili-video-state',listener);return ()=>ipcRenderer.removeListener('sources:bilibili-video-state',listener);},bilibiliStatus:()=>ipcRenderer.invoke('sources:bilibili-status'),bilibiliLogin:()=>ipcRenderer.invoke('sources:bilibili-login'),bilibiliLogout:()=>ipcRenderer.invoke('sources:bilibili-logout'),list:()=>ipcRenderer.invoke('sources:list'),add:(input,title)=>ipcRenderer.invoke('sources:add',input,title),remove:key=>ipcRenderer.invoke('sources:remove',key),open:key=>ipcRenderer.invoke('sources:open',key),lyrics:(key,mediaId)=>ipcRenderer.invoke('sources:lyrics',key,mediaId)};
+ onBilibiliVideoState:callback=>{const listener:Parameters<typeof ipcRenderer.on>[1]=(_event,state)=>callback(state);ipcRenderer.on('sources:bilibili-video-state',listener);return ()=>ipcRenderer.removeListener('sources:bilibili-video-state',listener);},bilibiliDownloadStart:(key,authorized)=>ipcRenderer.invoke('sources:bilibili-download-start',key,authorized),bilibiliDownloadCancel:jobId=>ipcRenderer.invoke('sources:bilibili-download-cancel',jobId),onBilibiliDownloadProgress:callback=>{const listener:Parameters<typeof ipcRenderer.on>[1]=(_event,value)=>callback(value);ipcRenderer.on('sources:bilibili-download-progress',listener);return ()=>ipcRenderer.removeListener('sources:bilibili-download-progress',listener);},bilibiliLibrary:()=>ipcRenderer.invoke('sources:bilibili-library'),bilibiliClassify:entries=>ipcRenderer.invoke('sources:bilibili-classify',entries),bilibiliSetCategory:(key,category)=>ipcRenderer.invoke('sources:bilibili-set-category',key,category),bilibiliCopyLyrics:(key,audioId)=>ipcRenderer.invoke('sources:bilibili-copy-lyrics',key,audioId),bilibiliStatus:()=>ipcRenderer.invoke('sources:bilibili-status'),bilibiliLogin:()=>ipcRenderer.invoke('sources:bilibili-login'),bilibiliLogout:()=>ipcRenderer.invoke('sources:bilibili-logout'),list:()=>ipcRenderer.invoke('sources:list'),add:(input,title)=>ipcRenderer.invoke('sources:add',input,title),rename:(key,title)=>ipcRenderer.invoke('sources:rename',key,title),remove:key=>ipcRenderer.invoke('sources:remove',key),open:key=>ipcRenderer.invoke('sources:open',key),lyrics:(key,mediaId)=>ipcRenderer.invoke('sources:lyrics',key,mediaId)};
 contextBridge.exposeInMainWorld('sources',sources);
 
 contextBridge.exposeInMainWorld('appearance',{recordingDemo:process.env.YORUSHIKA_RECORDING_DEMO==='1',firstGuide:()=>ipcRenderer.invoke('appearance:first-guide'),completeFirstGuide:()=>ipcRenderer.invoke('appearance:first-guide-complete'),setDialogBackdrops:(layers:{r:number;g:number;b:number;a:number}[])=>ipcRenderer.invoke('appearance:dialog-backdrops',layers),setIntro:(active:boolean)=>ipcRenderer.invoke('appearance:intro',active),whenVisible:()=>ipcRenderer.invoke('appearance:visible'),setColors:(background:string,foreground:string)=>ipcRenderer.invoke('appearance:colors',background,foreground)});
@@ -82,7 +145,7 @@ contextBridge.exposeInMainWorld('homeGallery',{get:()=>ipcRenderer.invoke('home-
 
 contextBridge.exposeInMainWorld('storySources',{open:(url:string)=>ipcRenderer.invoke('story:source',url),details:()=>ipcRenderer.invoke('story:details')});
 import type {NeteaseApi} from '../shared/netease';
-const netease:NeteaseApi={hasSession:()=>ipcRenderer.invoke('netease:has-session'),songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:()=>ipcRenderer.invoke('netease:status'),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
+const netease:NeteaseApi={hasSession:intent=>ipcRenderer.invoke('netease:has-session',intent),songMv:id=>ipcRenderer.invoke('netease:song-mv',id),lyrics:id=>ipcRenderer.invoke('netease:lyrics',id),status:retry=>ipcRenderer.invoke('netease:status',retry),loginWeb:()=>ipcRenderer.invoke('netease:login-web'),sendCaptcha:phone=>ipcRenderer.invoke('netease:send-captcha',phone),loginCaptcha:(phone,captcha)=>ipcRenderer.invoke('netease:login-captcha',phone,captcha),playbackError:id=>ipcRenderer.invoke('netease:playback-error',id),logout:()=>ipcRenderer.invoke('netease:logout'),playlists:force=>ipcRenderer.invoke('netease:playlists',force),tracks:id=>ipcRenderer.invoke('netease:tracks',id)};
 contextBridge.exposeInMainWorld('netease',netease);
 
 import type {UpdatesApi} from '../shared/updates';
@@ -90,7 +153,7 @@ const updates:UpdatesApi={state:()=>ipcRenderer.invoke('updates:state'),check:ch
 contextBridge.exposeInMainWorld('updates',updates);
 
 import type {PlatformAccountsApi} from '../shared/platform-accounts';
-const platformAccounts:PlatformAccountsApi={songMv:(p,id,query)=>ipcRenderer.invoke('platform:mv',p,id,query),mvError:(p,id)=>ipcRenderer.invoke('platform:mv-error',p,id),hasSession:p=>ipcRenderer.invoke('platform:has-session',p),search:(p,query)=>ipcRenderer.invoke('platform:search',p,query),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:(p,mode)=>ipcRenderer.invoke('platform:qr',p,mode),cancelQr:p=>ipcRenderer.invoke('platform:cancel-qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
+const platformAccounts:PlatformAccountsApi={songMv:(p,id,query)=>ipcRenderer.invoke('platform:mv',p,id,query),mvError:(p,id)=>ipcRenderer.invoke('platform:mv-error',p,id),hasSession:(p,intent)=>ipcRenderer.invoke('platform:has-session',p,intent),search:(p,query,intent)=>ipcRenderer.invoke('platform:search',p,query,intent),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:(p,mode)=>ipcRenderer.invoke('platform:qr',p,mode),cancelQr:p=>ipcRenderer.invoke('platform:cancel-qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
 contextBridge.exposeInMainWorld('platformAccounts',platformAccounts);
 
 import type {ListenTogetherApi} from '../shared/listen-together';
@@ -125,6 +188,12 @@ const catalogUpdates: CatalogUpdatesApi = {
   sync: () => ipcRenderer.invoke('catalog:remote-updates'),
 };
 contextBridge.exposeInMainWorld('catalogUpdates', catalogUpdates);
+const themeHub:import('../shared/theme-pack').ThemeHubApi = {
+  list: () => ipcRenderer.invoke('theme-hub:list'),
+  exportPack: pack => ipcRenderer.invoke('theme-hub:export', pack),
+  exportTimingPack: pack => ipcRenderer.invoke('theme-hub:export-timing',pack),
+};
+contextBridge.exposeInMainWorld('themeHub',themeHub);
 const communityFanart: CommunityFanartApi = {
   list: () => ipcRenderer.invoke('fanart:community-list'),
   openSubmit: () => ipcRenderer.invoke('fanart:open-submit'),
@@ -150,3 +219,13 @@ const lyricCardAssets: LyricCardAssetsApi = {
 };
 contextBridge.exposeInMainWorld('projectLinks', projectLinks);
 contextBridge.exposeInMainWorld('lyricCardAssets', lyricCardAssets);
+contextBridge.exposeInMainWorld('localKana', {
+  ready: () => ipcRenderer.invoke('local-kana:ready'),
+  install: () => ipcRenderer.invoke('local-kana:install'),
+  annotate: (lines: string[]) => ipcRenderer.invoke('local-kana:annotate', lines),
+});
+
+contextBridge.exposeInMainWorld('onlineLyricDictionary', {
+  lookUp: (term:string) => ipcRenderer.invoke('lyric-word:online',term),
+  openSource: (revision:number) => ipcRenderer.invoke('lyric-word:source',revision),
+});

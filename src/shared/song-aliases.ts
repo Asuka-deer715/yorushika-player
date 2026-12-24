@@ -1,4 +1,5 @@
 import {songTranslations} from './song-translations.js';
+import {verifiedEnglishTitleGroups} from './verified-english-titles.js';
 
 // The original catalogue strings are also keys in the user's assignments,
 // exclusions and video links. Never rewrite them when rendering a title.
@@ -21,6 +22,7 @@ export function catalogTitleKey(title: string) {
 /** Known title aliases; ambiguous matches are not selected automatically. */
 const groups=[
  ...Array.from(displayTitles, ([key, title]) => [key, title]),
+ ...verifiedEnglishTitleGroups.map(row=>[...row]),
  ['逃亡','逃亡者','Escape'],['春泥棒','春泥棒','春泥棒小偷','Spring Thief'],
  ['強盗と花束','强盗与花束','强盗和花束','The Robber and the Bouquet'],
  ['爆弾魔','爆弹魔','Bomber'],['花に亡霊','花之亡灵','花中的亡灵','Ghost in a Flower'],
@@ -76,6 +78,9 @@ const toCanonicalSearchKey=(value:string)=>{
 
 export const songKey=(value:string)=>value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
 
+/** Character-level forms for local catalog matching; does not pick a song or alter online identity. */
+export const catalogCharacterKey=(value:string)=>toCanonicalSearchKey(value);
+
 const yorushikaCanonicalMap=new Map<string,string>();
 for(const name of Object.keys(songTranslations)){
  yorushikaCanonicalMap.set(songKey(name),name);
@@ -113,11 +118,20 @@ export function canonicalYorushikaTitle(title:string,artist?:string):string {
  return yorushikaCanonicalMap.get(toCanonicalSearchKey(trimmed))??title;
 }
 
+// The catalogue's aliases are static. Index once so per-track timeline checks and
+// a large FLAC scan do not rebuild hundreds of groups for every single lookup.
+const aliasGroupsByKey=new Map<string,string[][]>();
+for(const group of [...groups,...Object.entries(songTranslations).map(([name,aliases])=>[name,...aliases])]){
+ for(const key of new Set(group.map(songKey))){
+  const matches=aliasGroupsByKey.get(key)??[];matches.push(group);aliasGroupsByKey.set(key,matches);
+ }
+}
+const indexedTitleAliases=new Map<string,string[]>();
+for(const [key,matches] of aliasGroupsByKey){
+ if(new Set(matches.map(items=>songKey(items[0]))).size===1)indexedTitleAliases.set(key,[...new Set(matches.flat())]);
+}
 export function titleAliases(title:string){
- const key=songKey(title);
- const matches=[...groups,...Object.entries(songTranslations).map(([name,aliases])=>[name,...aliases])].filter(items=>items.some(item=>songKey(item)===key));
- const canonical=new Set(matches.map(items=>songKey(items[0])));if(canonical.size!==1)return [title];
- return matches.length?[...new Set(matches.flat())]:[title];
+ const matches=indexedTitleAliases.get(songKey(title));return matches?[...matches]:[title];
 }
 export function sameSongTitle(a:string,b:string){const target=songKey(b);return titleAliases(a).some(alias=>songKey(alias)===target);}
 export function localizedSongName(name:string,language:'ja'|'en'|'zh'){

@@ -15,7 +15,7 @@ export function mountUpdateSettings(host:HTMLElement):()=>void {
   // 非 Windows 平台暂不支持应用内自动更新，直接展示清晰说明并显式隐藏按钮（避免被 .row-actions 的 display:flex 覆盖 hidden 属性）
   if(state.supported===false){
    actions.hidden=true;actions.style.display='none';notes.hidden=true;
-   status.textContent=current+uiTextTW(' · 当前系统暂不支持应用内更新，请前往 GitHub Releases 获取新版本');
+   status.textContent=current+uiTextTW(window.macDesktop?' · macOS 版需手动更新':' · 当前系统暂不支持应用内更新，请前往 GitHub Releases 获取新版本');
    return;
   }
   actions.hidden=false;actions.style.display='';

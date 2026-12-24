@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import type { FfmpegSource } from '../shared/ffmpeg';
 import path from 'node:path';
 
 export interface FfmpegResolveOptions {
@@ -6,7 +6,6 @@ export interface FfmpegResolveOptions {
   resourcesPath?: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  fileExists?: (target: string) => boolean;
 }
 
 export interface AppPathProvider {
@@ -28,23 +27,42 @@ export function ffmpegExecutableName(platform: NodeJS.Platform = process.platfor
   return platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
 }
 
-/**
- * Resolves the FFmpeg binary path.
- * Packaged builds prefer the bundled binary; on non-Windows platforms, if no bundled binary
- * is shipped, fall back to YORUSHIKA_FFMPEG or system `ffmpeg` on PATH.
- */
-export function resolveFfmpegBinary(options: FfmpegResolveOptions): string {
+/** Accept only explicit filesystem paths, not commands, UNC paths or Windows device names. */
+export function validFfmpegPath(file: unknown, platform: NodeJS.Platform): file is string {
+  if (typeof file !== 'string' || file.length > 1024 || /[\0\r\n]/u.test(file)) return false;
+  if (platform === 'win32') {
+    return /^[a-z]:[\\/][^:*?"<>|]*$/iu.test(file) && /^ffmpeg\.exe$/iu.test(path.win32.basename(file));
+  }
+  return path.posix.isAbsolute(file) && path.posix.basename(file) === 'ffmpeg';
+}
+
+/** Explicit selection first. No bare command and no empty/relative PATH entries. */
+export function ffmpegCandidates(options: FfmpegResolveOptions, selected: string | null = null) {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
-  const fallback = env.YORUSHIKA_FFMPEG || 'ffmpeg';
-  if (!options.isPackaged) return fallback;
-
-  const resourcesPath = options.resourcesPath ?? process.resourcesPath;
-  const bundled = path.join(resourcesPath, 'ffmpeg', ffmpegExecutableName(platform));
-  if (platform === 'win32') return bundled;
-
-  const checkExists = options.fileExists ?? existsSync;
-  return checkExists(bundled) ? bundled : fallback;
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const candidates: { path: string; source: FfmpegSource }[] = [];
+  const add = (file: unknown, source: FfmpegSource) => {
+    if (validFfmpegPath(file, platform)) candidates.push({ path: paths.normalize(file), source });
+  };
+  add(selected, 'selected');
+  add(env.YORUSHIKA_FFMPEG, 'environment');
+  const resources = options.resourcesPath ?? process.resourcesPath;
+  const name = ffmpegExecutableName(platform);
+  if (resources && options.isPackaged && paths.isAbsolute(resources)) {
+    add(paths.join(resources, 'ffmpeg', name), 'bundled');
+  }
+  const commandPath = env.PATH ?? env.Path ?? '';
+  for (const entry of commandPath.split(paths.delimiter)) {
+    const folder = entry.startsWith('"') && entry.endsWith('"') ? entry.slice(1, -1) : entry;
+    if (paths.isAbsolute(folder)) add(paths.join(folder, name), 'path');
+  }
+  // Finder doesn't inherit an interactive shell's Homebrew PATH.
+  if (platform === 'darwin' && options.isPackaged) {
+    add('/opt/homebrew/bin/ffmpeg', 'path');
+    add('/usr/local/bin/ffmpeg', 'path');
+  }
+  return candidates;
 }
 
 /** Returns platform-appropriate candidate directories for Bilibili desktop download caches. */
@@ -74,21 +92,40 @@ export function biliCacheCandidateRoots(
   ];
 }
 
+export function playerDataRoot(
+  app: { isPackaged: boolean; getPath(name: 'appData' | 'userData'): string },
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (env.YORUSHIKA_DATA_DIR) return env.YORUSHIKA_DATA_DIR;
+  if (!app.isPackaged) return path.resolve(__dirname, '../../.runtime');
+  if (platform === 'darwin') return path.join(app.getPath('appData'), 'Yorushika Mac');
+  return app.getPath('userData');
+}
+
 export interface MainWindowFrameOptions {
   useTitleBarOverlay: boolean;
   titleBarStyle: 'hidden' | 'default';
   titleBarOverlay?: { color: string; symbolColor: string; height: number };
+  trafficLightPosition?: { x: number; y: number };
 }
 
 /**
  * 返回主窗口标题栏配置：
- * Windows/macOS 使用无边框自定义标题栏；Linux 默认使用系统原生标题栏，
+ * macOS 保留原生红黄绿按钮，Windows 使用标题栏叠层。Linux 默认使用系统原生标题栏，
  * 避免 GNOME/KDE/Wayland 下 titleBarOverlay 缺失窗口控制按钮导致无法关闭或拖拽。
  */
 export function mainWindowFrameOptions(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): MainWindowFrameOptions {
+  if (platform === 'darwin') {
+    return {
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { x: 15, y: 22 },
+      useTitleBarOverlay: false,
+    };
+  }
   const useCustomOnLinux = env.YORUSHIKA_LINUX_CUSTOM_TITLEBAR === '1';
   if (platform === 'linux' && !useCustomOnLinux) {
     return {

@@ -1,6 +1,7 @@
 export type Category='band'|'nbuna'|'suis'|'collab-n'|'collab-s';
 import {collaborationReleases} from './collaboration-releases.js';
-export interface Release {id:string;name:string;date:string;category:Category;tracks:string[];source:string;credit?:string;artist?:string;album?:string}
+import {advanceSingles} from './advance-singles.js';
+export interface Release {id:string;name:string;date:string;category:Category;tracks:string[];source:string;credit?:string;artist?:string;album?:string;advanceSingleOf?:string}
 const official='https://yorushika.com/discography/detail/';
 function release(id:string,name:string,date:string,category:Category,tracks:string):Release{return {id,name,date,category,tracks:tracks.split('|').filter(Boolean),source:official+id+'/'};}
 export const releases:Release[]=[
@@ -28,16 +29,17 @@ const verifiedCollaborations:Release[]=[
 ];
 releases.push(...verifiedCollaborations,...collaborationReleases);
 // 合作曲必须记录实际主唱；制作人/客座歌手不能代替演唱者作为搜索身份。
-const verifiedGuestArtists:Record<string,{artist:string;source:string}>={
+const verifiedGuestArtists:Record<string,{artist:string;source:string;album?:string}>={
  'ポップス':{artist:'Jeremy Quartus',source:'https://yorushika.com/news/detail/11825'},
  'Synchrome':{artist:'TK from 凛として時雨',source:'https://yorushika.com/news/detail/11675'},
  'ナイトルーティーン':{artist:'キタニタツヤ',source:'https://yorushika.com/news/detail/11527'},
- '宇宙の季節':{artist:'Lanndo',source:'https://yorushika.com/news/detail/11320'},
- '風のアンセム':{artist:'Eve',source:'https://yorushika.com/news/detail/11780'},
+ '宇宙の季節':{artist:'Lanndo × Eve × suis',album:'ULTRAPANIC',source:'https://yorushika.com/news/detail/11427'},
+ '風のアンセム':{artist:'Eve × suis',source:'https://yorushika.com/news/detail/11780'},
  'ソウルズ':{artist:'WurtS',source:'https://yorushika.com/news/detail/11636'},
  'vous':{artist:'SennaRin',source:'https://yorushika.com/news/detail/11604'},
 };
-for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';const guest=category==='collab-n'||category==='collab-s'?verifiedGuestArtists[name]:undefined;releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),...(guest?{artist:guest.artist}:{}),source:guest?.source??'https://yorushika.com/discography/'});}
+for(const [name,date,category] of singles){const silence=name==='Silence feat. Sarah Furukawa';const guest=category==='collab-n'||category==='collab-s'?verifiedGuestArtists[name]:undefined;releases.push({id:`${category}-${name}`,name,date,category,tracks:[silence?'Silence':name],...(silence?{album:'Silence',artist:'n-buna'}:{}),...(guest?{artist:guest.artist,album:guest.album}:{}),source:guest?.source??'https://yorushika.com/discography/'});}
+releases.push(...advanceSingles);
 export function normalize(value:string){return value.normalize('NFKC').trim().toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');}
 /** 按 id 去重将远程新发现的作品合并进内置目录，返回新增条目数。 */
 export function applyRemoteReleases(items:Release[]):number{let added=0;const existing=new Set(releases.map(item=>item.id));for(const item of items){if(existing.has(item.id))continue;existing.add(item.id);releases.push(item);added++;}return added;}

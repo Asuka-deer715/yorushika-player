@@ -1,0 +1,32 @@
+{
+  "format": "yorushika-theme",
+  "version": 2,
+  "id": "yorushika.rain-city",
+  "revision": 1,
+  "requires": {
+    "desktopThemeApi": 2
+  },
+  "name": "Rain with Cappuccino",
+  "author": "Yorushika Player",
+  "license": "personal",
+  "colors": {
+    "bg": "#f7f0e5",
+    "surface": "#e5eeed",
+    "text": "#3e494b",
+    "muted": "#646f6d",
+    "accent": "#86563b",
+    "line": "#b8c8c5"
+  },
+  "playback": {
+    "template": "rain-city@1",
+    "params": {
+      "drops": 540,
+      "sky": "#e7ddd4",
+      "far": "#aebfbe",
+      "near": "#496679",
+      "rainSpeed": 200,
+      "farSpeed": 4,
+      "nearSpeed": 10
+    }
+  }
+}

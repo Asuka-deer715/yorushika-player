@@ -1,7 +1,12 @@
 import type { Lyrics } from './collection';
+import type { VideoCategory } from './library';
 export type SourcePlatform = 'netease' | 'qq' | 'bilibili';
-export interface OnlineSource { key:string; platform:SourcePlatform; remoteId:string; url:string; title:string; part:number }
-export interface BilibiliVideoState {key:string;active:boolean;title?:string;position?:number;duration?:number;paused?:boolean;volume?:number;height?:number;ready?:boolean;loading?:boolean;error?:string}
+export interface OnlineSource { key:string; platform:SourcePlatform; remoteId:string; url:string; title:string; part:number; cid?:number; duration?:number; videoTitle?:string }
+export interface BilibiliVideoState {key:string;active:boolean;title?:string;position?:number;duration?:number;paused?:boolean;ended?:boolean;queue?:OnlineSource[];transitionedFrom?:string;volume?:number;height?:number;ready?:boolean;loading?:boolean;error?:string}
+export interface BilibiliMatch { title:string; artist:string; audioId?:string }
+export interface BilibiliClassification { key:string; category:VideoCategory; match?:BilibiliMatch }
+export interface BilibiliLibraryEntry { source:OnlineSource; category:VideoCategory; manual:boolean; match?:BilibiliMatch; customTitle?:string }
+export interface BilibiliDownloadProgress {jobId:string;key:string;status:'installing'|'checking'|'downloading'|'complete'|'cancelled'|'error';percent?:number;fileName?:string;imported?:boolean;message?:string}
 export interface VideoBounds {x:number;y:number;width:number;height:number}
 export interface OnlineSourcesApi {
  bilibiliVideoOpen(key:string,bounds:VideoBounds):Promise<void>;
@@ -9,11 +14,19 @@ export interface OnlineSourcesApi {
  bilibiliVideoControl(action:'toggle'|'play'|'pause'|'seek'|'volume'|'reload'|'danmaku',value?:number):Promise<boolean>;
  bilibiliVideoStop():Promise<void>;
  onBilibiliVideoState(callback:(state:BilibiliVideoState)=>void):()=>void;
+ bilibiliDownloadStart(key:string,authorized:boolean):Promise<{jobId:string}|null>;
+ bilibiliDownloadCancel(jobId:string):Promise<boolean>;
+ onBilibiliDownloadProgress(callback:(progress:BilibiliDownloadProgress)=>void):()=>void;
+ bilibiliLibrary():Promise<BilibiliLibraryEntry[]>;
+ bilibiliClassify(entries:BilibiliClassification[]):Promise<BilibiliLibraryEntry[]>;
+ bilibiliSetCategory(key:string,category:VideoCategory):Promise<BilibiliLibraryEntry>;
+ bilibiliCopyLyrics(key:string,audioId:string):Promise<Lyrics>;
  bilibiliStatus():Promise<{loggedIn:boolean}>;
  bilibiliLogin():Promise<{loggedIn:boolean}>;
  bilibiliLogout():Promise<{loggedIn:boolean}>;
  list():Promise<OnlineSource[]>;
  add(input:string,title:string):Promise<OnlineSource[]>;
+ rename(key:string,title:string):Promise<OnlineSource[]>;
  remove(key:string):Promise<OnlineSource[]>;
  open(key:string):Promise<void>;
  lyrics(key:string,mediaId:string):Promise<Lyrics>;

@@ -455,7 +455,7 @@ export function mountWindowTrain(
         // 若本地 MV 解码失败且尚未尝试在线 MV 兜底，此时再懒加载在线 MV
         if (!triedLazyOnline) {
           triedLazyOnline = true;
-          void resolveOnlineWindowMv(item)
+          void resolveOnlineWindowMv(item, 'background')
             .then(onlineUrl => {
               if (ticket !== generation) return;
               if (onlineUrl && !candidates.some(c => c.url === onlineUrl)) {

@@ -1,0 +1,70 @@
+/* Traffic lights stay in screen points as the page zoom changes. */
+.macos body[data-font=serif] main { font-family:Mincho,GenWan,serif; }
+.macos { --mac-inset:110px; }
+.macos.mac-fullscreen { --mac-inset:24px; }
+.macos .titlebar { padding-left:var(--mac-inset); }
+.macos .profile-menu { left:var(--mac-inset); }
+.macos #settings { right:20px; }
+.macos #mini-mode { right:63px; }
+.macos .titlebar .listen-together-btn { right:109px; }
+.macos .listen-together-panel { right:20px; }
+
+/* Centre the open field between the signature and the translated actions. */
+.macos .title-search[data-open=true] { transform:translate(calc(-50% + 32px), -50%); }
+.macos .title-search-reveal :focus-visible { outline-offset:-2px; }
+.macos .title-search-reveal input::placeholder { color:var(--muted); }
+.macos .title-search-results { max-width:calc(100vw - 350px); }
+@media (max-width: 959px) {
+  .macos .titlebar .listen-together-btn span { display:none; }
+  .macos .titlebar .listen-together-btn { padding:0 9px; }
+  .macos .titlebar:has(.title-search[data-open=true]) .brand-wordmark-name { width:104px; }
+}
+@media (max-width: 840px) {
+  .macos .titlebar:has(.title-search[data-open=true]) .brand-wordmark { display:none; }
+  .macos .title-search[data-open=true] { transform:translate(-50%, -50%); }
+  .macos .title-search[data-open=true] .title-search-reveal { width:min(300px, 100vw - 380px); }
+}
+.macos .home-empty-actions .primary {
+  padding:10px 22px; border-radius:2px; font-size:13.5px; letter-spacing:.06em;
+}
+@media (max-width: 1000px) {
+  .macos .home-film-meta { display:grid; gap:6px; }
+  .macos .home-cta-row { gap:12px; }
+  .macos .home-outline-btn, .macos .home-empty-actions .primary { padding-inline:14px; }
+}
+
+/* Keep the flight in the page heading, clear of the title and the date. */
+.macos .tsuki-home-top:has(.home-summer-plane) { position:relative; }
+.macos .home-summer-plane {
+  position:absolute; bottom:0; height:80px; pointer-events:none;
+  --glide:1060ms cubic-bezier(.28,.46,.53,1) both;
+  animation:summer-arrival 1580ms ease both;
+}
+.macos .home-summer-plane::after {
+  content:""; position:absolute; top:0; left:0; width:60px; height:36px;
+  background:url("assets/summer-plane.svg") center / contain no-repeat;
+  filter:drop-shadow(0 2px 2px color-mix(in srgb, var(--muted) 20%, transparent));
+  offset-path:var(--flight-path); offset-rotate:auto 18deg;
+  animation:summer-glide var(--glide);
+}
+.macos .home-summer-plane svg {
+  width:100%; height:100%; fill:none; stroke:var(--muted);
+  stroke-dasharray:3 8; stroke-linecap:round;
+  animation:summer-trail var(--glide);
+}
+@keyframes summer-glide {
+  from { offset-distance:0%; transform:scale(.8); }
+  to { offset-distance:100%; transform:rotate(-9deg); }
+}
+@keyframes summer-trail {
+  from { clip-path:inset(0 calc(100% + 34px) 0 -210px); opacity:.45; }
+  72% { opacity:.45; }
+  to { clip-path:inset(0 34px 0 calc(100% - 210px)); opacity:0; }
+}
+@keyframes summer-arrival {
+  0%, 100% { opacity:0; }
+  9%, 81% { opacity:1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .macos .home-summer-plane { display:none; }
+}

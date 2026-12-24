@@ -37,13 +37,13 @@ export const collaborationReleases:Release[]=[
  n('natsu-no-kyokai','夏の境界','2016-12-01','田中あいみ','作词、作曲、编曲 · Project LUX',official('11119')),
  n('gunjou','その群青が愛しかったようだった','2016-08-01','ヤギヌマカナ','作词、作曲、编曲 · CHUNITHM AIR',official('11118')),
  n('suisogaku','水奏楽','2021-02-22','Cornelius','广告音乐合作',official('11247')),
- s('tomoshiboshi','灯星','2025-06-27','haruka nakamura','演唱',official('11692'),['灯星','スターライト','この夏の光']),
+ s('tomoshiboshi','灯星','2025-06-27','haruka nakamura × suis','演唱',official('11692'),['灯星','スターライト','この夏の光']),
  s('romance','先日はロマンス','2023-03-22','平畑徹也','演唱',official('11459')),
  s('balk','B∀LK','2023-01-18','SawanoHiroyuki[nZk]','演唱；n-buna 吉他',official('11458')),
- s('last-heart','最後の心臓','2022-02-09','MONDO GROSSO','演唱',official('11365')),
+ s('last-heart','最後の心臓','2022-02-09','MONDO GROSSO × suis','演唱',official('11365')),
  s('melt','melt (with suis from ヨルシカ)','2019-10-02','TK from 凛として時雨','客座演唱',official('11104')),
  s('heikousen','平行線','2021-02-05','Eve','客座演唱',official('11241')),
- s('toki','時をめくる指','2020-04-10','下村陽子','客座演唱','https://yorushika.com/discography/detail/44/'),
+ s('toki','時をめくる指','2020-04-10','下村陽子 × suis','客座演唱','https://yorushika.com/discography/detail/44/',['#時をめくる指']),
  s('suiseibiyori','彗星日和','2025-11-13','塊魂シリーズ SOUND TEAM','演唱 · 游戏合作',official('11698'))
 ];
 const albums:Record<string,string>={
@@ -53,6 +53,12 @@ const albums:Record<string,string>={
  'collab-n-kemuri':'ブルーポップは鳴りやまない',
  'collab-n-cake':'ミカヅキの航海',
  'collab-n-rinne':'ひきこもり情報弱者',
- 'collab-n-kimi-janai':'友達ごっこ'
+ 'collab-n-kimi-janai':'友達ごっこ',
+ 'collab-n-concerto':'first bloom',
+ 'collab-n-tono':'AMNJK',
+ 'collab-s-romance':'AMNJK',
+ 'collab-s-last-heart':'BIG WORLD',
+ 'collab-s-toki':'ゆうちょPayオリジナルイメージソング #時をめくる指',
+ 'collab-n-gunjou':'CHUNITHM ALL JUSTICE COLLECTION episodeⅠ 3'
 };
 for(const item of collaborationReleases)item.album=albums[item.id];
