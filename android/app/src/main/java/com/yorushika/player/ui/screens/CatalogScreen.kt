@@ -60,8 +60,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -162,11 +165,55 @@ private fun CatalogOverviewContent(
     onAssignTrackToCatalog: (String, String, String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val baseReleases = CatalogData.releasesByCategory(state.catalogCategory)
-    val visibleReleases = baseReleases.filter { !state.catalogFavoritesOnly || it.id in state.favoriteReleaseIds }
-    val unmatchedTracks = remember(state.tracks, state.manualCatalogAssignments, state.catalogExclusions) {
-        CatalogData.unmatchedLocalTracks(state.tracks, state.manualCatalogAssignments, state.catalogExclusions)
+    val baseReleases = remember(state.catalogCategory) {
+        CatalogData.releasesByCategory(state.catalogCategory)
     }
+    val visibleReleases = remember(baseReleases, state.catalogFavoritesOnly, state.favoriteReleaseIds) {
+        if (!state.catalogFavoritesOnly) baseReleases
+        else baseReleases.filter { it.id in state.favoriteReleaseIds }
+    }
+    // 仅在切换到「其他」分类时于后台线程计算未匹配曲目，避免每次点进作品页阻塞主线程
+    val unmatchedTracks by produceState(
+        initialValue = emptyList<MediaTrack>(),
+        state.catalogCategory,
+        state.tracks,
+        state.manualCatalogAssignments,
+        state.catalogExclusions,
+    ) {
+        value = if (state.catalogCategory == ReleaseCategory.OTHER) {
+            withContext(Dispatchers.Default) {
+                CatalogData.unmatchedLocalTracks(state.tracks, state.manualCatalogAssignments, state.catalogExclusions)
+            }
+        } else {
+            emptyList()
+        }
+    }
+    // 后台一次性预计算可见作品的本地匹配数，避免 LazyColumn 项在 500ms 播放进度刷新时反复在主线程计算
+    val matchedCounts by produceState(
+        initialValue = emptyMap<String, Int>(),
+        visibleReleases,
+        state.tracks,
+        state.manualCatalogAssignments,
+        state.catalogExclusions,
+    ) {
+        value = if (state.tracks.isEmpty() || visibleReleases.isEmpty()) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.Default) {
+                visibleReleases.associate { rel ->
+                    rel.id to CatalogData.matchedReleaseTrackCount(
+                        state.tracks,
+                        rel,
+                        state.manualCatalogAssignments,
+                        state.catalogExclusions,
+                    )
+                }
+            }
+        }
+    }
+    val shelves = remember(visibleReleases) { visibleReleases.chunked(3) }
+    val chronological = remember(visibleReleases) { CatalogData.releasesChronological(visibleReleases) }
+    val gridRows = remember(visibleReleases) { visibleReleases.chunked(2) }
     var assigningTrack by remember { mutableStateOf<MediaTrack?>(null) }
 
     // 对齐桌面端 catalog-view.ts 的分类标题与档案导语
@@ -413,7 +460,6 @@ private fun CatalogOverviewContent(
                         }
                     }
                 } else if (viewMode == CatalogViewMode.BOOKSHELF) {
-                    val shelves = visibleReleases.chunked(3)
                     itemsIndexed(
                         items = shelves,
                         key = { idx, shelf -> "shelf_${shelf.firstOrNull()?.id ?: idx}" },
@@ -421,16 +467,13 @@ private fun CatalogOverviewContent(
                         BookshelfRow(
                             shelfIndex = shelfIndex,
                             releases = shelfReleases,
-                            state = state,
+                            matchedCounts = matchedCounts,
                             onSelectRelease = onSelectRelease,
                         )
                     }
                 } else if (viewMode == CatalogViewMode.TIMELINE) {
-                    val chronological = CatalogData.releasesChronological(visibleReleases)
                     items(chronological, key = { "tl_${it.id}" }) { release ->
-                        val matchedCount = CatalogData.matchedReleaseTrackCount(
-                            state.tracks, release, state.manualCatalogAssignments, state.catalogExclusions,
-                        )
+                        val matchedCount = matchedCounts[release.id] ?: 0
                         val isFav = release.id in state.favoriteReleaseIds
                         val favScale = rememberTogglePopScale(isFav)
                         val interaction = remember { MutableInteractionSource() }
@@ -525,7 +568,6 @@ private fun CatalogOverviewContent(
                     }
                 } else {
                     // 对齐桌面端 catalog-grid：纯净双列封面网格（无卡片框、右上角悬浮收藏圆钮、底部仅两行）
-                    val gridRows = visibleReleases.chunked(2)
                     itemsIndexed(gridRows, key = { rowIdx, row -> "grid_${rowIdx}_${row.firstOrNull()?.id}" }) { _, pair ->
                         Row(
                             modifier = Modifier
@@ -534,9 +576,7 @@ private fun CatalogOverviewContent(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             pair.forEach { release ->
-                                val matchedCount = CatalogData.matchedReleaseTrackCount(
-                                    state.tracks, release, state.manualCatalogAssignments, state.catalogExclusions,
-                                )
+                                val matchedCount = matchedCounts[release.id] ?: 0
                                 val isFav = release.id in state.favoriteReleaseIds
                                 val favScale = rememberTogglePopScale(isFav)
                                 val interaction = remember { MutableInteractionSource() }
@@ -753,7 +793,7 @@ private fun CatalogViewSegment(
 private fun BookshelfRow(
     shelfIndex: Int,
     releases: List<YorushikaRelease>,
-    state: PlayerUiState,
+    matchedCounts: Map<String, Int>,
     onSelectRelease: (String) -> Unit,
 ) {
     Column(
@@ -770,9 +810,7 @@ private fun BookshelfRow(
             verticalAlignment = Alignment.Bottom,
         ) {
             releases.forEach { release ->
-                val matchedCount = CatalogData.matchedReleaseTrackCount(
-                    state.tracks, release, state.manualCatalogAssignments, state.catalogExclusions,
-                )
+                val matchedCount = matchedCounts[release.id] ?: 0
                 Column(
                     modifier = Modifier
                         .weight(1f)

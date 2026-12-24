@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Collections
@@ -247,7 +248,55 @@ fun HomeScreen(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    // 从 updated.zip 同步：主页右上角独立「在线」快捷入口（已连接平台时显示圆点提示）
+                    val hasOnlineConnected = state.onlineAccounts.values.any { it.connected }
+                    val onlineTint = if (hasOnlineConnected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenSecondary(SecondaryDestination.ONLINE) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("home_open_online"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.GraphicEq,
+                                contentDescription = strings.onlineSources,
+                                tint = onlineTint,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = strings.studio.onlineShort,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.4.sp,
+                                ),
+                                color = onlineTint,
+                                maxLines = 1,
+                            )
+                        }
+                        if (hasOnlineConnected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { onOpenSecondary(SecondaryDestination.IMMERSIVE) },
                         modifier = Modifier.testTag("home_open_immersive"),
@@ -578,15 +627,6 @@ fun HomeScreen(
                         badge = state.mvItems.size.takeIf { it > 0 }?.toString(),
                         onClick = { onOpenSecondary(SecondaryDestination.MV) },
                         testTag = "home_open_mv",
-                    )
-                }
-                item {
-                    QuickNavChip(
-                        icon = Icons.Rounded.LibraryMusic,
-                        label = strings.onlineSources,
-                        badge = null,
-                        onClick = { onOpenSecondary(SecondaryDestination.ONLINE) },
-                        testTag = "home_open_online",
                     )
                 }
                 item {
