@@ -37,7 +37,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.CatalogUpdatesSync
+import com.yorushika.player.core.ReleaseChecker
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -568,6 +575,59 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            val updateScope = rememberCoroutineScope()
+            val currentVersion = remember {
+                runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull() ?: "0.1.7"
+            }
+            var appUpdateStatus by remember { mutableStateOf("当前版本 v$currentVersion") }
+            var catalogSyncStatus by remember { mutableStateOf("当前已收录 ${CatalogData.releases.size} 部作品") }
+            var checkingApp by remember { mutableStateOf(false) }
+            var syncingCatalog by remember { mutableStateOf(false) }
+
+            SettingsGroup(title = "更新与目录") {
+                SettingsNavRow(
+                    title = "检查应用更新",
+                    subtitle = if (checkingApp) "正在检查 GitHub 最新版本…" else appUpdateStatus,
+                    tag = "settings_check_app_update",
+                    onClick = {
+                        if (checkingApp) return@SettingsNavRow
+                        checkingApp = true
+                        updateScope.launch {
+                            val latest = withContext(Dispatchers.IO) { ReleaseChecker.latestTag() }
+                            appUpdateStatus = when {
+                                latest == null -> "检查失败，请检查网络连接"
+                                ReleaseChecker.isNewer(latest, currentVersion) -> "发现新版本 $latest（当前 v$currentVersion）"
+                                else -> "已是最新版本 v$currentVersion"
+                            }
+                            checkingApp = false
+                        }
+                    },
+                )
+                SettingsDivider()
+                SettingsNavRow(
+                    title = "同步在线作品目录",
+                    subtitle = if (syncingCatalog) "正在拉取最新 catalog-updates.json…" else catalogSyncStatus,
+                    tag = "settings_sync_catalog",
+                    onClick = {
+                        if (syncingCatalog) return@SettingsNavRow
+                        syncingCatalog = true
+                        updateScope.launch {
+                            val changed = withContext(Dispatchers.IO) { CatalogUpdatesSync.syncRemote(context) }
+                            catalogSyncStatus = if (changed > 0) {
+                                "已同步 $changed 项更新（共 ${CatalogData.releases.size} 部作品）"
+                            } else {
+                                "目录已是最新（共 ${CatalogData.releases.size} 部作品）"
+                            }
+                            syncingCatalog = false
+                        }
+                    },
+                )
             }
         }
 

@@ -10,6 +10,10 @@ struct SettingsView: View {
     @State private var languageExpanded = false
     @State private var editingPrefix = false
     @State private var prefixDraft = ""
+    @State private var checkingAppUpdate = false
+    @State private var appUpdateStatus = "点击检查 GitHub 最新版本"
+    @State private var syncingCatalog = false
+    @State private var catalogSyncStatus = "当前已收录 \(CatalogData.releases.count) 部作品"
 
     private let playedColorSwatches = ["#86563B", "#356D8B", "#873B53", "#97C8CF", "#A66336", "#F3E4A2", "#E64A4F", "#2D6A4F"]
     private let remainingColorSwatches = ["#D9E4E2", "#DCE9EF", "#DFCDD0", "#2C404D", "#E0D4C3", "#223970", "#3B2B2E", "#CCCCCC"]
@@ -306,6 +310,45 @@ struct SettingsView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                        }
+                    }
+                    rowDivider
+                    navRow(
+                        title: "检查应用更新",
+                        subtitle: checkingAppUpdate ? "正在检查 GitHub 最新版本…" : appUpdateStatus
+                    ) {
+                        guard !checkingAppUpdate else { return }
+                        checkingAppUpdate = true
+                        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.7"
+                        Task {
+                            let latest = await ReleaseChecker.latestTag()
+                            if let latest {
+                                appUpdateStatus = ReleaseChecker.isNewer(latest, than: current)
+                                    ? "发现新版本 \(latest)（当前 v\(current)）"
+                                    : "已是最新版本 v\(current)"
+                            } else {
+                                appUpdateStatus = "检查失败，请检查网络连接"
+                            }
+                            checkingAppUpdate = false
+                        }
+                    }
+
+                    rowDivider
+                    navRow(
+                        title: "同步在线作品目录",
+                        subtitle: syncingCatalog ? "正在拉取最新 catalog-updates.json…" : catalogSyncStatus
+                    ) {
+                        guard !syncingCatalog else { return }
+                        syncingCatalog = true
+                        Task {
+                            let changed = await CatalogUpdatesSync.syncRemote()
+                            if changed > 0 {
+                                store.catalogSyncVersion = CatalogData.remoteVersion
+                                catalogSyncStatus = "已同步 \(changed) 项更新（共 \(CatalogData.releases.count) 部作品）"
+                            } else {
+                                catalogSyncStatus = "目录已是最新（共 \(CatalogData.releases.count) 部作品）"
+                            }
+                            syncingCatalog = false
                         }
                     }
                 }
