@@ -87,6 +87,28 @@ function blocks(x: number, dark: string, light: string) {
     book: () => desk() + novel(),
     infinity: () => radiance() + at(trace(dark, 'M0 0C-139-180-161 180 0 0S161 180 0 0Z', 19) +
       trace(light, 'M0 0C-139-180-161 180 0 0S161 180 0 0Z', 3) + disc(coral, 0, 0, 9), -12),
+    cinema: () => cut(dark, field) +
+      cut(light, 'M0 3L360 33V196L0 173Z', .19) +
+      cut(cream, 'M42 24L326 42V166L42 152Z') +
+      disc(coral, 235, 94, 41) +
+      cut(rust, 'M42 126Q120 107 175 131T326 123V166L42 152Z') +
+      put(175, 115, 3, 1, disc(dark,-26,-23,13) + disc(dark,23,-19,12) +
+        cut(dark,'M-43 42L-39-4Q-28-18-17-7L-1 9L14-4Q30-14 36 3L44 42H12L15 8L0 18L-17 5L-12 42Z')) +
+      times(3, row => times(8, i => put(i*56-26+row*10, 188+row*36+i*2, 2, 1,
+        cut(row===1?rust:'#6c3440','M-26 45V6Q-25-12 22-5L26 2V45Z') +
+        trace(coral,'M-24 20V5Q-22-11 20-4',2,.67)))) +
+      cut(dark,'M0 269V248Q10 222 55 221Q90 206 129 240L170 259L165 270ZM360 270V235L312 218L268 235L220 255L216 270Z') +
+      disc(dark,83,187,36) + disc(dark,287,191,30) +
+      trace(light,'M55 167Q83 136 111 167M262 175Q283 150 308 175',2),
+    thread: () => stars() + disc(light, 242, 63, 32) +
+      cut(dark,'M0 85L100 110V202H0ZM360 94L276 121V202H360Z') +
+      times(4,i=>trace(light,`M${i*22} ${110+i*5}v19M${i*22+282} ${135-i*6}v16`,8,.63)) +
+      cut(dark,'M0 200L180 175L360 192V270H0Z') +
+      trace(cream,'M0 216L160 177M360 218L215 177',2,.55) +
+      put(154,153,4,1,disc(dark,0,-32,11) +
+        cut(dark,'M-13 10L-10 48H-5L1 19L10 46H16L12 10Z') +
+        cut(coral,'M-12-21H10L27 8L20 11L10-4L15 15L-16 13L-12-5L-22 9L-26 4Z')) +
+      trace(coral,'M169 169C188 211 234 176 270 202S263 276 228 240S287 209 370 242',3),
     film: () => put(center, 138, x % 21 - 10, 1,
       cut(dark, 'M-261-90H261V90H-261Z') +
       times(25, i => trace(cream, `M${i * 19 - 233} -82v9m0 146v9`, 8)) +
@@ -291,6 +313,8 @@ const appendix: Record<string, readonly Design[]> = {
   'nbuna-Silence feat. Sarah Furukawa': [
     ['vr', 'mist', 157, 'silence-mill.webp'], // Silence · VR 动画的观看装置
   ],
+  'collab-band-shadow': [['cinema', 'sunset', 173, 'shadow.webp']],
+  'collab-band-unravel': [['thread', 'night', 232, 'thread.webp']],
   'collab-band-uresansan': [
     ['second', 'azure', 112, 'uresansan.webp'], // 憂、燦々 · 第二轨的编号
   ],

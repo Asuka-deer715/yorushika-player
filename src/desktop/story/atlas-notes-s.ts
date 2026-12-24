@@ -1,5 +1,17 @@
 // Each note follows the catalog track order. The final field points to the cited release or interview.
 export const collabSLines: Record<string, readonly (readonly [string, string, string, string])[]> = {
+  'collab-band-shadow': [
+    ['散场的灯一盏盏亮起来。银幕上那两个人，倒比我们晚一点松开手。',
+      '客席の灯りがひとつずつ点く。スクリーンの二人が手を離したのは、僕らより少しあとだった。',
+      'The house lights come up one by one. On screen, the two of them hold hands a moment longer than we do.',
+      'https://yorushika.com/news/detail/43'],
+  ],
+  'collab-band-unravel': [
+    ['你伸手替我摘去肩头的一根线。走到街角，整件毛衣还在往你手里去。',
+      '肩の糸くずを君がつまんでくれた。角を曲がっても、セーターはまだ君の手もとへほどけていく。',
+      'You picked a loose thread off my shoulder. I’ve turned the corner and my sweater is still unravelling into your hand.',
+      'https://yorushika.com/news/detail/11851'],
+  ],
   'collab-band-uresansan': [
     // 憂、燦々
     ['副歌前的那几小节，隔了十多年，再把手放回琴键上，手指还认得路。',
