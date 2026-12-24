@@ -706,6 +706,11 @@ class PlayerController(
         _state.update { it.copy(statusMessage = message) }
     }
 
+    /** 通知界面远程作品目录已更新，触发作品页与首页自动刷新。 */
+    fun notifyCatalogUpdated() {
+        _state.update { it.copy(catalogSyncVersion = CatalogData.remoteVersion) }
+    }
+
     fun importTracks(entries: List<Pair<String, String>>) {
         if (entries.isEmpty()) return
         val prefix = _state.value.defaultArtistPrefix
@@ -1020,9 +1025,9 @@ class PlayerController(
         }
         val nextQueue = (queue ?: _state.value.tracks.map { it.id }).take(1000)
         var lyrics = loadLyricsWithFallback(track)
-        if (lyrics == null || lyrics.lines.isEmpty()) {
+        if (lyrics == null || lyrics.lines.isEmpty() || lyrics.translationLines.isEmpty()) {
             parseOnlineTrackStub(track)?.let { stub ->
-                lyrics = fetchAndSaveOfficialLyrics(track.id, stub) ?: lyrics
+                lyrics = fetchAndSaveOfficialLyrics(track.id, stub, existingLyrics = lyrics) ?: lyrics
             }
         }
         if (loadGeneration.get() != gen) return
@@ -1098,18 +1103,31 @@ class PlayerController(
         val current = _state.value
         val queue = current.queueIds.ifEmpty { current.tracks.map { it.id } }.filterNot { it in current.missingTrackIds }
         if (queue.isEmpty()) return
-        val currentIndex = queue.indexOf(current.currentTrackId)
+        // 若精确 ID 未命中（如跨平台容灾切换了 track.id 或占位 ID 被替换），回退按歌名+歌手匹配避免误跳回第一首
+        val rawIndex = queue.indexOf(current.currentTrackId)
+        val currentIndex = if (rawIndex >= 0) rawIndex else {
+            val active = current.currentTrack
+            if (active != null) {
+                queue.indexOfFirst { id ->
+                    val candidate = current.tracks.firstOrNull { it.id == id }
+                    candidate != null &&
+                        candidate.title.equals(active.title, ignoreCase = true) &&
+                        candidate.artist.equals(active.artist, ignoreCase = true)
+                }
+            } else -1
+        }
         // A stale end callback or a missing queue entry must not jump to the first song.
         if (fromTrackEnd && currentIndex < 0) return
+        val effectiveIndex = if (currentIndex >= 0) currentIndex else 0
         val nextId = when (current.playbackMode) {
             PlaybackMode.REPEAT_ONE -> {
                 if (fromTrackEnd) current.currentTrackId ?: queue.first()
-                else queue[(currentIndex + 1).mod(queue.size)]
+                else queue[(effectiveIndex + 1).mod(queue.size)]
             }
             PlaybackMode.SHUFFLE -> queue.filterNot { it == current.currentTrackId }.randomOrNull() ?: queue.first()
-            PlaybackMode.REPEAT_ALL -> queue[(currentIndex + 1).mod(queue.size)]
+            PlaybackMode.REPEAT_ALL -> queue[(effectiveIndex + 1).mod(queue.size)]
             PlaybackMode.SEQUENTIAL -> {
-                if (currentIndex + 1 < queue.size) queue[currentIndex + 1] else {
+                if (effectiveIndex + 1 < queue.size) queue[effectiveIndex + 1] else {
                     engine.setPlaying(false)
                     _state.update { it.copy(isPlaying = false) }
                     return
@@ -2461,8 +2479,8 @@ class PlayerController(
 
         // Auto-load official platform lyrics (original + translation + romaji), with title cache & LRCLIB fallback
         var lyrics = loadLyricsWithFallback(mediaTrack)
-        if (lyrics == null || lyrics.lines.isEmpty()) {
-            lyrics = fetchAndSaveOfficialLyrics(mediaTrack.id, resolved) ?: lyrics
+        if (lyrics == null || lyrics.lines.isEmpty() || lyrics.translationLines.isEmpty()) {
+            lyrics = fetchAndSaveOfficialLyrics(mediaTrack.id, resolved, existingLyrics = lyrics) ?: lyrics
         }
         if (loadGeneration.get() != gen) return
 
@@ -2475,7 +2493,13 @@ class PlayerController(
             }.start()
         }
         val nextQueue = if (singleTrack) listOf(mediaTrack.id)
-            else (queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id }).take(1000)
+            else {
+                // 跨平台容灾切换后将队列中的旧 track.id 同步替换为实际解析出的 mediaTrack.id，确保上下曲定位正确
+                val baseQueue = (queueOverride?.takeIf { it.isNotEmpty() } ?: refreshed.map { t -> t.id })
+                    .map { id -> if (id == track.id) mediaTrack.id else id }
+                val ensuredQueue = if (mediaTrack.id in baseQueue) baseQueue else baseQueue + mediaTrack.id
+                ensuredQueue.distinct().take(1000)
+            }
         resetPlayCountSession(mediaTrack.id, startPositionMs)
         engine.setVolume(_state.value.effectiveVolume)
         engine.loadAndPlay(mediaTrack, streamUrlOverride = effectivePlayUrl, startPositionMs = startPositionMs)
@@ -2524,21 +2548,47 @@ class PlayerController(
         )
     }
 
-    private fun fetchAndSaveOfficialLyrics(trackId: String, onlineTrack: OnlineTrack): LyricsData? {
-        val official = runCatching { onlineMusicService.fetchTrackLyrics(onlineTrack) }.getOrNull()
+    private fun fetchAndSaveOfficialLyrics(
+        trackId: String,
+        onlineTrack: OnlineTrack,
+        existingLyrics: LyricsData? = null,
+    ): LyricsData? {
+        var official = runCatching { onlineMusicService.fetchTrackLyrics(onlineTrack) }.getOrNull()
+        // 若当前平台（如酷狗/QQ 或旧缓存）缺少翻译，自动补充检索网易云同曲官方翻译与罗马音
+        if ((official == null || official.translationLrc.isBlank()) && onlineTrack.platform != OnlinePlatform.NETEASE) {
+            val neteaseMatch = runCatching {
+                onlineMusicService.searchTracks(OnlinePlatform.NETEASE, "${onlineTrack.title} ${onlineTrack.artist}".trim())
+                    .firstOrNull { candidate ->
+                        OnlineTrackMatcher.editionTitleMatches(candidate.title, candidate.album, onlineTrack.title)
+                    }
+            }.getOrNull()
+            if (neteaseMatch != null) {
+                val neLyrics = runCatching { onlineMusicService.fetchTrackLyrics(neteaseMatch) }.getOrNull()
+                if (neLyrics != null && neLyrics.translationLrc.isNotBlank()) {
+                    official = if (official != null && official.lrc.isNotBlank()) {
+                        official.copy(
+                            translationLrc = neLyrics.translationLrc,
+                            romajiLrc = official.romajiLrc.ifBlank { neLyrics.romajiLrc },
+                        )
+                    } else {
+                        neLyrics
+                    }
+                }
+            }
+        }
         if (official != null && !official.isEmpty) {
-            val origLines = LyricsParser.parse(official.lrc)
-            val transLines = if (official.translationLrc.isNotBlank()) LyricsParser.parse(official.translationLrc) else emptyList()
-            val romajiLines = if (official.romajiLrc.isNotBlank()) LyricsParser.parse(official.romajiLrc) else emptyList()
+            val origLines = if (official.lrc.isNotBlank()) LyricsParser.parse(official.lrc) else existingLyrics?.lines.orEmpty()
+            val transLines = if (official.translationLrc.isNotBlank()) LyricsParser.parse(official.translationLrc) else existingLyrics?.translationLines.orEmpty()
+            val romajiLines = if (official.romajiLrc.isNotBlank()) LyricsParser.parse(official.romajiLrc) else existingLyrics?.romajiLines.orEmpty()
             if (origLines.isNotEmpty()) {
                 val data = LyricsData(
                     trackId = trackId,
-                    offsetMs = 0L,
-                    rawLrc = official.lrc,
+                    offsetMs = existingLyrics?.offsetMs ?: 0L,
+                    rawLrc = official.lrc.ifBlank { existingLyrics?.rawLrc.orEmpty() },
                     lines = origLines,
-                    rawTranslation = official.translationLrc,
+                    rawTranslation = official.translationLrc.ifBlank { existingLyrics?.rawTranslation.orEmpty() },
                     translationLines = transLines,
-                    rawRomaji = official.romajiLrc,
+                    rawRomaji = official.romajiLrc.ifBlank { existingLyrics?.rawRomaji.orEmpty() },
                     romajiLines = romajiLines,
                 )
                 repository.saveLyrics(data)
@@ -2546,6 +2596,7 @@ class PlayerController(
                 return data
             }
         }
+        if (existingLyrics != null && existingLyrics.lines.isNotEmpty()) return existingLyrics
         val fallback = runCatching { onlineLyricsService.search(onlineTrack.title, onlineTrack.artist).firstOrNull() }.getOrNull()
         val rawFallback = fallback?.syncedLrc?.ifBlank { fallback.plainLyrics }.orEmpty()
         if (rawFallback.isNotBlank()) {

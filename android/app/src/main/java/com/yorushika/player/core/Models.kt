@@ -525,6 +525,7 @@ data class PlayerUiState(
     val userDisplayName: String = "Yorushika",
     val savedOnlineLinks: List<SavedOnlineLink> = emptyList(),
     val audioCacheBytes: Long = 0L,
+    val catalogSyncVersion: Int = 0,
     val checkingOnlineStatus: Boolean = false,
     val currentLyrics: LyricsData? = null,
     val onlineLyricResults: List<OnlineLyricCandidate> = emptyList(),

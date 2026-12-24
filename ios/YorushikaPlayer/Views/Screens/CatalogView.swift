@@ -48,9 +48,12 @@ struct CatalogView: View {
                         .frame(width: 186)
                     }
 
-                    Text(strings.catalogSubtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(palette.muted)
+                    // 仅在具体子分类下展示简洁导语，默认「全部」目录页保持纯净留白
+                    if store.catalogCategory != .all {
+                        Text(strings.catalogSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(palette.muted.opacity(0.8))
+                    }
 
                     // Category chips (7 categories + Favorites filter)
                     ScrollView(.horizontal, showsIndicators: false) {

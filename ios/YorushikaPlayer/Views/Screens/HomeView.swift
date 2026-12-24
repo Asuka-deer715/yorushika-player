@@ -104,10 +104,12 @@ struct HomeView: View {
                             .frame(width: 40, height: 40)
                             .clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(store.userDisplayName.isEmpty ? "Yorushika" : store.userDisplayName)
-                                    .font(.system(.title3).weight(.bold))
-                                    .foregroundStyle(palette.text)
-                                    .lineLimit(1)
+                                // 使用 PC 端同款手写体 Yorushika 艺术字（深浅主题自适应）
+                                Image(palette.colorScheme == .dark ? "wordmark_yorushika_light" : "wordmark_yorushika_ink")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: 22, alignment: .leading)
+                                    .accessibilityLabel("Yorushika")
                                 TimelineView(.everyMinute) { context in
                                     Text(greeting(context.date) + " · " + HomeTools.formatDate(context.date, language: store.appLanguage))
                                         .font(.caption).foregroundStyle(palette.muted)
@@ -118,27 +120,67 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     Spacer()
+                    // 同步 Android 主页右上角独立「在线」快捷入口（已连接平台时显示圆点提示）
+                    let hasOnlineConnected = store.onlineAccounts.values.contains { $0.connected }
+                    Button { store.secondaryDestination = .online } label: {
+                        ZStack(alignment: .topTrailing) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 14, weight: .medium))
+                                Text("在线")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .foregroundStyle(hasOnlineConnected ? palette.primary : palette.muted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            if hasOnlineConnected {
+                                Circle()
+                                    .fill(palette.primary)
+                                    .frame(width: 5, height: 5)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.onlineSources)
+                    Button { store.secondaryDestination = .immersive } label: {
+                        Image(systemName: "sparkles").frame(width: 40, height: 40)
+                    }
+                    .accessibilityLabel(strings.studio.scene).tint(palette.primary)
                     Button { store.secondaryDestination = .search } label: {
-                        Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                        Image(systemName: "magnifyingglass").frame(width: 40, height: 40)
                     }
                     .accessibilityLabel(strings.homeSearchLabel).tint(palette.primary)
                 }
 
-                Button { store.secondaryDestination = .immersive } label: {
-                    if store.themePreset == .tsuki {
-                        VStack(spacing: 8) {
-                            Image("scene_moon_title").resizable().scaledToFit().frame(maxHeight: 72)
-                                .accessibilityLabel(strings.studio.moon)
-                            Image("scene_moon_girl").resizable().scaledToFit().frame(maxHeight: 145)
+                // 仅在月步主题下展示横版诗意卡片（对照 PC 端留白构图，其余主题不再用大按钮占位）
+                if store.themePreset == .tsuki {
+                    Button { store.secondaryDestination = .immersive } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("月を歩いている")
+                                    .font(.headline.weight(.semibold))
+                                    .tracking(1.2)
+                                    .foregroundStyle(palette.primary)
+                                Text("绘本足迹 · \((store.creative.moonWalked ?? []).count) / 15")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                                Text("轻触进入横屏沉浸漫步 →")
+                                    .font(.caption2)
+                                    .foregroundStyle(palette.text.opacity(0.72))
+                            }
+                            Spacer()
+                            Image("scene_moon_girl").resizable().scaledToFit().frame(height: 112)
                                 .accessibilityHidden(true)
-                            Text(strings.studio.scene + " · \((store.creative.moonWalked ?? []).count)/15")
-                        }.padding(18).frame(maxWidth: .infinity).background(palette.surface)
-                    } else {
-                        Label(strings.studio.scene, systemImage: "sparkles")
-                            .frame(maxWidth: .infinity).padding(10)
-                            .overlay(Rectangle().strokeBorder(palette.outline, lineWidth: 1))
+                            Image("scene_moon_title").resizable().scaledToFit().frame(width: 28, height: 100)
+                                .accessibilityLabel(strings.studio.moon)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 140)
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                }.buttonStyle(.plain).foregroundStyle(palette.primary)
+                    .buttonStyle(.plain)
+                }
 
                 // Wave 3B-2: Custom / Official Home Cover Carousel
                 let slides = HomeCarouselTools.buildSlides(

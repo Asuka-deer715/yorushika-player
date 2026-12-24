@@ -60,7 +60,8 @@ object LyricsParser {
             for (line in lines) {
                 val t = line.timeMs ?: continue
                 val diff = kotlin.math.abs(t - targetTimeMs)
-                if (diff <= 450L && diff < bestDiff) {
+                // 放宽翻译/罗马音时间轴容差（部分平台译文与原文存在 0.5~1s 偏差，原 450ms 会导致整行译文被过滤）
+                if (diff <= 1_200L && diff < bestDiff) {
                     bestDiff = diff
                     bestText = line.text
                 }

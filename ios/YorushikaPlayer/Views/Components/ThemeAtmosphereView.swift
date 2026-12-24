@@ -1,6 +1,9 @@
 import SwiftUI
 import YorushikaCore
 
+/// 极克制的主题背景氛围层：
+/// 动态演出集中留给横屏「沉浸场景」，日常浏览页不再绘制斜线雨丝/花瓣/漂浮粒子等干扰元素，
+/// 仅保留极低对比度的静态色调晕染，保证各主题文字清晰可读。
 public struct ThemeAtmosphereView: View {
     let preset: ThemePreset
     let enabled: Bool
@@ -12,28 +15,29 @@ public struct ThemeAtmosphereView: View {
 
     public var body: some View {
         if enabled {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let phase = CGFloat((t.truncatingRemainder(dividingBy: 12.0)) / 12.0)
-                Canvas { context, size in
-                    switch preset {
-                    case .rainCappuccino:
-                        drawRain(context: context, size: size, phase: phase, color: Color(hex: 0x86563B), intensity: 1.0)
-                    case .sakuraSpring:
-                        drawSakura(context: context, size: size, phase: phase, color: Color(hex: 0xE795AA), intensity: 1.0)
-                    case .moonlightDark:
-                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0x97C8CF), intensity: 1.0)
-                    case .tsuki:
-                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xF3E4A2), intensity: 1.0)
-                    case .charcoalDark:
-                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xC9B18B), intensity: 0.9)
-                    case .fire451:
-                        drawMoonlight(context: context, size: size, phase: phase, color: Color(hex: 0xE64A4F), intensity: 1.1)
-                    case .paperLight, .makeinu, .manuscript:
-                        drawInkMotes(context: context, size: size, phase: phase, color: Color(hex: 0x356D8B))
-                    }
+            let glowColor: Color = {
+                switch preset {
+                case .tsuki: return Color(hex: 0xF3E4A2)
+                case .moonlightDark: return Color(hex: 0x9ACCE8)
+                case .sakuraSpring: return Color(hex: 0xE795AA)
+                case .fire451: return Color(hex: 0xE64A4F)
+                case .rainCappuccino: return Color(hex: 0x86563B)
+                case .charcoalDark: return Color(hex: 0xC9B18B)
+                case .paperLight, .makeinu, .manuscript: return Color(hex: 0x356D8B)
                 }
-            }
+            }()
+            let glowAlpha: Double = {
+                switch preset {
+                case .tsuki, .moonlightDark, .charcoalDark, .fire451: return 0.08
+                default: return 0.045
+                }
+            }()
+            RadialGradient(
+                colors: [glowColor.opacity(glowAlpha), .clear],
+                center: UnitPoint(x: 0.82, y: 0.06),
+                startRadius: 0,
+                endRadius: 360
+            )
             .allowsHitTesting(false)
             .ignoresSafeArea()
         }

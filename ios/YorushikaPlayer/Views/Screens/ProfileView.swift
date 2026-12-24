@@ -12,6 +12,7 @@ struct ProfileView: View {
 
     @State private var editingName = false
     @State private var nameDraft = ""
+    @State private var carouselExpanded = false
     @State private var bandProgress: CollectionProgress?
 
     private var avatarUIImage: UIImage? {
@@ -95,6 +96,9 @@ struct ProfileView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
                 .padding(16)
                 .background(palette.surface)
@@ -145,23 +149,53 @@ struct ProfileView: View {
                 .background(palette.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
 
-                // Home Cover Carousel Management (3B-2)
+                // 首页封面轮播管理（默认折叠成一行摘要，点击平滑下拉展开）
+                let officialCount = HomeCarouselTools.officialFeaturedReleaseIds.filter { !store.hiddenHomeCoverIds.contains($0) }.count
+                let totalCarouselCount = officialCount + store.customHomeCovers.count
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(isOn: Binding(
-                        get: { store.homeCoverCarouselEnabled },
-                        set: { store.setHomeCoverCarouselEnabled($0) }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(strings.homeCarouselTitle)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(palette.text)
-                            Text(strings.homeCarouselSubtitle)
-                                .font(.caption)
-                                .foregroundStyle(palette.muted)
+                    HStack(spacing: 8) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                carouselExpanded.toggle()
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(strings.homeCarouselTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(palette.text)
+                                Text("已选 \(totalCarouselCount) 张 · \(carouselExpanded ? "点击收起" : "点击管理封面")")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                    }
-                    .tint(palette.primary)
+                        .buttonStyle(.plain)
 
+                        Toggle("", isOn: Binding(
+                            get: { store.homeCoverCarouselEnabled },
+                            set: { store.setHomeCoverCarouselEnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .tint(palette.primary)
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                carouselExpanded.toggle()
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.muted)
+                                .rotationEffect(.degrees(carouselExpanded ? 180 : 0))
+                                .frame(width: 24, height: 24)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if carouselExpanded {
+                    VStack(alignment: .leading, spacing: 12) {
+                    Divider().overlay(palette.outline.opacity(0.32))
                     HStack(spacing: 10) {
                         Button(action: onPickHomeCovers) {
                             Label(strings.homeCarouselAddPhoto, systemImage: "photo.badge.plus")
@@ -250,6 +284,9 @@ struct ProfileView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
                 .padding(16)

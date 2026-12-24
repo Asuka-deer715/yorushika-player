@@ -20,7 +20,7 @@ public enum CatalogData {
         displayTitleOverrides[title] ?? title
     }
 
-    public static let releases: [YorushikaRelease] = [
+    private static let builtInReleases: [YorushikaRelease] = [
         YorushikaRelease(
             id: "second-person",
             title: "二人称",
@@ -1491,6 +1491,73 @@ public enum CatalogData {
                 }
             }
         }
+    }
+
+    // 当前生效的作品目录（内置目录 + 远程 catalog-updates.json 合并结果）
+    public private(set) static var releases: [YorushikaRelease] = builtInReleases
+    public private(set) static var remoteVersion: Int = 0
+    private static let releasesLock = NSLock()
+
+    /// 将远程同步到的新作品与简介合并进内存目录，返回新增或更新条数。
+    @discardableResult
+    public static func applyRemoteReleases(
+        _ remoteReleases: [YorushikaRelease],
+        descriptions: [String: String] = [:]
+    ) -> Int {
+        guard !remoteReleases.isEmpty || !descriptions.isEmpty else { return 0 }
+        releasesLock.lock()
+        defer { releasesLock.unlock() }
+        var map = Dictionary(uniqueKeysWithValues: releases.map { ($0.id, $0) })
+        var changed = 0
+        for item in remoteReleases {
+            let mergedDesc = descriptions[item.id] ?? item.description
+            let merged = YorushikaRelease(
+                id: item.id,
+                title: item.title,
+                romaji: item.romaji,
+                year: item.year,
+                releaseDate: item.releaseDate,
+                kind: item.kind,
+                category: item.category,
+                description: mergedDesc,
+                coverKey: item.coverKey,
+                coverUrl: item.coverUrl,
+                artist: item.artist,
+                credit: item.credit,
+                sourceUrl: item.sourceUrl,
+                tracks: item.tracks
+            )
+            if map[item.id] != merged {
+                map[item.id] = merged
+                changed += 1
+            }
+        }
+        for (id, desc) in descriptions {
+            if let existing = map[id], existing.description != desc {
+                map[id] = YorushikaRelease(
+                    id: existing.id,
+                    title: existing.title,
+                    romaji: existing.romaji,
+                    year: existing.year,
+                    releaseDate: existing.releaseDate,
+                    kind: existing.kind,
+                    category: existing.category,
+                    description: desc,
+                    coverKey: existing.coverKey,
+                    coverUrl: existing.coverUrl,
+                    artist: existing.artist,
+                    credit: existing.credit,
+                    sourceUrl: existing.sourceUrl,
+                    tracks: existing.tracks
+                )
+                changed += 1
+            }
+        }
+        if changed > 0 {
+            releases = map.values.sorted { $0.releaseDate > $1.releaseDate }
+            remoteVersion += 1
+        }
+        return changed
     }
 
     public static func releases(for category: ReleaseCategory) -> [YorushikaRelease] {

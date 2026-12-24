@@ -16,6 +16,7 @@ struct RootShellView: View {
     @State private var importingMv = false
     @State private var importingGalleryImages = false
     @State private var latestRelease:String?
+    @State private var showIntro = true
 
     private var palette: YorushikaPalette {
         .forPreset(store.themePreset).withCustomColors(store.creative.colors)
@@ -98,9 +99,23 @@ struct RootShellView: View {
                             }
                         }
                         .padding(.horizontal, 6)
-                        .background(palette.surface.opacity(0.95))
+                        .background(palette.background.opacity(0.76))
+                        .overlay(alignment: .top) {
+                            Rectangle()
+                                .fill(palette.outline.opacity(0.28))
+                                .frame(height: 0.5)
+                        }
                     }
                 }
+            }
+
+            // 冷启动时播放 PC 同款官方眼睛时钟 + 手写体 Yorushika 开场动画（轻触可跳过）
+            if showIntro && !store.creative.reduceMotion {
+                YorushikaIntroOverlay {
+                    showIntro = false
+                }
+                .environment(\.yorushikaPalette, palette)
+                .zIndex(99)
             }
         }
         .environment(\.yorushikaPalette, palette)
@@ -116,6 +131,12 @@ struct RootShellView: View {
             }
         }
         .task{
+            // 启动时先加载缓存的远程作品目录，再静默联网同步 catalog-updates.json（无需重新打包即可更新新歌）
+            let cachedCount = CatalogUpdatesSync.loadCached()
+            let remoteCount = await CatalogUpdatesSync.syncRemote()
+            if cachedCount + remoteCount > 0 {
+                store.catalogSyncVersion = CatalogData.remoteVersion
+            }
             let key="release-check-last"
             let now=Date().timeIntervalSince1970
             if now-UserDefaults.standard.double(forKey:key)<86400{return}
