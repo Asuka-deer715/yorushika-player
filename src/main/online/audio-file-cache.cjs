@@ -9,7 +9,7 @@ function createAudioFileCache(fetch,directory,{maxBytes=256*1024*1024,maxFile=64
   entries.sort((a,b)=>b.stat.mtimeMs-a.stat.mtimeMs);let size=0;
   for(const row of entries){size+=row.stat.size;if(size>maxBytes){await fs.rm(path.join(directory,row.name),{force:true});await fs.rm(path.join(directory,row.name+'.json'),{force:true});}}
  }
- return async(url,options={})=>{
+ const cachedFetch=async(url,options={})=>{
   const {audioCacheKey,...networkOptions}=options;
   if(!['GET','HEAD'].includes(options.method??'GET'))return fetch(url,options);
   if(options.signal?.aborted)throw options.signal.reason;
@@ -39,5 +39,8 @@ function createAudioFileCache(fetch,directory,{maxBytes=256*1024*1024,maxFile=64
   })();pending.set(key,task);void task.finally(()=>pending.delete(key));
   return new Response(play,{status:response.status,statusText:response.statusText,headers:response.headers});
  };
+ // Wait for actual background writes and trimming, not elapsed time.
+ cachedFetch.waitForIdle=async()=>{while(pending.size)await Promise.allSettled([...pending.values()]);};
+ return cachedFetch;
 }
 module.exports={createAudioFileCache};
