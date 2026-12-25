@@ -33,3 +33,10 @@ test('playback and general suites cover every test without duplicating files', (
  assert.ok(general.includes('ci-scope.test.js'));
  assert.deepEqual([...play,...general].sort(),files.sort());
 });
+
+test('mobile paths are excluded from desktop jobs including mixed documentation changes', () => {
+ const mobile = ['android/app/build.gradle.kts', 'ios/Sources/App.swift', '.github/workflows/mobile-ci.yml', '.github/workflows/build-ios.yml'];
+ assert.deepEqual(classify(mobile), {runtime:false, playback:false, package:false});
+ assert.deepEqual(classify([...mobile, 'README.md']), {runtime:false, playback:false, package:false});
+ assert.deepEqual(classify([...mobile, 'src/shared/media-name.ts']), {runtime:true, playback:true, package:false});
+});
