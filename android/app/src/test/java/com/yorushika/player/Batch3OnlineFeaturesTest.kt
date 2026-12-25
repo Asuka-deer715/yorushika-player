@@ -239,6 +239,7 @@ class Batch3OnlineFeaturesTest {
         composeRule.setContent {
             YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
         }
+        composeRule.dismissStartupIntro()
         composeRule.onNodeWithTag("home_open_online").performClick()
         composeRule.onNodeWithTag("online_qr_login_button").performClick()
         composeRule.onNodeWithTag("online_qr_dialog").assertIsDisplayed()
@@ -339,6 +340,7 @@ class Batch3OnlineFeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // Open Online screen from Home
         composeRule.onNodeWithTag("home_open_online").performClick()

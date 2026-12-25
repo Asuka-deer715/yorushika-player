@@ -181,6 +181,7 @@ class FullFeatureVerificationTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // Setting portraitDefaultPage="歌词" opens directly into full-screen lyrics view
         composeRule.onNodeWithTag("screen_fullscreen_lyrics").assertIsDisplayed()

@@ -1,0 +1,209 @@
+name: Mobile CI
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - '.github/workflows/mobile-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - '.github/workflows/mobile-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android unit tests, APK and launch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          # Cache verified dependencies for this project's own pull requests.
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4.0.4
+      - name: Install Android SDK and emulator image
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools"
+          echo "$ANDROID_SDK_ROOT/emulator" >> "$GITHUB_PATH"
+      - name: Unit tests and APK
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+              exit 0
+            fi
+            if ! grep -q 'Received status code 429 from server' "$RUNNER_TEMP/gradle-build.log" || [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 60))"
+          done
+      - name: Prepare Android test APK
+        shell: bash
+        run: |
+          mkdir -p mobile-artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk mobile-artifacts/Yorushika-Android-test.apk
+          (cd mobile-artifacts && sha256sum Yorushika-Android-test.apk > Yorushika-Android-test.apk.sha256)
+      - name: Upload Android test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yorushika-Android-test
+          path: mobile-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Boot emulator and launch the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          export ANDROID_USER_HOME="$RUNNER_TEMP/yorushika-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force --name yorushika-ci --package "system-images;android-35;google_apis;x86_64" --path "$ANDROID_AVD_HOME/yorushika-ci.avd"
+          avdmanager list avd
+          test -s "$ANDROID_AVD_HOME/yorushika-ci.ini"
+          emulator -list-avds | grep -Fx yorushika-ci
+          emulator -avd yorushika-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          trap 'kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 240); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ] && break
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb install android/app/build/outputs/apk/debug/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n com.yorushika.player/.MainActivity
+          sleep 8
+          adb shell pidof com.yorushika.player
+          adb logcat -d -b crash > "$RUNNER_TEMP/android-crash.log"
+          ! grep -q 'Process: com.yorushika.player' "$RUNNER_TEMP/android-crash.log"
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/test-results/
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/android-crash.log
+          if-no-files-found: ignore
+
+  ios:
+    name: iPhone and iPad tests and unsigned IPA
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify native build tools
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+          command -v xcodegen || brew install xcodegen
+          xcodegen --version
+      - name: Swift core tests
+        run: swift test
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build unsigned iPhone and iPad device IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/yorushika-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          APP="$RUNNER_TEMP/yorushika-device/Build/Products/Release-iphoneos/YorushikaPlayer.app"
+          test -d "$APP"
+          test ! -e "$APP/Resources" # Reserved directory in flat iOS app bundles.
+          test -f "$APP/YorushikaAssets/card-generator/index.html"
+          test -f "$APP/YorushikaAssets/scenes/inkflow.html"
+          test -f "$APP/YorushikaAssets/fonts/gen_ryu_min_bold.otf"
+          test -f "$APP/YorushikaAssets/fonts/gen_wan_min_regular.otf"
+          test -f "$APP/YorushikaAssets/hanabi/hanabi-cyan.webp"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE-MIT"
+          plutil -lint "$APP/Info.plist"
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          xcrun lipo "$APP/$EXEC" -verify_arch arm64
+          xcrun vtool -show-build "$APP/$EXEC" | grep -E '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$'
+          DEST="$GITHUB_WORKSPACE/mobile-artifacts"
+          mkdir -p "$DEST" "$RUNNER_TEMP/yorushika-ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/yorushika-ipa/Payload/YorushikaPlayer.app"
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")
+          IPA="Yorushika-${VERSION}-iOS-unsigned.ipa"
+          (cd "$RUNNER_TEMP/yorushika-ipa" && zip -qry "$DEST/$IPA" Payload)
+          unzip -t "$DEST/$IPA"
+          (cd "$DEST" && shasum -a 256 "$IPA" > "$IPA.sha256")
+      - name: Upload unsigned device IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yorushika-iOS-iPadOS-unsigned
+          path: mobile-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build and launch on iPhone and iPad simulators
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
+          APP="$RUNNER_TEMP/yorushika-sim/Build/Products/Debug-iphonesimulator/YorushikaPlayer.app"
+          test -d "$APP"
+          test ! -e "$APP/Resources" # Reserved directory in flat iOS app bundles.
+          test -f "$APP/YorushikaAssets/card-generator/index.html"
+          test -f "$APP/YorushikaAssets/scenes/inkflow.html"
+          test -f "$APP/YorushikaAssets/fonts/gen_ryu_min_bold.otf"
+          test -f "$APP/YorushikaAssets/fonts/gen_wan_min_regular.otf"
+          test -f "$APP/YorushikaAssets/hanabi/hanabi-cyan.webp"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE-MIT"
+          plutil -lint "$APP/Info.plist"
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          test "$ID" = com.yorushika.player
+          codesign --verify --strict "$APP"
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/yorushika-devices.json"
+          for FAMILY in iPhone iPad; do
+            UDID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; family=sys.argv[2]; print(next(x["udid"] for runtime,items in reversed(list(d.items())) if "iOS" in runtime for x in items if x["name"].startswith(family) and x.get("isAvailable", False)))' "$RUNNER_TEMP/yorushika-devices.json" "$FAMILY")
+            xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl install "$UDID" "$APP"
+            xcrun simctl launch "$UDID" "$ID"
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/yorushika-$FAMILY.png"
+            xcrun simctl terminate "$UDID" "$ID"
+            xcrun simctl shutdown "$UDID"
+          done
+      - name: Upload simulator smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-smoke
+          path: ${{ runner.temp }}/yorushika-*.png
+          if-no-files-found: ignore

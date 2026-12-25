@@ -138,7 +138,14 @@ fun YorushikaApp(
         controller.clearStatusMessage()
     }
 
-    val canNavigateBack = state.nowPlayingOpen ||
+    // MV fullscreen is a screen state, not a second navigation destination.
+    var mvFullscreen by remember { mutableStateOf(false) }
+    val isMvFullscreen = state.secondaryDestination == SecondaryDestination.MV && mvFullscreen
+    LaunchedEffect(state.secondaryDestination) {
+        if (state.secondaryDestination != SecondaryDestination.MV) mvFullscreen = false
+    }
+
+    val canNavigateBack = isMvFullscreen || state.nowPlayingOpen ||
         state.secondaryDestination != null ||
         (state.activeTab == AppTab.CATALOG && state.selectedReleaseId != null) ||
         (state.activeTab == AppTab.PLAYLISTS && state.selectedPlaylistId != null) ||
@@ -146,6 +153,7 @@ fun YorushikaApp(
 
     BackHandler(enabled = canNavigateBack) {
         when {
+            isMvFullscreen -> mvFullscreen = false
             state.nowPlayingOpen -> controller.openNowPlaying(false)
             state.secondaryDestination != null -> controller.openSecondary(null)
             state.activeTab == AppTab.CATALOG && state.selectedReleaseId != null -> controller.selectRelease(null)
@@ -188,12 +196,16 @@ fun YorushikaApp(
         }
         val window = activity?.window ?: return@LaunchedEffect
         val attrs = window.attributes
-        val display = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            activity.display
-        } else {
-            @Suppress("DEPRECATION")
-            activity.windowManager.defaultDisplay
-        }
+        // Some hosts (including detached/recreated windows) have no associated display.
+        // Keep the requested refresh rate and only choose a supported display mode when available.
+        val display = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                activity.display
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager.defaultDisplay
+            }
+        }.getOrNull()
         val modes = display?.supportedModes.orEmpty()
         val bestMode = if (targetFps >= 120) {
             modes.maxByOrNull { it.refreshRate }
@@ -211,11 +223,7 @@ fun YorushikaApp(
     val orientation = LocalConfiguration.current.orientation
     var lastOrientation by rememberSaveable { mutableStateOf(orientation) }
     LaunchedEffect(orientation) {
-        if (lastOrientation == Configuration.ORIENTATION_PORTRAIT &&
-            orientation == Configuration.ORIENTATION_LANDSCAPE &&
-            state.secondaryDestination != SecondaryDestination.IMMERSIVE &&
-            (state.nowPlayingOpen || state.currentTrack != null)
-        ) {
+        if (shouldEnterImmersiveOnRotation(lastOrientation, orientation, state, isMvFullscreen)) {
             if (state.nowPlayingOpen) controller.openNowPlaying(false)
             controller.openSecondary(SecondaryDestination.IMMERSIVE)
         }
@@ -249,7 +257,7 @@ fun YorushikaApp(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         // 进入沉浸场景时隐藏迷你播放条与底部导航栏，独占全屏横屏画布
-                        if (!isImmersive) Column {
+                        if (!isImmersive && !isMvFullscreen) Column {
                             MiniPlayerBar(
                                 state = state,
                                 onOpenNowPlaying = { if(state.videoNowPlaying==null)controller.openNowPlaying(true) else controller.openSecondary(SecondaryDestination.MV) },
@@ -389,6 +397,8 @@ fun YorushikaApp(
                                 onResetMvLyricsOffset = controller::resetMvLyricsOffset,
                                 onRequestImportMvLyrics = onRequestImportMvLyrics,
                                 loadLyricsForMv = controller::loadLyricsForMv,
+                                isFullscreen = isMvFullscreen,
+                                onFullscreenChanged = { mvFullscreen = it },
                             )
                             SecondaryDestination.ONLINE -> OnlineScreen(
                                 state = state,
@@ -571,7 +581,7 @@ fun YorushikaApp(
                 }
                 // 冷启动时播放 PC 同款官方眼睛时钟 + 手写体 Yorushika 开场动画（rememberSaveable 确保绝不因旋转或重建重复播放）
                 var showIntro by rememberSaveable { mutableStateOf(true) }
-                if (showIntro && !isImmersive && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                if (showIntro && !isImmersive && !isMvFullscreen && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     YorushikaIntroOverlay(onFinished = { showIntro = false })
                 }
                 }
@@ -580,3 +590,17 @@ fun YorushikaApp(
         }
     }
 }
+
+// A programmatic landscape request from a video surface must never trigger the audio scene.
+internal fun shouldEnterImmersiveOnRotation(
+    previous: Int,
+    current: Int,
+    state: com.yorushika.player.core.PlayerUiState,
+    mvFullscreen: Boolean,
+): Boolean = previous == Configuration.ORIENTATION_PORTRAIT &&
+    current == Configuration.ORIENTATION_LANDSCAPE &&
+    !mvFullscreen &&
+    state.secondaryDestination != SecondaryDestination.MV &&
+    state.secondaryDestination != SecondaryDestination.IMMERSIVE &&
+    state.videoNowPlaying == null &&
+    (state.nowPlayingOpen || state.currentTrack != null)

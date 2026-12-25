@@ -211,6 +211,7 @@ class Wave2ParityTest {
         composeRule.setContent {
             YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
         }
+        composeRule.dismissStartupIntro()
 
         // Story -> Bookshelf tab -> Book spread dialog -> Listen to song
         composeRule.onNodeWithTag("home_open_story").performClick()
@@ -231,13 +232,16 @@ class Wave2ParityTest {
 
         // Catalog -> Timeline view
         composeRule.onNodeWithTag("nav_catalog").performClick()
-        composeRule.onNodeWithTag("catalog_view_timeline").performClick()
+        composeRule.onNodeWithTag("catalog_view_list").performClick()
+        assertEquals(CatalogViewMode.BOOKSHELF, controller.state.value.catalogViewMode)
+        composeRule.onNodeWithTag("catalog_view_bookshelf").performClick()
         assertEquals(CatalogViewMode.TIMELINE, controller.state.value.catalogViewMode)
 
         // Settings -> Seek appearance presets
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("settings_seek_appearance"))
         composeRule.onNodeWithTag("settings_seek_appearance").performClick()
+        composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("seek_preset_VINYL"))
         composeRule.onNodeWithTag("seek_preset_VINYL").performClick()
         assertEquals(SeekThumbPreset.VINYL, controller.state.value.seekThumbPreset)
 

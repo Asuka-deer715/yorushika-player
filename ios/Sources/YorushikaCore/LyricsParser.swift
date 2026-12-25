@@ -77,7 +77,7 @@ public enum LyricsParser {
             for line in lines {
                 guard let t = line.timeSeconds else { continue }
                 let diff = abs(t - target)
-                if diff <= 0.45 && diff < bestDiff {
+                if diff <= 1.2 && diff < bestDiff {
                     bestDiff = diff
                     bestText = line.text
                 }

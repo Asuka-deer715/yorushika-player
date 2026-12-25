@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yorushika.player.R
@@ -111,6 +112,7 @@ fun YorushikaIntroOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .testTag("startup_intro_overlay")
             .graphicsLayer {
                 alpha = exitAlpha.value
                 scaleX = exitScale.value

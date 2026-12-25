@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
+import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricLine
 import org.json.JSONArray
@@ -73,7 +74,11 @@ internal fun buildInkflowPayloadJson(
 ): String {
     val tracks = JSONObject().apply {
         put("original", (lyrics?.lines ?: emptyList()).toInkflowJsonArray())
-        put("translation", (lyrics?.translationLines ?: emptyList()).toInkflowJsonArray())
+        val translations = lyrics?.lines.orEmpty().mapIndexedNotNull { index, line ->
+            val text = LyricsParser.findMatchedText(lyrics?.translationLines.orEmpty(), line.timeMs, index)
+            text?.let { LyricLine(line.timeMs, it) }
+        }
+        put("translation", translations.toInkflowJsonArray())
         put("romaji", (lyrics?.romajiLines ?: emptyList()).toInkflowJsonArray())
     }
     val lyricsObj = JSONObject().apply {
@@ -122,6 +127,8 @@ private class InkflowJsBridge(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun InkflowWebViewSceneContent(
+    showTranslation: Boolean,
+    activeTranslation: String,
     phase: Float,
     motion: Boolean,
     trackId: String,
@@ -164,6 +171,7 @@ internal fun InkflowWebViewSceneContent(
 
     if (webViewFailed) {
         InkflowNativeSceneContent(
+            activeTranslation = activeTranslation,
             phase = phase,
             motion = motion,
             lyrics = lyrics,
@@ -180,7 +188,9 @@ internal fun InkflowWebViewSceneContent(
     LaunchedEffect(pageLoaded, payloadJson) {
         if (!pageLoaded) return@LaunchedEffect
         webViewRef?.evaluateJavascript(
-            "window.YorushikaScene && window.YorushikaScene.update($payloadJson);",
+            "if (localStorage.getItem('lyrics-translation') === null) " +
+                "localStorage.setItem('lyrics-translation', '$showTranslation');" +
+                "window.YorushikaScene && window.YorushikaScene.update($payloadJson);",
             null,
         )
     }

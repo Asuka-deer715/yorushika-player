@@ -162,6 +162,7 @@ half4 main(float2 fragCoord) {
  */
 @Composable
 internal fun InkflowNativeSceneContent(
+    activeTranslation: String,
     phase: Float,
     motion: Boolean,
     lyrics: LyricsData?,
@@ -426,6 +427,15 @@ internal fun InkflowNativeSceneContent(
                     }
                 }
             }
+        }
+
+        if (!isFinale && activeTranslation.isNotBlank()) {
+            Text(
+                text = activeTranslation,
+                color = inkColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 32.dp, vertical = 52.dp),
+            )
         }
 
         // 5. 歌曲尾声大字落款（对齐 PC 端 FIN）

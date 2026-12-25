@@ -126,6 +126,8 @@ fun MvScreen(
     onRequestImportMvLyrics: (mvId: String, LyricTrackType) -> Unit = { _, _ -> },
     loadLyricsForMv: (String) -> LyricsData?,
     controller: PlayerController? = null,
+    isFullscreen: Boolean = false,
+    onFullscreenChanged: (Boolean) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
@@ -149,9 +151,12 @@ fun MvScreen(
     val linkedLyrics = remember(activeMv?.id, activeMv?.linkedTrackId, activeMv?.lyricsOffsetMs, state.statusMessage) {
         activeMv?.let { loadLyricsForMv(it.id) }
     }
-    var isFullscreen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val hostView = LocalView.current
+
+    LaunchedEffect(activeMv?.id, isFullscreen) {
+        if (activeMv == null && isFullscreen) onFullscreenChanged(false)
+    }
 
     // 进入 MV 全屏时自动切换横屏、启用全面屏延伸并隐藏系统栏，退出或离开页面时恢复
     DisposableEffect(isFullscreen) {
@@ -382,10 +387,10 @@ fun MvScreen(
                     effectiveVolume = state.effectiveVolume,
                     audioPlayGeneration = state.audioPlayGeneration,
                     isFullscreen = isFullscreen,
-                    onToggleFullscreen = { isFullscreen = !isFullscreen },
+                    onToggleFullscreen = { onFullscreenChanged(!isFullscreen) },
                     onPauseAudioForVideo = onPauseAudioForVideo,
                     onSwitchPlatform = {
-                        isFullscreen = false
+                        onFullscreenChanged(false)
                         if (query.isBlank()) query = cleanTrackTitleForMvSearch(activeMv.title)
                         online = true
                     },

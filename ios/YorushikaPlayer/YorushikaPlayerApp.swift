@@ -24,7 +24,7 @@ struct YorushikaPlayerApp: App {
             ("gen_wan_min_regular", "GenWanMin2TW-R"),
         ]
         for entry in fontMap where UIFont(name: entry.postScript, size: 12) == nil {
-            guard let url = Bundle.main.url(forResource: entry.resource, withExtension: "otf", subdirectory: "Resources/fonts")
+            guard let url = Bundle.main.url(forResource: entry.resource, withExtension: "otf", subdirectory: "YorushikaAssets/fonts")
                 ?? Bundle.main.url(forResource: entry.resource, withExtension: "otf", subdirectory: "fonts")
             else { continue }
             await Task.detached(priority: .background) {
