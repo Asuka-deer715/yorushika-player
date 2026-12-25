@@ -83,9 +83,9 @@ function stageApplication(temp, app, reviewBuild) {
     if (!fs.existsSync(path.join(app, file))) throw new Error('应用包缺少图录插画 ' + file);
   }
   if (process.env.YORUSHIKA_REQUIRE_FONTS === '1' || fs.existsSync(path.join(root, 'font-candidates'))) copyFonts(root, app);
-  fs.copyFileSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE'));
+  for (const file of ['LICENSE', 'LICENSE-MIT', 'LICENSE-NOTICE.md']) fs.copyFileSync(path.join(root, file), path.join(app, file));
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({
-    name: metadata.name, productName: name, version: metadata.version, main: metadata.main, type: metadata.type, reviewBuild,
+    name: metadata.name, productName: name, version: metadata.version, main: metadata.main, type: metadata.type, license: metadata.license, reviewBuild,
   }));
 
   for (const [folder, pkg] of Object.entries(require('../package-lock.json').packages)) {

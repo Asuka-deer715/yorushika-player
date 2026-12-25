@@ -31,3 +31,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-installer-rele
 脚本会检查首次安装、同版本覆盖、旧版覆盖、测试数据保留、DLL 占用和 ACL 拒绝，并记录各场景的安装日志。存在现有安装记录时会中止，测试结束只卸载它自己安装到隔离目录的版本；运行前仍需确认测试环境没有个人数据。省略 `-PreviousInstaller` 将跳过跨版本检查，不能作为正式发版的完整验证。额外实测账号数据以及安全软件环境。
 
 运行 `scripts/build-installer-diagnostics.ps1` 可生成独立的 `Yorushika-Install-Diagnostics.exe`，作为发布附件与安装包一同提供。用户选择安装包重试，报告只包含系统版本、安装包文件名、退出码及筛选过的错误，不含原始路径，不自动上传。安装器原始日志只在本机临时生成并尝试清理；不能保证异常强制结束时清理成功。
+
+## 许可证与贡献
+
+项目整体采用 GPL-3.0-only。提交新贡献前，请确认你有权按该许可提供你的修改；从第三方引入的代码和素材必须保留其原始授权及版权声明。历史 MIT 授权声明见 [LICENSE-MIT](LICENSE-MIT)，详细范围见 [LICENSE-NOTICE.md](LICENSE-NOTICE.md)。发布安装包前应提供与二进制对应的源码和构建说明，并核查必要构建输入及第三方许可。
