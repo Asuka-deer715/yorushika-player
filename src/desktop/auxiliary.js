@@ -148,6 +148,8 @@ if (mode === 'mini') {
     '<p class="translation"></p>' +
     '</div>';
 
+  window.auxiliary.onLyricsHover?.(active => root.classList.toggle('pointer-in-lyrics', active));
+
   // 1. 字号调节（按钮 + Ctrl 滚轮快捷缩放）
   let size = Number(localStorage.getItem('desktop-lyrics-font-size') || 28);
   const applySize = () => root.style.setProperty('--desktop-lyric-size', size + 'px');

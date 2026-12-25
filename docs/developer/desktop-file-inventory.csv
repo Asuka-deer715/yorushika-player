@@ -327,8 +327,6 @@
 "scripts/check-installer-release.ps1","脚本／构建／发布／CI","构建、CI 或配置",""
 "scripts/check-new-releases.mjs","脚本／构建／发布／CI","构建、CI 或配置",""
 "scripts/export-icon.cjs","脚本／构建／发布／CI","构建、CI 或配置",""
-"scripts/installer-0.1.5.iss","脚本／构建／发布／CI","构建、CI 或配置",""
-"scripts/installer-0.1.7.iss","脚本／构建／发布／CI","构建、CI 或配置",""
 "scripts/installer-diagnostics.cs","脚本／构建／发布／CI","构建、CI 或配置",""
 "scripts/installer.iss","脚本／构建／发布／CI","构建、CI 或配置",""
 "scripts/linux-gui-e2e.mjs","脚本／构建／发布／CI","构建、CI 或配置",""

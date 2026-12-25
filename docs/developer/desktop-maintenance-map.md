@@ -4,7 +4,7 @@
 
 ## 1. 盘点范围
 
-逐文件清单 [desktop-file-inventory.csv](desktop-file-inventory.csv) 包含桌面集成快照 b5cc7d8 里的 738 个公开文件，可按路径、功能和类型筛选。这里描述的是开发集成分支，不保证每项功能都已进 main 或公开发行。导出接口是自动提取的维护线索，不等于对外 API。清单不包含本机专用路径、账号数据或未公开素材。
+逐文件清单 [desktop-file-inventory.csv](desktop-file-inventory.csv) 以桌面集成快照 b5cc7d8 为基准，已移除废弃 Windows 安装模板条目，现有 736 个公开文件，可按路径、功能和类型筛选。这里描述的是开发集成分支，不保证每项功能都已进 main 或公开发行。导出接口是自动提取的维护线索，不等于对外 API。清单不包含本机专用路径、账号数据或未公开素材。
 
 
 ## 2. 功能入口、边界与回归测试
@@ -22,7 +22,7 @@
 | 歌词、查词、假名、校准 | `src/desktop/lyrics/`、`src/main/lyrics/`、`src/shared/lyric-timing-pack.ts` | 原歌词、译文、注音和本地时间轴不能相互覆盖；留存词典许可 | `playback-furigana`、`local-kana`、`lyric-timing-pack`、`horizontal-lyric-search` |
 | 图录、故事、文学架 | `src/desktop/story/song-atlas.ts`、`atlas-playback.ts`、`atlas-editions.ts`、`nbuna-bookshelf.ts` | 播放请求不等于已听过；解锁以实际录音确认，保留官方歌名与原归类键 | `atlas-*`、`nbuna-bookshelf`、`story-unlock`、451 回归 |
 | 社区广场和素材包 | `src/desktop/theme-hub/`、`src/main/catalog/theme-hub.cjs`、`src/main/video-tool/film-pack.cjs`、`src/shared/theme-pack.ts` | 数据格式和程序渲染分开；外部包按白名单验证，不带可执行内容；附赠图包独立下载 | `theme-hub`、`theme-rain-pack`、`community-hub-*`、`film-pack` |
-| 打包、平台与 CI | `scripts/package*.cjs`、`.github/workflows/ci.yml`、`scripts/check-installer-release.ps1` | 发布包不含账号数据；素材许可、包体、打包成功和真实安装分别核对 | 平台启动、Windows 安装升级卸载、Linux .deb、Mac 合并后的虚拟机测试 |
+| 打包、平台与 CI | `scripts/package*.cjs`、`.github/workflows/ci.yml`、`scripts/installer.iss`、`scripts/check-installer-release.ps1` | 发布包不含账号数据；素材许可、包体、打包成功和真实安装分别核对 | 平台启动、Windows 安装升级卸载、Linux .deb、Mac 合并后的虚拟机测试 |
 
 ## 3. 文件流转规则
 

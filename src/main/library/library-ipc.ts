@@ -1,6 +1,6 @@
 import { nativeInterfaceText } from '../window/interface-language';
 import { importBiliCache,findBiliCacheRoots } from './bili-cache';
-import { app } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { LibraryService, extensions } from './library-service';
 import type { MediaKind } from '../../shared/library';
@@ -30,6 +30,32 @@ export function registerLibraryIpc(service: LibraryService, entryUrl: string, ff
   });
   ipcMain.handle('library:list', event => { authorize(event); return service.list(); });
   const validPrefix=(prefix:unknown)=>{if(typeof prefix!=='string'||prefix.length>80||/[\r\n]/.test(prefix))throw new Error('无效的歌曲前缀');return prefix.trim();};
+  const folders = service.createFolderSync(update => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && win.webContents.getURL() === entryUrl)
+        win.webContents.send('library:folder-update', update);
+    }
+  });
+  app.once('will-quit', () => folders.close());
+  ipcMain.handle('library:watched-folders', event => { authorize(event); return folders.list(); });
+  ipcMain.handle('library:watch-audio-folder', async (event, prefix: unknown) => {
+    authorize(event);
+    const namePrefix = validPrefix(prefix);
+    // Only the native picker can grant a new root. Other IPC calls accept saved IDs, not paths.
+    const picked = await dialog.showOpenDialog({
+      title: nativeInterfaceText('选择要自动更新的音乐文件夹', '選擇要自動更新的音樂資料夾'),
+      properties: ['openDirectory'],
+    });
+    if (picked.canceled || !picked.filePaths.length) return false;
+    await folders.add(picked.filePaths[0], namePrefix);
+    return true;
+  });
+  ipcMain.handle('library:check-audio-folder', (event, id: unknown) => {
+    authorize(event); return folders.refresh(id);
+  });
+  ipcMain.handle('library:unwatch-audio-folder', (event, id: unknown) => {
+    authorize(event); folders.stop(id);
+  });
   ipcMain.handle('library:import-audio-folder',async (event,prefix:unknown)=>{
     authorize(event);
     const namePrefix=validPrefix(prefix);

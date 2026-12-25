@@ -554,6 +554,7 @@ function registerAccounts(root, entry) {
     kugouCall,
     sessionKey,
     getKugouSession: ensureKugouSession,
+    qqDigitalAlbum: require('./qq-digital-album.cjs').createQqDigitalAlbumCheck((url,opts)=>net.fetch(url,opts)),
     fetch: require('./audio-file-cache.cjs').createAudioFileCache(mediaFetch,path.join(root,'audio-cache')),
   });
   ipcMain.handle('platform:playback-error', (e, p, id) => {

@@ -494,7 +494,7 @@ function createNetease(root, entryUrl) {
     return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers: out });
   }
 
-  async function resolveStreamUrl(id, currentCookie) {
+  async function resolveStreamUrl(id, currentCookie, level) {
     let crypto;
     try {
       await ensurePlaybackKey();
@@ -506,7 +506,7 @@ function createNetease(root, entryUrl) {
       r = await call(api.song_url_v1, {
         id,
         cookie: currentCookie,
-        level: 'standard',
+        level,
         unblock: 'false',
         ...(crypto ? { crypto } : {}),
         timeout: 12000,
@@ -517,7 +517,7 @@ function createNetease(root, entryUrl) {
       throw err;
     }
     const song = r.body?.data?.[0];
-    if (!song?.url) {
+    if (!song?.url || (song.id!=null && String(song.id)!==id)) {
       const err = Error('网易云没有返回可播放音源，请检查歌曲权限或登录状态。');
       err.httpStatus = 403;
       throw err;
@@ -544,8 +544,10 @@ function createNetease(root, entryUrl) {
       err.httpStatus = 403;
       throw err;
     }
-    return url.href;
+    return {url:url.href,delivery:neteaseDelivered(song)};
   }
+  const {readQuality,levels,neteaseDelivered,qualityProbe}=require('./audio-quality.cjs');
+  async function resolveAudio(id,key,mode){let last;for(const level of levels[mode]){try{return await resolveStreamUrl(id,key,level);}catch(error){if(error.httpStatus!==403)throw error;last=error;}}throw last;}
 
   async function stream(id, request) {
     const fail = (statusCode, message) => {
@@ -566,20 +568,22 @@ function createNetease(root, entryUrl) {
     if (range && (!/^bytes=\d*-\d*$/.test(range) || range === 'bytes=-')) return fail(416, '无效的音频范围请求。');
 
     // 首次 GET/HEAD 与后续 Range 共用会话直链；避免从书签定位时重复取链。
-    const cacheKey = `${id}:${currentCookie}`;
+    const mode=readQuality(request);const cacheKey = `${id}:${currentCookie}:${mode}`;
     const cached = streamUrlCache.get(cacheKey);
-    let href = cached && Date.now() < cached.until ? cached.url : '';
+    const hit=cached&&Date.now()<cached.until?cached:null;
+    const probe=qualityProbe(request,hit?.delivery);if(probe)return probe;
+    let href=hit?.url??'';let delivery=hit?.delivery;
     let fromCache = Boolean(href);
 
     if (!href) {
       try {
-        href = await streamRequests.run(cacheKey, () => resolveStreamUrl(id, currentCookie));
+        ({url:href,delivery}=await streamRequests.run(cacheKey, () => resolveAudio(id,currentCookie,mode)));
       } catch (error) {
         return fail(error.httpStatus || 502, error.message);
       }
       if (cookie !== currentCookie) return fail(401, '账号已切换，请重新播放。');
       streamUrlCache.delete(cacheKey);
-      streamUrlCache.set(cacheKey, { url: href, until: Date.now() + 5 * 60 * 1000 });
+      streamUrlCache.set(cacheKey, { url: href, delivery, until: Date.now() + 5 * 60 * 1000 });
       if (streamUrlCache.size > 100) streamUrlCache.delete(streamUrlCache.keys().next().value);
     }
 
@@ -587,7 +591,7 @@ function createNetease(root, entryUrl) {
     try {
       response = await fetchWithHeaderTimeout(
         href,
-        { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
+        { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: mode === 'default' ? cacheKey : [cacheKey,delivery,new URL(href).pathname].join(':') },
         15000, cachedAudioFetch
       );
       if (fromCache && (response.status === 403 || response.status === 410)) {
@@ -595,14 +599,14 @@ function createNetease(root, entryUrl) {
         streamUrlCache.delete(cacheKey);
         if (cookie !== currentCookie) return fail(401, '账号已切换，请重新播放。');
         try {
-          href = await streamRequests.run(cacheKey, () => resolveStreamUrl(id, currentCookie));
+          ({url:href,delivery}=await streamRequests.run(cacheKey, () => resolveAudio(id,currentCookie,mode)));
         } catch (error) {
           return fail(error.httpStatus || 502, error.message);
         }
-        streamUrlCache.set(cacheKey, { url: href, until: Date.now() + 5 * 60 * 1000 });
+        streamUrlCache.set(cacheKey, { url: href, delivery, until: Date.now() + 5 * 60 * 1000 });
         response = await fetchWithHeaderTimeout(
           href,
-          { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
+          { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: mode === 'default' ? cacheKey : [cacheKey,delivery,new URL(href).pathname].join(':') },
           15000, cachedAudioFetch
         );
       }

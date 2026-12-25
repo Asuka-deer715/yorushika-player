@@ -9,12 +9,14 @@ import { OnlineLyrics } from '../online/online-lyrics';
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { CollectionStore } from './collection-store';
+import { registerBackupIpc } from './backup-ipc';
 import { parseLyrics, type LyricLanguage } from '../../shared/collection';
 export function registerCollectionIpc(store:CollectionStore,entryUrl:string){
  const online=new OnlineLyrics();
  const platformSearch=new PlatformSearch();const platformLyrics=new PlatformLyrics();const autoMetadata=new AutoMetadata(store,platformSearch,platformLyrics);
  const provider=(value:unknown):LyricProvider=>{if(value!=='netease'&&value!=='qq')throw new Error('无效的歌词来源');return value;};
  const auth=(event:IpcMainInvokeEvent)=>{if(event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==entryUrl)throw new Error('不允许的调用来源');};
+ registerBackupIpc(store.backup,auth);
  const chorus=new PlatformChorus();
  const covers=new MediaCover(store);
  ipcMain.handle('collection:chorus',(event,media:unknown)=>{auth(event);return chorus.get(media);});

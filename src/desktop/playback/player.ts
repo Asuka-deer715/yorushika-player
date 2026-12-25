@@ -1,3 +1,5 @@
+import {audioQualityUrl,qualityLabel,qualitySwitchLabel,requestedAudioQuality,setChosenAudioQuality,type Quality} from './online-quality.js';
+import {waitForQualityMedia,probeOnlineQuality} from './online-quality-switch.js';
 import {macLoginStorageHint} from '../online/login-storage.js';
 import {onlineAudioId} from '../../shared/track-credit.js';
 import {initialSeek} from './initial-seek.js';
@@ -24,6 +26,8 @@ export class Player extends EventTarget implements PlaybackController {
   queue: MediaRecord[] = [];
   current: MediaRecord | null = null;
   private generation = 0;
+  private switchingQuality?: { gen:number; controller:AbortController; source:string; position:number; duration:number; resume:boolean };
+  private cancelQualitySwitch(){const pending=this.switchingQuality;this.switchingQuality=undefined;pending?.controller.abort();}
   private preparing?: { generation:number; item:MediaRecord };
   restoring = false;
   private passiveRestore = false;
@@ -32,10 +36,11 @@ export class Player extends EventTarget implements PlaybackController {
   private deferredDuration: number | null = null;
   get awaitingSource() { return this.deferredDuration !== null; }
   get displayPosition() {
+    if(this.switchingQuality)return this.switchingQuality.position;
     return this.restoring && this.media.readyState < 1 ? this.startPosition : this.media.currentTime;
   }
   get displayDuration() {
-    return this.deferredDuration ?? this.media.duration;
+    return this.switchingQuality?.duration ?? this.deferredDuration ?? this.media.duration;
   }
   prepare?: (item:MediaRecord)=>Promise<MediaRecord|null>;
   private cancelInitialSeek:()=>void=()=>{};
@@ -48,7 +53,7 @@ export class Player extends EventTarget implements PlaybackController {
     });
   }
   private async reportMediaError(media:HTMLMediaElement){
-    if(media!==this.media||this.passiveRestore||this.preparing?.generation===this.generation)return;
+    if(media!==this.media||this.switchingQuality||this.passiveRestore||this.preparing?.generation===this.generation)return;
     const id=this.current?.id,generation=this.generation;
     if(!id)return;
     // Chromium can leave paused=false after a failed load. Stop this source
@@ -80,10 +85,64 @@ export class Player extends EventTarget implements PlaybackController {
       media.addEventListener('error',()=>void this.reportMediaError(media));
     }
   }
+  onlineQualityStatus='';
+  private setMediaSource(target:HTMLMediaElement,item:MediaRecord,generation:number,retry=false){
+    this.onlineQualityStatus='';const preferred=audioQualityUrl(item.url);
+    let source=preferred;
+    if(retry){const retryUrl=new URL(preferred);retryUrl.searchParams.set('retry',String(generation));source=retryUrl.href;}
+    if(/^local-media:\/\/(?:qq|netease|kugou)\//.test(item.url)){
+      const requested=requestedAudioQuality(source);
+      this.onlineQualityStatus=qualityLabel(requested,'unknown');
+      target.addEventListener('loadedmetadata',()=>{if(generation!==this.generation||target.src!==source)return;
+        void probeOnlineQuality(source).then(quality=>{if(generation===this.generation&&target.src===source){this.onlineQualityStatus=qualityLabel(requested,quality);this.dispatchEvent(new Event('change'));}});
+      },{once:true});
+    }
+    target.src=source;
+  }
+  async switchOnlineQuality(quality:Quality){
+    const item=this.current,media=this.audio, previous=this.switchingQuality;
+    if(!item||item.kind!=='audio'||this.awaitingSource||this.passiveRestore||this.preparing?.generation===this.generation||!/^local-media:\/\/(?:qq|netease|kugou)\//.test(item.url)||!media.src)return;
+    const source=audioQualityUrl(item.url,quality), original=previous?.source??media.src;
+    if(!previous&&requestedAudioQuality(original)===quality)return;
+    this.cancelQualitySwitch();this.cancelInitialSeek();this.cancelOnlineSeek();
+    const gen=++this.generation,controller=new AbortController();
+    const pending={gen,controller,source:original,position:previous?.position??this.sessionPosition,duration:previous?.duration??this.displayDuration,resume:previous?.resume??!media.paused};
+    this.switchingQuality=pending;
+    this.onlineQualityStatus=qualitySwitchLabel('pending');this.dispatchEvent(new Event('change'));
+    const current=()=>this.switchingQuality===pending&&this.generation===gen&&this.current===item;
+    const load=async(url:string)=>{
+      media.pause();
+      const ready=waitForQualityMedia(media,controller.signal);
+      this.cancelInitialSeek=initialSeek(media,pending.position);
+      media.src=url;
+      if(!await ready||!current())return false;
+      if(pending.position>0&&Math.abs(media.currentTime-pending.position)>.25){try{media.currentTime=Math.min(pending.position,Number.isFinite(media.duration)?media.duration:pending.position);}catch{return false;}}
+      if(pending.resume){try{await media.play();}catch{return false;}}
+      return current();
+    };
+    let label:string|undefined;
+    if(await load(source)){
+      const actual=await probeOnlineQuality(source,controller.signal);
+      if(!current())return;
+      if(!media.error)label=qualityLabel(quality,actual);
+    }
+    if(label===undefined){
+      if(!current())return;
+      this.cancelInitialSeek();
+      setChosenAudioQuality(requestedAudioQuality(original));
+      const restored=await load(original);
+      if(!current())return;
+      label=qualitySwitchLabel(restored?'restored':'failed');
+    }
+    this.switchingQuality=undefined;
+    this.bindOnlineSeek(media,item);
+    this.onlineQualityStatus=label;this.dispatchEvent(new Event('change'));
+  }
   get media(){return this.current?.kind==='mv'?this.video:this.audio}
   /** Startup previews the saved selection, but does not start a new transport session. */
-  get sessionPosition(){return this.passiveRestore||this.media.readyState<1?this.startPosition:Number.isFinite(this.media.currentTime)?this.media.currentTime:0;}
+  get sessionPosition(){return this.switchingQuality?.position??(this.passiveRestore||this.media.readyState<1?this.startPosition:Number.isFinite(this.media.currentTime)?this.media.currentTime:0);}
   async play(item:MediaRecord,queue:MediaRecord[],position=0,onUnavailable?:()=>void){
+    this.cancelQualitySwitch();
     const generation=++this.generation;
     // 所有请求先通知恢复链重置尝试记录；有效条目绝不交给 prepare 改源。
     this.dispatchEvent(new CustomEvent('play-request',{detail:item}));
@@ -104,12 +163,12 @@ export class Player extends EventTarget implements PlaybackController {
     this.cancelInitialSeek();this.audio.pause();this.video.pause();this.current=item;this.queue=queue;
     this.dispatchEvent(new Event('play-session'));
     // 先绑定定位，再设置 src，避免热缓存的元数据事件抢先到达；切歌时撤销旧监听。
-    const target=this.media;this.bindOnlineSeek(target,item);this.cancelInitialSeek=initialSeek(target,position);target.src=retry?item.url+'?retry='+generation:item.url;
+    const target=this.media;this.bindOnlineSeek(target,item);this.cancelInitialSeek=initialSeek(target,position);this.setMediaSource(target,item,generation,Boolean(retry));
     this.dispatchEvent(new Event('change'));
     try{await target.play()}catch(error){if(generation!==this.generation)return;this.reportPlayRejection(error as Error);}
   }
   restore(item:MediaRecord,queue:MediaRecord[],position:number,duration=0){
-    ++this.generation;this.cancelInitialSeek();this.restoring=true;this.current=item;this.queue=queue;
+    this.cancelQualitySwitch();++this.generation;this.onlineQualityStatus='';this.cancelInitialSeek();this.restoring=true;this.current=item;this.queue=queue;
     this.passiveRestore=true;
     this.startPosition=Number.isFinite(position)?Math.max(0,position):0;
     this.deferredDuration = typeof window!=='undefined' && window.macDesktop && onlineAudioId(item.id)
@@ -126,7 +185,7 @@ export class Player extends EventTarget implements PlaybackController {
       this.restoring=false;
       this.dispatchEvent(new Event('change'));
     },{once:true});
-    target.src=item.url;
+    this.setMediaSource(target,item,this.generation);
   }
   private reportPlayRejection(error:Error){
     if(['NotSupportedError','AbortError'].includes(error.name))return;
@@ -134,6 +193,7 @@ export class Player extends EventTarget implements PlaybackController {
     this.dispatchEvent(new CustomEvent(error.name==='NotAllowedError'?'playback-blocked':'failure',{detail:error.message}));
   }
   toggle(){if(!this.current)return;
+    if(this.switchingQuality){this.switchingQuality.resume=!this.switchingQuality.resume;if(!this.switchingQuality.resume)this.media.pause();else if(this.media.readyState>=3)void this.media.play().catch(()=>{});return;}
     if(this.preparing?.generation===this.generation){++this.generation;this.preparing=undefined;}
     this.dispatchEvent(new Event('transport-intent'));
     const wasPassive=this.passiveRestore;const position=this.sessionPosition;
@@ -171,6 +231,7 @@ export class Player extends EventTarget implements PlaybackController {
       this.dispatchEvent(new Event('change'));
       return;
     }
+    if(this.switchingQuality){this.switchingQuality.position=target;this.dispatchEvent(new Event('change'));return;}
     this.cancelInitialSeek();
     this.startPosition=this.passiveRestore?target:0;
     this.media.currentTime=target;

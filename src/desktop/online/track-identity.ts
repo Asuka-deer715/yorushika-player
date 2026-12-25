@@ -1,3 +1,4 @@
+import {matchesNarratedRecording} from './recording-credits.js';
 import {platformTitleKey} from './platform-title.js';
 import {matchOnlineTrack} from './playback-fallback.js';
 import type {NeteaseTrack} from '../../shared/netease.js';
@@ -66,7 +67,7 @@ export function recoveryTrackCandidates(tracks:NeteaseTrack[],title:string,artis
   if(actual.some((flag,index)=>flag!==wanted[index]&&!(index===3&&verifiedInstrumental)))return false;
   // 每个候选单独核对身份，不让多个合法发行ID触发唯一匹配函数的歧义分支。
   const equivalent=formalAlbums.has(key(track.album??'')) && platformTitleKey(track.title)===platformTitleKey(canonical);
-  if(!verifiedEditionTrack(track,canonical,artist,albumHint)&&!matchOnlineTrack([{...track,title:equivalent||verifiedInstrumental?canonical:canonicalTitle(track.title)}],canonical,artist))return false;
+  if(!verifiedEditionTrack(track,canonical,artist,albumHint)&&!matchesNarratedRecording(track,canonical,artist,albumHint)&&!matchOnlineTrack([{...track,title:equivalent||verifiedInstrumental?canonical:canonicalTitle(track.title)}],canonical,artist))return false;
   if(seen.has(track.id))return false;seen.add(track.id);return true;
  });
  const rank=(track:NeteaseTrack)=>{

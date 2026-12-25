@@ -26,6 +26,12 @@ export interface ImportResult {
   cache?: {found:number;converted:number};
   scan?: {found:number;duplicates:number};
 }
+export interface WatchedFolder {
+  id: string;
+  path: string;
+  status: 'checking' | 'active' | 'offline' | 'limit';
+}
+export interface FolderUpdate { folders: WatchedFolder[]; mediaChanged: boolean }
 export interface LibraryApi {
   audioInfo(id:string):Promise<AudioInfo>;
   list(): Promise<MediaRecord[]>;
@@ -42,5 +48,10 @@ export interface LibraryApi {
   setVideoSelfMade(id:string,selfMade:boolean):Promise<MediaRecord[]>;
   importFiles(kind: MediaKind,prefix?:string): Promise<ImportResult>;
   importAudioFolder(prefix:string):Promise<ImportResult|null>;
+  watchedFolders(): Promise<WatchedFolder[]>;
+  watchAudioFolder(prefix:string): Promise<boolean>;
+  checkAudioFolder(id:string): Promise<void>;
+  stopWatchingFolder(id:string): Promise<void>;
+  onFolderUpdate(handler:(update:FolderUpdate)=>void): ()=>void;
   relink(id: string): Promise<MediaRecord[]>;
 }

@@ -1,4 +1,5 @@
 import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
+import { mountWatchedFolders } from './watched-folders.js';
 import { showMediaInfo } from '../playback/media-info-dialog.js';
 import { playlistSongMenu } from '../playlists/playlist-song-menu.js';
 import { normalize, releases, type Release } from '../catalog/catalog-data.js';
@@ -281,6 +282,7 @@ export function mountImportsView(host: HTMLElement, deps: ImportsViewDeps): void
 
   deck.append(primaryGroup, toolGroup);
   root.append(deck);
+  if (deps.kind === 'audio') mountWatchedFolders(root, primaryGroup, deps);
 
   // 2.5 曲目收集进度条（仅歌曲源显示，直观提示还剩多少首未收集 + 可展开缺失清单）
   if (deps.kind === 'audio') {

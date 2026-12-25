@@ -1,3 +1,4 @@
+import {narratedRecordingSearchTitle} from './recording-credits.js';
 import {verifiedCatalogFallback} from './verified-catalog-fallback.js';
 import {titleAliases,songKey} from '../../shared/song-aliases.js';
 import {recoveryTrackCandidates} from './track-identity.js';
@@ -16,6 +17,8 @@ export async function searchRecoveryCandidates(search:Search,platform:SourceId,t
   if(queries.length===3)break;
  }
  queries.push([title,'']);
+ const shortNarratedTitle=narratedRecordingSearchTitle(title);
+ if(shortNarratedTitle)queries.push([shortNarratedTitle,'']);
  let succeeded=false,lastError:unknown;
  for(const [queryTitle,queryArtist] of queries){
   try{

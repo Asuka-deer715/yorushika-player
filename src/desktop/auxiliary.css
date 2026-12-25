@@ -136,13 +136,14 @@ button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent
   align-items:center;
   justify-content:center;
   text-align:center;
-  padding:34px 24px 10px;
+  padding:6px 12px 10px;
+  row-gap:6px;
   background:transparent;
   border-radius:14px;
   overflow:hidden;
   transition:background .22s ease;
 }
-.desktop-lyrics:hover:not(.locked),.desktop-lyrics:focus-within:not(.locked){
+.desktop-lyrics.pointer-in-lyrics:not(.locked),.desktop-lyrics:hover:not(.locked),.desktop-lyrics:focus-within:not(.locked){
   background:rgba(14,20,25,.28);
 }
 .lyric-stage{
@@ -186,10 +187,8 @@ button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent
 /* 顶部悬浮单排控制条：默认隐去，悬停柔和浮现，所有高频操作一键直达 */
 .lyric-toolbar{
   -webkit-app-region:no-drag;
-  position:absolute;
-  top:5px;
-  left:50%;
-  transform:translateX(-50%) translateY(-3px);
+  flex:0 0 auto;
+  transform:translateY(-3px);
   display:flex;
   align-items:center;
   justify-content:center;
@@ -206,10 +205,10 @@ button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent
   pointer-events:none;
   transition:opacity .18s ease,transform .18s ease;
 }
-.desktop-lyrics:hover .lyric-toolbar,.desktop-lyrics:focus-within .lyric-toolbar{
+.desktop-lyrics.pointer-in-lyrics .lyric-toolbar,.desktop-lyrics:hover .lyric-toolbar,.desktop-lyrics:focus-within .lyric-toolbar{
   opacity:1;
   pointer-events:auto;
-  transform:translateX(-50%) translateY(0);
+  transform:translateY(0);
 }
 .lyric-toolbar button{
   display:grid;
@@ -230,11 +229,12 @@ button{-webkit-app-region:no-drag;cursor:pointer;border:0;background:transparent
 .lyric-nudge{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;padding:0 6px}
 
 /* 竖排模式 */
-.desktop-lyrics.vertical{padding:44px 18px 14px;justify-content:flex-start}
-.desktop-lyrics.vertical .lyric-stage{flex-direction:row-reverse;align-items:flex-start;gap:12px;max-height:calc(100vh - 58px)}
-.desktop-lyrics.vertical p{writing-mode:vertical-rl;text-orientation:mixed;max-height:calc(100vh - 58px);overflow:auto;overflow-wrap:anywhere}
+.desktop-lyrics.vertical{padding:6px 10px 14px;justify-content:flex-start}
+.desktop-lyrics.vertical .lyric-stage{flex-direction:row-reverse;align-items:flex-start;gap:12px;flex:1 1 0}
+.desktop-lyrics.vertical p{writing-mode:vertical-rl;text-orientation:mixed;max-height:100%;overflow:auto;overflow-wrap:anywhere}
 
 /* 锁定状态 */
+.desktop-lyrics.locked{padding-top:34px}
 .desktop-lyrics.locked,.desktop-lyrics.locked *{-webkit-app-region:no-drag}
 .desktop-lyrics.locked .lyric-toolbar{display:none}
 .lyric-unlock{
