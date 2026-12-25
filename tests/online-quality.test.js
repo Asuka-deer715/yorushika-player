@@ -39,7 +39,7 @@ test('renderer changes only next online media URL and retains selected record id
 
 test('audio quality select is next to provider but outside the player-opening and like buttons', async t=>{
  const {mountPlayerOnlineQuality,qualityLabel}=await import('../dist/browser/desktop/playback/online-quality.js');
- const beforeDocument=globalThis.document,beforeStorage=globalThis.localStorage;
+ const beforeDocument=globalThis.document,beforeStorage=globalThis.localStorage,beforeWindow=globalThis.window;
  class Node{
   children=[];dataset={};attributes={};title='';textContent='';hidden=false;value='';className='';
   constructor(tag){this.tag=tag;}
@@ -56,7 +56,7 @@ test('audio quality select is next to provider but outside the player-opening an
  globalThis.document={createElement(tag){return new Node(tag);},addEventListener(){}};
  const prefs=new Map();
  globalThis.localStorage={getItem:key=>prefs.get(key)??null,setItem:(key,value)=>prefs.set(key,value)};
- t.after(()=>{globalThis.document=beforeDocument;globalThis.localStorage=beforeStorage;});
+ t.after(()=>{globalThis.document=beforeDocument;globalThis.localStorage=beforeStorage;globalThis.window=beforeWindow;});
  const wrap=new Node('div');wrap.className='player-current-wrap';
  const open=new Node('button'),like=new Node('button'),provider=new Node('small');provider.textContent='QQ 音乐';
  open.append(provider);wrap.append(open,like);
@@ -87,6 +87,24 @@ test('audio quality select is next to provider but outside the player-opening an
  sync(false);
  assert.equal(picker.hidden,true);assert.equal(status.hidden,true);
  assert.equal(provider.title,'QQ 音乐');
+ // app.ts mounts quality before favorites. Both must share one wrapper.
+ const {mountPlayerLikeButton}=await import('../dist/browser/desktop/playlists/liked-tracks.js');
+ globalThis.window=new EventTarget();
+ const footer=new Node('footer'),freshOpen=new Node('button'),freshProvider=new Node('small');
+ freshOpen.append(freshProvider);footer.append(freshOpen);
+ const refresh=mountPlayerOnlineQuality(freshOpen,freshProvider);
+ const player=new EventTarget();player.current={id:'kugou:fixture',kind:'audio'};
+ mountPlayerLikeButton(freshOpen,player,{likedTracks:async()=>[],setLikedTrack:async()=>{}},()=>{},()=>false);
+ refresh(true,'');
+ const shared=footer.children[0];
+ assert.equal(footer.children.length,1);
+ assert.equal(shared.className,'player-current-wrap');
+ assert.equal(shared.children[0],freshOpen);
+ assert.equal(shared.children[1].className,'player-current-meta');
+ assert.equal(shared.children[2].className,'icon-button player-like-btn');
+ assert.equal(freshOpen.parentElement,shared);
+ assert.equal(freshProvider.parentElement,shared.children[1]);
+ assert.equal(shared.children[1].children[1].hidden,false);
 });
 
 test('renderer quality probes may connect to the three internal authorized audio hosts only',()=>{

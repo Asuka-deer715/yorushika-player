@@ -50,10 +50,15 @@ export function mountPlayerLikeButton(
 ): () => void {
   if (!api.likedTracks || !api.setLikedTrack) return () => {};
 
-  const wrap = document.createElement('div');
-  wrap.className = 'player-current-wrap';
-  openPlayerButton.before(wrap);
-  wrap.append(openPlayerButton);
+  // Online quality may already have mounted its sibling controls. Reuse that
+  // wrapper so the cover, title, source and heart remain in the same grid.
+  let wrap = openPlayerButton.parentElement!;
+  if (!wrap.classList.contains('player-current-wrap')) {
+    wrap = document.createElement('div');
+    wrap.className = 'player-current-wrap';
+    openPlayerButton.before(wrap);
+    wrap.append(openPlayerButton);
+  }
 
   const button = document.createElement('button');
   button.type = 'button';
