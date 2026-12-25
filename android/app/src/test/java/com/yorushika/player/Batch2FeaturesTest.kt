@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.CatalogViewMode
@@ -97,7 +99,8 @@ class Batch2FeaturesTest {
 
         // 1. Catalog Bookshelf view toggle + open album from shelf
         composeRule.onNodeWithTag("nav_catalog").performClick()
-        composeRule.onNodeWithTag("catalog_view_bookshelf").performClick()
+        composeRule.onNodeWithTag("catalog_view_list").performClick()
+        assertEquals(CatalogViewMode.BOOKSHELF, controller.state.value.catalogViewMode)
         composeRule.onNodeWithTag("catalog_bookshelf_row_0").assertIsDisplayed()
         composeRule.onNodeWithTag("catalog_shelf_item_second-person").performClick()
         composeRule.onNodeWithTag("screen_catalog_detail").assertIsDisplayed()
@@ -105,15 +108,18 @@ class Batch2FeaturesTest {
 
         // 2. Settings: toggle theme effects, cycle scene, switch language to English
         composeRule.onNodeWithTag("nav_settings").performClick()
-        composeRule.onNodeWithTag("screen_settings").performScrollToIndex(4)
-        composeRule.onNodeWithTag("settings_theme_effects").performScrollTo().performClick()
+        composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("settings_theme_effects"))
+        composeRule.onNodeWithTag("settings_theme_effects").performClick()
         assertFalse(controller.state.value.themeEffectsEnabled)
-        composeRule.onNodeWithTag("settings_playback_scene").performScrollTo().performClick()
+        composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("settings_playback_scene"))
+        composeRule.onNodeWithTag("settings_playback_scene").performClick()
         assertEquals(PlaybackScene.SAKURA, controller.state.value.playbackScene)
-        composeRule.onNodeWithTag("settings_language_entry").performScrollTo().performClick()
-        composeRule.onNodeWithTag("screen_settings").performScrollToIndex(5)
+        composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("settings_language_entry"))
+        composeRule.onNodeWithTag("settings_language_entry").performClick()
+        composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("language_option_EN"))
         composeRule.onNodeWithTag("language_option_EN").performClick()
         assertEquals(AppLanguage.EN, controller.state.value.appLanguage)
+        composeRule.onNodeWithTag("screen_settings").performScrollToNode(hasText("Appearance & Language"))
         composeRule.onNodeWithText("Appearance & Language").assertIsDisplayed()
 
         // 3. NowPlaying: cycle playback scene & jump directly to linked MV

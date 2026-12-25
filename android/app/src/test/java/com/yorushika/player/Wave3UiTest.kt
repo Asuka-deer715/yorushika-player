@@ -58,8 +58,8 @@ class Wave3UiTest {
         ui.onNodeWithTag("home_preview").assertIsDisplayed()
         assertEquals(AppTab.HOME, controller.state.value.activeTab)
         ui.onNodeWithTag("home_preview").performClick()
-        home.performScrollToNode(hasText("翻阅作品 →"))
-        ui.onNodeWithText("翻阅作品 →").performClick()
+        home.performScrollToNode(hasTestTag("home_bookmark_card"))
+        ui.onNodeWithTag("home_bookmark_card").assertIsDisplayed().performClick()
         assertEquals("creation", controller.state.value.selectedReleaseId)
         assertEquals(AppTab.CATALOG, controller.state.value.activeTab)
     }

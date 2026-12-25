@@ -139,7 +139,7 @@ class EveryScreenComposeUiTest {
         composeRule.onNodeWithTag("nav_catalog").performClick()
         composeRule.onNodeWithTag("screen_catalog").assertIsDisplayed()
         composeRule.onNodeWithTag("catalog_release_elma").assertIsDisplayed()
-        composeRule.onNodeWithTag("screen_catalog").performScrollToNode(hasTestTag("catalog_release_plagiarism"))
+        composeRule.onNodeWithTag("catalog_release_list").performScrollToNode(hasTestTag("catalog_release_plagiarism"))
         composeRule.onNodeWithTag("catalog_release_plagiarism").performClick()
 
         composeRule.onNodeWithTag("screen_catalog_detail").assertIsDisplayed()
