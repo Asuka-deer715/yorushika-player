@@ -23,7 +23,8 @@ import {openLyricCardModal} from './lyrics/lyric-card-modal.js';
 import {parseArtistAndTitle,extractNeteaseSongId} from './online/listen-together-sync.js';
 import {mountProfileView} from './shell/profile-view.js';
 import {OnlinePlaybackFallback,matchOnlineTrack} from './online/playback-fallback.js';
-import {mountUnifiedSearch,searchOnlineByPriority} from './shell/unified-search.js';
+import {mountUnifiedSearch,searchOnlineByPriority,type UnifiedSearchOptions} from './shell/unified-search.js';
+import { SearchResultsView } from './search/results-view.js';
 import { installStoryUnlockTracker, type StoryLocation } from './story/story-unlock.js';
 import {loadSourceOrder,type SourceId} from './online/source-routing.js';
 import {catalogCoverForName,onlineCover,rememberOnlineTracks} from './online/online-cover.js';
@@ -276,6 +277,8 @@ const playbackStats=new PlaybackStatistics(player,()=>{if(route==='home')render(
 let importKind:MediaKind='audio';
 let query='';
 let browseState={route:'home',query:'',scroll:0};
+let searchReturn={...browseState,playerReturn:browseState};
+let searchView:SearchResultsView | undefined;
 let noticeTimer:ReturnType<typeof setTimeout>;
 const videosView=new VideosView(window.library,(item,queue)=>{clearMvOrigin();void player.play(item,queue);open('now');},items=>{if(player.current?.kind==='mv'&&!items.some(item=>item.id===player.current?.id)){player.media.pause();player.current=null;player.queue=[];player.dispatchEvent(new Event('change'));}else player.queue=player.queue.filter(item=>items.some(record=>record.id===item.id));updateRecords(items);render();},notify,()=>void importFiles('mv'),window.collection,source=>startBilibiliSource(source));
 let stopCommunityHub=()=>{};
@@ -338,7 +341,7 @@ function render(){
   const entry = id === 'atlas' ? ' class="open-atlas"' : '';
   return `<button data-route="${id}"${entry}${current}>${icon(symbol)}${t(title)}</button>`;
  }).join('');
- element('breadcrumb').textContent=route==='catalog'?t('专辑与作品'):t(routes.find(item=>item[0]===route)?.[2]??(route==='now'?'正在播放':route==='bookmarks'?'歌词书签':route==='profile'?'我的主页':'设置'));element('breadcrumb').classList.toggle('catalog-breadcrumb',route==='catalog');
+ element('breadcrumb').textContent=route==='search'?t('搜索结果'):route==='catalog'?t('专辑与作品'):t(routes.find(item=>item[0]===route)?.[2]??(route==='now'?'正在播放':route==='bookmarks'?'歌词书签':route==='profile'?'我的主页':'设置'));element('breadcrumb').classList.toggle('catalog-breadcrumb',route==='catalog');
  // 视频元素始终由播放器持有，页面重绘只移动挂载位置。
  element('media-host').append(player.video);
  const page=element('page');page.classList.remove('profile-page');page.classList.toggle('home-page',route==='home');
@@ -359,6 +362,7 @@ function render(){
    onNotify:notify,
   });
  }
+ else if (route === 'search' && searchView) searchView.mount(page);
  else if (route === 'atlas') {
   page.replaceChildren();
   readingView = new AbortController();
@@ -687,7 +691,7 @@ function scheduleQueueClose(){clearTimeout(queueDismiss);queueDismiss=setTimeout
 queuePanel.addEventListener('pointerleave',scheduleQueueClose);queueButton.addEventListener('pointerleave',scheduleQueueClose);queuePanel.addEventListener('pointerenter',()=>clearTimeout(queueDismiss));queueButton.addEventListener('pointerenter',()=>clearTimeout(queueDismiss));queuePanel.addEventListener('focusout',()=>setTimeout(()=>{if(!queuePanel.contains(document.activeElement)&&document.activeElement!==queueButton&&!queuePanel.matches(':hover')&&!queueButton.matches(':hover'))scheduleQueueClose();},0));
 playbackMore.addEventListener('click',closeQueue);queueButton.onclick=()=>{playbackMore.dispatchEvent(new Event('close-playback-more'));clearTimeout(queueDismiss);queuePanel.hidden=!queuePanel.hidden;queueButton.setAttribute('aria-expanded',String(!queuePanel.hidden));if(!queuePanel.hidden)renderQueue();};let queueTrack:string|undefined;player.addEventListener('change',()=>{if(!queuePanel.hidden&&queueTrack!==player.current?.id){queueTrack=player.current?.id;renderQueue();}});
 animateSearchEye();
-const unifiedSearch=mountUnifiedSearch({
+const searchOptions:UnifiedSearchOptions={
  container:element('title-search'),
  toggle:element<HTMLButtonElement>('search-toggle'),
  field:element<HTMLInputElement>('title-search-field'),
@@ -697,6 +701,10 @@ const unifiedSearch=mountUnifiedSearch({
  collection:window.collection,
  sourcesApi:window.sources,
  onPlayLocal:(item,queue)=>{void player.play(item,queue);},
+ onOpenArtist(category) {
+  catalogView.openCategory(category);
+  open('catalog');
+ },
  onOpenRelease(id) {
   catalogView.openRelease(id);
   if (route === 'catalog') {
@@ -706,7 +714,25 @@ const unifiedSearch=mountUnifiedSearch({
  },
  onPlayOnline:(platform,tracks,index)=>playOnlineByPlatform(platform,tracks,index),
  onNotify:notify,
-});
+ onShowResults(term, preview) {
+  const main=document.querySelector('main')!;
+  if(route!=='search' && !(route==='now' && browseState.route==='search')){
+   searchReturn={route,query,scroll:main.scrollTop,playerReturn:browseState};
+  }
+  searchView=new SearchResultsView(term,searchOptions,()=>{
+   if(searchReturn.route==='now')browseState=searchReturn.playerReturn;
+   route=searchReturn.route;
+   query=searchReturn.query;
+   render();
+   main.scrollTop=searchReturn.scroll;
+   searchOptions.toggle.focus();
+  },preview);
+  if(route==='search') {render();main.scrollTop=0;}
+  else open('search');
+  main.querySelector<HTMLButtonElement>('.result-tab[aria-pressed=true]')?.focus({preventScroll:true});
+ },
+};
+const unifiedSearch=mountUnifiedSearch(searchOptions);
 openTopSearch=q=>unifiedSearch.open(q);
 mountListenTogether({
  toggleButton:element<HTMLButtonElement>('listen-together-toggle'),

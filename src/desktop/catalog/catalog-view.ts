@@ -38,6 +38,7 @@ export class CatalogView {
  reset(){this.cleanup();this.selected=null;this.category='band';}
  private category:Category|'other'='band';private selected:Release|null=null;private assignments:CatalogAssignment[]=[];private videos:CatalogVideo[]=[];private loaded=false;
  private matches(record:MediaRecord,release:Release,track:string){return catalogMatchWithOverrides(record,release,track,this.assignments.find(item=>item.mediaId===record.id),catalogExcluded(record.id,release.id,track));}
+ openCategory(category:Category){this.category=category;this.selected=null;this.favoritesOnly=false;}
  openRelease(id:string){const release=releases.find(item=>item.id===id);if(release){this.category=release.category;this.selected=release;}}
  constructor(private play:(item:MediaRecord,queue:MediaRecord[])=>void,private api:CollectionApi,private playOnline:(title:string,artist:string,album?:string,queue?:MediaRecord[],index?:number)=>void,private playOnlineMv:(title:string,artist:string,releaseId?:string)=>void,
   private showAtlas:(releaseId:string,track:string)=>void,rescanTags:()=>Promise<MediaRecord[]>){this.rematch=new CatalogRematch(rescanTags);}

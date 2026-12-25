@@ -3,12 +3,13 @@ import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import { t } from '../localization/i18n.js';
 import { loadSourceOrder, type SourceId } from '../online/source-routing.js';
 import { searchCatalog, searchLocalSongs } from '../search/catalog-index.js';
+import { createSearchHistory } from '../search/search-history.js';
 import type { CollectionApi } from '../../shared/collection.js';
 import type { MediaRecord } from '../../shared/library.js';
 import type { NeteaseTrack } from '../../shared/netease.js';
 import type { OnlineSourcesApi } from '../../shared/online-sources.js';
 
-const SOURCE_NAMES: Record<SourceId, string> = {
+export const SOURCE_NAMES: Record<SourceId, string> = {
   netease: '网易云',
   qq: 'QQ 音乐',
   kugou: '酷狗',
@@ -34,8 +35,10 @@ export interface UnifiedSearchOptions {
   sourcesApi: OnlineSourcesApi;
   onPlayLocal: (item: MediaRecord, queue: MediaRecord[]) => void;
   onOpenRelease: (releaseId: string) => void;
+  onOpenArtist: (category: 'band' | 'nbuna' | 'suis') => void;
   onPlayOnline: (platform: SourceId, tracks: NeteaseTrack[], index: number) => void;
   onNotify: (message: string) => void;
+  onShowResults: (query: string, preview?: Promise<OnlineResults>) => void;
 }
 
 /** 清洗 Electron IPC 报错前缀，仅保留可读提示，避免暴露内部调用细节。 */
@@ -52,21 +55,24 @@ function cleanSearchError(error: unknown): string {
 export async function searchOnlineByPriority(
   query: string,
   collection: CollectionApi,
-  order: SourceId[] = loadSourceOrder()
+  order: SourceId[] = loadSourceOrder(),
+  page = 1
 ): Promise<{
   platform: SourceId | null;
   tracks: UnifiedOnlineTrack[];
   skipped: SourceId[];
   skippedReasons: Partial<Record<SourceId, string>>;
   order: SourceId[];
+  unavailable?: boolean;
 }> {
+  let answered = false;
   const skipped: SourceId[] = [];
   const skippedReasons: Partial<Record<SourceId, string>> = {};
   for (const platform of order) {
     if (platform === 'netease') {
       let items;
       try {
-        items = await collection.searchPlatformLyrics('netease', query, '');
+        items = await collection.searchPlatformLyrics('netease', query, '', page);
       } catch (error) {
         skipped.push(platform);
         skippedReasons[platform] = cleanSearchError(error);
@@ -85,6 +91,7 @@ export async function searchOnlineByPriority(
       if (valid.length) return { platform, tracks: valid, skipped, skippedReasons, order };
       skipped.push(platform);
       skippedReasons[platform] = '未找到匹配歌曲';
+      answered = true;
       continue;
     }
 
@@ -92,7 +99,7 @@ export async function searchOnlineByPriority(
     const platformSearch = window.platformAccounts?.search;
     if (typeof platformSearch === 'function') {
       try {
-        const items = await platformSearch(platform, query);
+        const items = await platformSearch(platform, query, undefined, page);
         if (items.length) {
           return {
             platform,
@@ -104,6 +111,7 @@ export async function searchOnlineByPriority(
         }
         skipped.push(platform);
         skippedReasons[platform] = '未找到匹配歌曲';
+        answered = true;
       } catch (error) {
         skipped.push(platform);
         skippedReasons[platform] = cleanSearchError(error);
@@ -113,23 +121,62 @@ export async function searchOnlineByPriority(
       skippedReasons[platform] = '尚未接入搜索';
     }
   }
-  return { platform: null, tracks: [], skipped, skippedReasons, order };
+  return { platform: null, tracks: [], skipped, skippedReasons, order, unavailable: !answered };
+}
+
+export type OnlineResults = Awaited<ReturnType<typeof searchOnlineByPriority>>;
+
+export function saveOnlineSongButton(item: UnifiedOnlineTrack, options: UnifiedSearchOptions) {
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'quiet search-online-save';
+  saveBtn.textContent = t('收藏歌曲');
+  saveBtn.onclick = event => {
+    event.stopPropagation();
+    saveBtn.disabled = true;
+    void options.sourcesApi
+      .add(`https://music.163.com/#/song?id=${item.id}`, `${item.title} · ${item.artist}`)
+      .then(() => {
+        saveBtn.textContent = t('已收藏');
+        options.onNotify(`已收藏链接：${item.title}`);
+      })
+      .catch(() => {
+        saveBtn.disabled = false;
+        options.onNotify('收藏链接失败，请稍后重试。');
+      });
+  };
+  return saveBtn;
 }
 
 /** 本地歌曲和专辑即时检索。在线平台仍按用户的顺位查询原始关键词。 */
 export function mountUnifiedSearch(options: UnifiedSearchOptions) {
   const { container, toggle, field, closeButton, results } = options;
+  const history = createSearchHistory();
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchGeneration = 0;
+  let composing = false;
+  let preview: Promise<OnlineResults> | undefined;
+  let previewQuery = '';
 
   const close = () => {
     clearTimeout(searchTimer);
     searchGeneration++;
+    composing = false;
+    preview = undefined;
     container.dataset.open = 'false';
     toggle.setAttribute('aria-expanded', 'false');
     field.disabled = closeButton.disabled = true;
     results.hidden = true;
     field.value = '';
+  };
+
+  const showResults = () => {
+    const query = field.value.trim();
+    if (!query || composing) return;
+    const pending = query === previewQuery ? preview : undefined;
+    history.remember(query);
+    close();
+    options.onShowResults(query, pending);
   };
 
   const openAndFocus = (initialQuery = '') => {
@@ -139,6 +186,8 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     if (initialQuery) {
       field.value = initialQuery;
       void runSearch(true);
+    } else if (!field.value.trim()) {
+      showHistory();
     }
     field.focus();
   };
@@ -157,15 +206,65 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     return head;
   };
 
+  const showHistory = () => {
+    const queries = history.list();
+    results.hidden = !queries.length;
+    if (!queries.length) return;
+
+    const section = document.createElement('section');
+    section.className = 'search-group search-history';
+    section.setAttribute('aria-label', t('最近搜索'));
+    const head = renderSectionHead(t('最近搜索'));
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'search-history-clear';
+    clear.textContent = t('清除搜索记录');
+    clear.onclick = () => {
+      if (!history.clear()) {
+        options.onNotify(t('保存失败，请重试'));
+        return;
+      }
+      results.replaceChildren();
+      results.hidden = true;
+      field.focus();
+    };
+    head.append(clear);
+    section.append(head);
+    for (const query of queries) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'search-hit search-history-query';
+      button.textContent = query;
+      button.title = query;
+      button.onclick = () => {
+        field.value = query;
+        showResults();
+      };
+      section.append(button);
+    }
+    results.replaceChildren(section);
+  };
+
   const runSearch = async (immediateOnline = false) => {
     const raw = field.value.trim();
     const term = raw.normalize('NFKC').toLocaleLowerCase();
     clearTimeout(searchTimer);
     const token = ++searchGeneration;
+    preview = undefined;
 
+    if (!term) {
+      showHistory();
+      return;
+    }
     results.replaceChildren();
-    results.hidden = !term;
-    if (!term) return;
+    results.hidden = false;
+
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'search-hit search-show-all';
+    more.textContent = t('查看全部搜索结果') + '  ↵';
+    more.onclick = showResults;
+    results.append(more);
 
     // 1. 本地歌曲区（零延迟实时过滤）
     const records = options.getRecords();
@@ -248,7 +347,7 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     const onlineBlock = document.createElement('div');
     onlineBlock.className = 'search-group';
     onlineBlock.append(
-      renderSectionHead('在线歌曲', `顺位：${order.map(id => SOURCE_NAMES[id]).join(' → ')}`)
+      renderSectionHead(t('在线歌曲'), `顺位：${order.map(id => SOURCE_NAMES[id]).join(' → ')}`)
     );
     const statusLine = document.createElement('p');
     statusLine.className = 'search-empty';
@@ -258,7 +357,9 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
 
     const fetchOnline = async () => {
       try {
-        const res = await searchOnlineByPriority(raw, options.collection, order);
+        previewQuery = raw;
+        preview = searchOnlineByPriority(raw, options.collection, order);
+        const res = await preview;
         if (!results.isConnected || token !== searchGeneration) return;
         statusLine.remove();
 
@@ -311,25 +412,7 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
           row.append(playBtn);
 
           if (item.platform === 'netease') {
-            const saveBtn = document.createElement('button');
-            saveBtn.type = 'button';
-            saveBtn.className = 'quiet search-online-save';
-            saveBtn.textContent = '收藏';
-            saveBtn.onclick = event => {
-              event.stopPropagation();
-              saveBtn.disabled = true;
-              void options.sourcesApi
-                .add(`https://music.163.com/#/song?id=${item.id}`, `${item.title} · ${item.artist}`)
-                .then(() => {
-                  saveBtn.textContent = '已藏';
-                  options.onNotify(`已收藏链接：${item.title}`);
-                })
-                .catch(() => {
-                  saveBtn.disabled = false;
-                  options.onNotify('收藏链接失败，请稍后重试。');
-                });
-            };
-            row.append(saveBtn);
+            row.append(saveOnlineSongButton(item, options));
           }
           onlineBlock.append(row);
         }
@@ -358,17 +441,22 @@ export function mountUnifiedSearch(options: UnifiedSearchOptions) {
     close();
     toggle.focus();
   };
+  field.addEventListener('compositionstart', () => { composing = true; });
+  field.addEventListener('compositionend', () => { composing = false; });
   field.oninput = () => void runSearch(false);
   field.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
+      event.stopPropagation();
+      if (composing || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
-      void runSearch(true);
+      showResults();
     }
   });
   container.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
-      event.preventDefault();
       event.stopPropagation();
+      if (composing || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
       close();
       toggle.focus();
     }

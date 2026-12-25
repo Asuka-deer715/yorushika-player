@@ -107,7 +107,7 @@ const collection: CollectionApi = {
  audioForVideo:id=>ipcRenderer.invoke('video-links:audio-for-video',id),
  videos:id=>ipcRenderer.invoke('video-links:list',id),linkVideo:(a,v)=>ipcRenderer.invoke('video-links:add',a,v),replaceVideoLink:(a,oldV,newV)=>ipcRenderer.invoke('video-links:replace',a,oldV,newV),unlinkVideo:(a,v)=>ipcRenderer.invoke('video-links:remove',a,v),
  cover:id=>ipcRenderer.invoke('cover:get',id),setCover:(id,url)=>ipcRenderer.invoke('cover:set',id,url),
- searchPlatformLyrics:(provider,title,artist)=>ipcRenderer.invoke('lyrics:platform-search',provider,title,artist),
+ searchPlatformLyrics:(provider,title,artist,page)=>ipcRenderer.invoke('lyrics:platform-search',provider,title,artist,page),
  applyPlatformLyrics:(provider,id,remote)=>ipcRenderer.invoke('lyrics:platform-apply',provider,id,remote),
  searchLyrics:(title,artist)=>ipcRenderer.invoke('lyrics:search',title,artist),
  applyOnlineLyrics:(id,candidate)=>ipcRenderer.invoke('lyrics:apply-online',id,candidate),
@@ -153,7 +153,7 @@ const updates:UpdatesApi={state:()=>ipcRenderer.invoke('updates:state'),check:ch
 contextBridge.exposeInMainWorld('updates',updates);
 
 import type {PlatformAccountsApi} from '../shared/platform-accounts';
-const platformAccounts:PlatformAccountsApi={songMv:(p,id,query)=>ipcRenderer.invoke('platform:mv',p,id,query),mvError:(p,id)=>ipcRenderer.invoke('platform:mv-error',p,id),hasSession:(p,intent)=>ipcRenderer.invoke('platform:has-session',p,intent),search:(p,query,intent)=>ipcRenderer.invoke('platform:search',p,query,intent),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:(p,mode)=>ipcRenderer.invoke('platform:qr',p,mode),cancelQr:p=>ipcRenderer.invoke('platform:cancel-qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
+const platformAccounts:PlatformAccountsApi={artistReleases:(query,offset,provider='qq',selectedId)=>ipcRenderer.invoke(provider==='netease'?'netease:artist-releases':provider==='kugou'?'platform:kugou-artist-releases':'platform:qq-artist-releases',query,offset,selectedId),releaseTracks:(id,provider='qq')=>ipcRenderer.invoke(provider==='netease'?'netease:release-tracks':provider==='kugou'?'platform:kugou-release-tracks':'platform:qq-release-tracks',id),songMv:(p,id,query)=>ipcRenderer.invoke('platform:mv',p,id,query),mvError:(p,id)=>ipcRenderer.invoke('platform:mv-error',p,id),hasSession:(p,intent)=>ipcRenderer.invoke('platform:has-session',p,intent),search:(p,query,intent,page)=>ipcRenderer.invoke('platform:search',p,query,intent,page),lyrics:(p,id,title,artist)=>ipcRenderer.invoke('platform:lyrics',p,id,title,artist),playbackError:(p,id)=>ipcRenderer.invoke('platform:playback-error',p,id),qr:(p,mode)=>ipcRenderer.invoke('platform:qr',p,mode),cancelQr:p=>ipcRenderer.invoke('platform:cancel-qr',p),poll:p=>ipcRenderer.invoke('platform:poll',p),status:(p,force)=>ipcRenderer.invoke('platform:status',p,force),playlists:(p,force)=>ipcRenderer.invoke('platform:playlists',p,force),tracks:(p,id)=>ipcRenderer.invoke('platform:tracks',p,id),logout:p=>ipcRenderer.invoke('platform:logout',p)};
 contextBridge.exposeInMainWorld('platformAccounts',platformAccounts);
 
 import type {ListenTogetherApi} from '../shared/listen-together';

@@ -1,0 +1,272 @@
+/* Chromium’s native clear decoration duplicates the explicit, labelled title-bar close. */
+#title-search-field::-webkit-search-cancel-button {
+  display: none;
+  -webkit-appearance: none;
+}
+.search-view {
+  max-width: 1120px;
+  margin: 0 auto 40px;
+  container-type: inline-size;
+}
+.search-view .result-bar,
+.search-view .result-heading,
+.search-view .result-entry,
+.search-view .result-filters {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.search-view .result-bar { justify-content: space-between; }
+.search-view .result-artist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+}
+.search-view .result-artist-name { font-size: clamp(27px, 2.6vw, 36px); font-weight: 700; }
+.search-view .result-artist-credit {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.search-view .result-artist-credit small {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 6px;
+  font-size: 11px;
+}
+.search-view .result-artist .result-artist-link { color: var(--accent); font-size: 12px; font-weight: 400; }
+.search-view .result-artist:hover .result-artist-link { text-decoration: underline; }
+.search-view .result-bar h1 {
+  font-size: clamp(22px, 2.2vw, 34px);
+  margin: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.search-view .result-action,
+.search-view .result-tab {
+  background: none;
+  padding: 6px 0;
+  border: none;
+  border-radius: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+}
+.search-view .result-action:hover,
+.search-view .result-tab:hover,
+.search-view .result-tab[aria-pressed=true] {
+  color: var(--accent);
+}
+.search-view .result-filters {
+  flex-wrap: wrap;
+  gap: 0 clamp(16px, 3vw, 36px);
+  border-bottom: 1px solid var(--line);
+  margin-top: 6px;
+}
+.search-view .result-tab {
+  padding: 12px 0;
+  border-bottom: 2px solid transparent;
+}
+.search-view .result-tab[aria-pressed=true] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+.search-view .result-tab:focus-visible {
+  outline: none;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.search-view .result-tab[aria-pressed=true]:focus-visible { border-color: var(--accent); }
+.search-view .result-section { min-width: 0; margin-top: 18px; }
+.search-view .result-heading { gap: 10px; min-height: 34px; }
+.search-view .result-heading h2 { font: inherit; font-weight: 600; margin: 0; }
+.search-view .result-heading .result-action { margin-left: auto; color: var(--accent); }
+.search-view .result-entry { border-bottom: 1px solid var(--line); }
+.search-view .result-main {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 30px minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px 6px;
+  text-align: left;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.search-view .result-main:hover:not(:disabled),
+.search-view .result-main:focus-visible { color: var(--accent); }
+.search-view .result-main:disabled { cursor: not-allowed; color: var(--muted); }
+.search-view .result-main .icon { width: 17px; height: 17px; color: var(--accent); }
+.search-view .result-row-art {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  grid-row: span 1;
+}
+.search-view .result-row-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.search-view .result-row-art.has-album-art img { opacity: 1; }
+.search-view .result-main:is(:hover,:focus-visible) .result-row-art.has-album-art { background: var(--soft); }
+.search-view .result-main:is(:hover,:focus-visible) .result-row-art.has-album-art img { opacity: 0; }
+.search-view .result-main .result-name,
+.search-view .result-main .result-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-view .result-main .result-name { font-weight: 600; }
+.search-view .result-main .result-meta { font-size: 11px; }
+.search-view small,
+.search-view .result-status,
+.search-view .result-section p { color: var(--muted); font-size: 12px; }
+.search-view .result-status { margin-top: 10px; }
+.search-view .result-status button { margin-inline-start: 8px; color: var(--accent); }
+.search-view .search-online-save { padding: 5px 10px; font-size: 12px; }
+#title-search-results .search-show-all { color: var(--accent); font-size: 13px; }
+
+#title-search-results .search-history {
+  gap: 2px;
+  min-width: 0;
+}
+#title-search-results .search-history .search-section-head {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px 7px;
+}
+#title-search-results .search-history .search-section-head > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#title-search-results .search-history .search-history-clear {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  padding: 3px 0;
+  text-align: end;
+  color: var(--muted);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+#title-search-results .search-history .search-history-clear:hover,
+#title-search-results .search-history .search-history-clear:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+#title-search-results .search-history .search-history-query {
+  min-width: 0;
+  padding: 6px 8px;
+  min-height: 32px;
+  text-align: start;
+  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-view .result-covers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 148px));
+  justify-content: start;
+  gap: clamp(12px, 2.4cqi, 24px);
+  margin: 8px 0;
+}
+.search-view .result-cover {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  color: inherit;
+  background: none;
+}
+.search-view .result-cover:hover { color: var(--accent); }
+.search-view .result-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+.search-view .result-art img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.search-view .result-art .icon { width: 28px; height: 28px; color: var(--muted); }
+.search-view .result-album {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.search-view .result-songs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+}
+.search-view .result-songs .result-main { gap: 8px; grid-template-columns: 30px minmax(0, 1.65fr) minmax(0, 1fr); }
+@container (max-width: 740px) {
+  .search-view .result-songs { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@container (max-width: 440px) {
+  .search-view .result-covers { grid-template-columns: repeat(2, minmax(0, 148px)); }
+  .search-view .result-artist-credit { flex-basis: 100%; }
+}
+@media (max-width: 860px) {
+  .search-view .result-main { grid-template-columns: 30px minmax(0, 1fr); gap: 2px 12px; }
+  .search-view .result-row-art { grid-row: span 2; }
+  .search-view .result-meta { grid-column: 2; }
+  .search-view .result-meta:empty { display: none; }
+}
+
+.search-view .result-source-tabs { margin: 2px 0 10px; padding: 0; border: 0; gap: 16px; }
+.search-view .result-source-tabs .result-tab { padding: 4px 0; font-size: 12px; }
+
+.search-view .result-artist-suggestions {
+  max-width: 550px;
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 12px;
+}
+.search-view .result-artist-suggestions p { margin: 0 0 4px; }
+.search-view .result-artist-option {
+  text-align: start;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.search-view .result-artist-option:hover, .search-view .result-artist-option:focus-visible { color: var(--accent); }
