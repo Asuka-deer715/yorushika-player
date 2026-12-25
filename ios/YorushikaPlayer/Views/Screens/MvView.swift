@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import SwiftUI
+import UIKit
 import YorushikaCore
 
 struct MvView: View {
@@ -18,6 +19,9 @@ struct MvView: View {
     @State private var editing:MvItem?
     @State private var rename=""
     @State private var fullscreen=false
+    @State private var fullscreenPresentationActive = false
+    @State private var previousOrientation: UIInterfaceOrientation?
+    @State private var loadedMvId: String?
     @State private var avPlayer: AVPlayer?
     @State private var timeObserver: Any?
     @State private var mvPositionSeconds: Double = 0
@@ -76,19 +80,14 @@ struct MvView: View {
                 if let activeMv {
                     VStack(spacing: 8) {
                         ZStack(alignment: .bottom) {
-                            VideoPlayer(player: avPlayer)
-                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .onAppear { loadVideo(activeMv) }
-                                .onChange(of: activeMv.id) { _, _ in loadVideo(activeMv) }
-                                .onChange(of: store.audioPlayGeneration) { _, _ in
-                                    // D01: immediately pause MV if main audio starts playing
-                                    avPlayer?.pause()
-                                }
-                                .onChange(of: store.effectiveVolume) { _, newVol in
-                                    avPlayer?.volume = newVol
-                                }
-                                .onDisappear { tearDownPlayer() }
+                            // Only one AVKit surface owns the existing player at a time.
+                            if fullscreenPresentationActive {
+                                Color.black.aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            } else {
+                                VideoPlayer(player: avPlayer)
+                                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
 
                             if coverOnly {
                                 Rectangle().fill(palette.background).overlay{
@@ -118,7 +117,11 @@ struct MvView: View {
 
                         HStack{
                             Button(strings.studio.coverOnly){coverOnly.toggle()}
-                            Button(strings.studio.fullscreen){fullscreen=true}
+                            Button(strings.studio.fullscreen){
+                                previousOrientation = activeWindowScene()?.interfaceOrientation
+                                fullscreenPresentationActive = true
+                                fullscreen = true
+                            }
                         }.buttonStyle(.bordered)
                         // G05 & G11: independent MV lyrics timing offset + MV-specific LRC import
                         HStack(spacing: 10) {
@@ -218,6 +221,14 @@ struct MvView: View {
             }
             .padding(18)
         }
+        .onAppear { synchronizeVideo(activeMv) }
+        .onChange(of: activeMv?.id) { _, _ in synchronizeVideo(activeMv) }
+        .onChange(of: store.audioPlayGeneration) { _, _ in avPlayer?.pause() }
+        .onChange(of: store.effectiveVolume) { _, newVol in avPlayer?.volume = newVol }
+        .onDisappear {
+            // Presenting a fullscreen cover must not tear down its player or reset progress.
+            if !fullscreenPresentationActive { tearDownPlayer() }
+        }
         .onChange(of: store.videoCommand) {
             if let player = avPlayer {
                 if player.timeControlStatus == .playing { player.pause() } else { store.pauseForVideo(); player.play() }
@@ -232,20 +243,27 @@ struct MvView: View {
                 }
             )
         }
-        .fullScreenCover(isPresented:$fullscreen){
+        .fullScreenCover(isPresented: $fullscreen, onDismiss: {
+            restoreVideoOrientation()
+            fullscreenPresentationActive = false
+        }) {
             ZStack(alignment:.topTrailing){
                 Color.black.ignoresSafeArea()
                 VideoPlayer(player:avPlayer).ignoresSafeArea()
                 Button(strings.cancel){fullscreen=false}.padding(20).foregroundStyle(.white)
             }
-            .onAppear { requestLandscapeOrientation(true) }
-            .onDisappear { requestLandscapeOrientation(false) }
+            .onAppear { requestVideoOrientation(.landscape) }
         }
         .alert(strings.studio.rename,isPresented:Binding(get:{editing != nil},set:{if !$0{editing=nil}}),presenting:editing){mv in
             TextField(strings.studio.rename,text:$rename)
             Button(strings.saveAction){if !rename.trimmingCharacters(in:.whitespaces).isEmpty{store.creative.videoTitles[mv.id]=rename;store.persist()}}
             Button(strings.cancel,role:.cancel){}
         }
+    }
+
+    private func synchronizeVideo(_ mv: MvItem?) {
+        guard let mv else { tearDownPlayer(); return }
+        if loadedMvId != mv.id || avPlayer == nil { loadVideo(mv) }
     }
 
     private func tearDownPlayer() {
@@ -255,6 +273,8 @@ struct MvView: View {
         timeObserver = nil
         store.videoNowPlaying=nil
         avPlayer?.pause()
+        avPlayer = nil
+        loadedMvId = nil
     }
 
     private func loadVideo(_ mv: MvItem) {
@@ -307,14 +327,29 @@ struct MvView: View {
             }
         }
         avPlayer = player
+        loadedMvId = mv.id
     }
-    private func requestLandscapeOrientation(_ landscape: Bool) {
-        #if os(iOS)
-        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else { return }
-        if #available(iOS 16.0, *) {
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscape : .portrait)) { _ in }
+
+    private func activeWindowScene() -> UIWindowScene? {
+        UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
+    }
+
+    private func requestVideoOrientation(_ mask: UIInterfaceOrientationMask) {
+        guard let scene = activeWindowScene() else { return }
+        scene.windows.first(where: \.isKeyWindow)?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+    }
+
+    private func restoreVideoOrientation() {
+        let mask: UIInterfaceOrientationMask
+        switch previousOrientation {
+        case .landscapeLeft: mask = .landscapeLeft
+        case .landscapeRight: mask = .landscapeRight
+        case .portraitUpsideDown: mask = .portraitUpsideDown
+        default: mask = .portrait
         }
-        #endif
+        previousOrientation = nil
+        requestVideoOrientation(mask)
     }
 }
 
