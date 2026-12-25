@@ -10,6 +10,24 @@ enum class PlaybackMode(val label: String) {
     fun next(): PlaybackMode = entries[(ordinal + 1) % entries.size]
 }
 
+/** 在线播放音质档位（自动向下兼容降级，无 VIP 时回退至最高可用音质）。 */
+enum class AudioQuality(
+    val label: String,
+    val neteaseLevel: String,
+    val qqPrefix: String,
+    val qqExt: String,
+) {
+    STANDARD("标准", "standard", "M500", "mp3"),
+    HIGH("高品质", "exhigh", "M800", "mp3"),
+    LOSSLESS("无损", "lossless", "F000", "flac"),
+    ;
+
+    companion object {
+        fun fromName(raw: String?): AudioQuality =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: HIGH
+    }
+}
+
 enum class ThemePreset(
     val label: String,
     val subtitle: String,
@@ -525,6 +543,7 @@ data class PlayerUiState(
     val userDisplayName: String = "Yorushika",
     val savedOnlineLinks: List<SavedOnlineLink> = emptyList(),
     val audioCacheBytes: Long = 0L,
+    val audioQuality: AudioQuality = AudioQuality.HIGH,
     val catalogSyncVersion: Int = 0,
     val checkingOnlineStatus: Boolean = false,
     val currentLyrics: LyricsData? = null,

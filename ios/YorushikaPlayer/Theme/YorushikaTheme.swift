@@ -221,6 +221,28 @@ public struct SquareCoverImage: View {
         }
     }
 
+    @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 无封面或远程封面加载失败时统一回退为夜鹿 LOGO（替代默认 Elma 图标）
+    @ViewBuilder
+    private func fallbackArtwork() -> some View {
+        let key = (assetName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty && key != "ic_elma" {
+            renderImage(Image(key))
+        } else {
+            let isDark = colorScheme == .dark
+            ZStack {
+                palette.surfaceVariant.opacity(0.72)
+                Image(isDark ? "wordmark_yorushika_light" : "wordmark_yorushika_ink")
+                    .resizable()
+                    .scaledToFit()
+                    .opacity(0.78)
+                    .padding(max(6, (size > 0 ? size : 80) * 0.16))
+            }
+        }
+    }
+
     public var body: some View {
         Group {
             if let uiImg = localImage {
@@ -231,11 +253,11 @@ public struct SquareCoverImage: View {
                     case .success(let image):
                         renderImage(image)
                     default:
-                        renderImage(Image(assetName ?? "ic_elma"))
+                        fallbackArtwork()
                     }
                 }
             } else {
-                renderImage(Image(assetName ?? "ic_elma"))
+                fallbackArtwork()
             }
         }
         .frame(width: size > 0 ? size : nil, height: size > 0 ? size : nil)

@@ -551,6 +551,7 @@ fun YorushikaApp(
                         onToggleShowLyrics = controller::toggleShowLyrics,
                         onToggleShowTranslation = controller::toggleShowTranslation,
                         onToggleShowRomaji = controller::toggleShowRomaji,
+                        onSelectAudioQuality = { quality -> runNetwork { controller.setAudioQuality(quality) } },
                         onSetVolume = controller::setVolume,
                         onToggleMute = controller::toggleMute,
                         onPlayFromQueue = { id -> runNetwork { controller.playFromQueue(id) } },

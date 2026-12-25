@@ -13,6 +13,10 @@ on:
       - 'ios/**'
       - '.github/workflows/build-ios.yml'
 
+concurrency:
+  group: build-ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios-ipa:
     runs-on: macos-15-intel
@@ -21,6 +25,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install xcodegen
 
       - name: Generate Xcode project

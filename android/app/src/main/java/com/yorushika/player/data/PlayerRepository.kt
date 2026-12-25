@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.yorushika.player.core.AudioQuality
 import com.yorushika.player.core.CreativeState
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.CatalogViewMode
@@ -80,6 +81,8 @@ interface PlayerRepository {
     fun saveVolumeState(volume: Float, muted: Boolean, lastPositive: Float) = Unit
     fun loadLyricVisibility(): Triple<Boolean, Boolean, Boolean> = Triple(true, true, true)
     fun saveLyricVisibility(showLyrics: Boolean, showTranslation: Boolean, showRomaji: Boolean) = Unit
+    fun loadAudioQuality(): AudioQuality = AudioQuality.HIGH
+    fun saveAudioQuality(quality: AudioQuality) = Unit
     fun loadLastQueueIds(): List<String> = emptyList()
     fun saveLastQueueIds(ids: List<String>) = Unit
     fun loadFavoriteReleaseIds(): Set<String> = emptySet()
@@ -156,6 +159,7 @@ class InMemoryPlayerRepository(
     private var lastQueueIds: List<String> = emptyList()
     private var volumeState: Triple<Float, Boolean, Float> = Triple(0.75f, false, 0.75f)
     private var lyricVisibility: Triple<Boolean, Boolean, Boolean> = Triple(true, true, true)
+    private var audioQuality: AudioQuality = AudioQuality.HIGH
     private var favoriteReleaseIds: Set<String> = emptySet()
     private var manualCatalogAssignments: Map<String, String> = emptyMap()
     private var catalogExclusions: Set<String> = emptySet()
@@ -235,6 +239,8 @@ class InMemoryPlayerRepository(
     override fun saveLyricVisibility(showLyrics: Boolean, showTranslation: Boolean, showRomaji: Boolean) {
         lyricVisibility = Triple(showLyrics, showTranslation, showRomaji)
     }
+    override fun loadAudioQuality(): AudioQuality = audioQuality
+    override fun saveAudioQuality(quality: AudioQuality) { audioQuality = quality }
     override fun loadLastQueueIds(): List<String> = lastQueueIds
     override fun saveLastQueueIds(ids: List<String>) { lastQueueIds = ids.take(1000) }
     override fun loadFavoriteReleaseIds(): Set<String> = favoriteReleaseIds
@@ -850,6 +856,12 @@ class SqlitePlayerRepository(context: Context) :
         setPref("show_lyrics", showLyrics.toString())
         setPref("show_translation", showTranslation.toString())
         setPref("show_romaji", showRomaji.toString())
+    }
+
+    override fun loadAudioQuality(): AudioQuality = AudioQuality.fromName(getPref("audio_quality"))
+
+    override fun saveAudioQuality(quality: AudioQuality) {
+        setPref("audio_quality", quality.name)
     }
 
     override fun loadLastQueueIds(): List<String> {

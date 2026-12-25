@@ -1,5 +1,6 @@
 package com.yorushika.player.online
 
+import com.yorushika.player.core.AudioQuality
 import com.yorushika.player.core.MemberStatus
 import com.yorushika.player.core.OnlineAccountState
 import com.yorushika.player.core.OnlinePlatform
@@ -62,6 +63,7 @@ interface OnlineMusicService {
     fun searchTracks(platform: OnlinePlatform, query: String): List<OnlineTrack>
     fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary?
     fun resolveStreamUrl(track: OnlineTrack): String?
+    fun resolveStreamUrl(track: OnlineTrack, quality: AudioQuality): String? = resolveStreamUrl(track)
     fun fetchTrackLyrics(track: OnlineTrack): OnlineTrackLyrics? = null
     fun fetchSingleTrack(platform: OnlinePlatform, remoteId: String): OnlineTrack? = null
     fun fetchNeteaseTracks(ids: List<String>): List<OnlineTrack> = ids.mapNotNull { fetchSingleTrack(OnlinePlatform.NETEASE, it) }
@@ -632,7 +634,9 @@ class MultiPlatformOnlineMusicService(
         }
     }
 
-    override fun resolveStreamUrl(track: OnlineTrack): String? {
+    override fun resolveStreamUrl(track: OnlineTrack): String? = resolveStreamUrl(track, AudioQuality.HIGH)
+
+    override fun resolveStreamUrl(track: OnlineTrack, quality: AudioQuality): String? {
         if (track.streamUrl.startsWith("http://") || track.streamUrl.startsWith("https://")) {
             return track.streamUrl
         }
@@ -640,33 +644,43 @@ class MultiPlatformOnlineMusicService(
         val customBase = credentialStore.loadAccountStates()[track.platform]?.customApiBaseUrl.orEmpty()
         return when (track.platform) {
             OnlinePlatform.NETEASE -> {
-                val body = if (customBase.isNotEmpty()) {
-                    val headers = buildMap {
-                        put("Referer", "https://music.163.com/")
-                        put("User-Agent", DESKTOP_UA)
-                        if (cookie.isNotEmpty()) put("Cookie", cookie)
-                    }
-                    httpGet("$customBase/song/url/v1?id=${track.remoteId}&level=exhigh", headers)
-                } else {
-                    val eapiHeader = JSONObject()
-                        .put("os", "pc")
-                        .put("appver", "2.9.7")
-                        .put("channel", "netease")
-                        .put("requestId", System.currentTimeMillis().toString())
-                        .toString()
-                    val payload = JSONObject()
-                        .put("ids", "[${track.remoteId}]")
-                        .put("level", "exhigh")
-                        .put("encodeType", "mp3")
-                        .put("header", eapiHeader)
-                    eapiPost("/api/song/enhance/player/url/v1", payload, cookie)
-                } ?: return null
-
-                extractNeteasePlayableUrl(body, track.durationMs)
+                // 按目标音质依次尝试并自动向下兼容降级（如无损不可用时回退至高品质/标准）
+                val levels = when (quality) {
+                    AudioQuality.LOSSLESS -> listOf("lossless", "exhigh", "standard")
+                    AudioQuality.HIGH -> listOf("exhigh", "standard")
+                    AudioQuality.STANDARD -> listOf("standard")
+                }
+                for (level in levels) {
+                    val encodeType = if (level == "lossless") "flac" else "mp3"
+                    val body = if (customBase.isNotEmpty()) {
+                        val headers = buildMap {
+                            put("Referer", "https://music.163.com/")
+                            put("User-Agent", DESKTOP_UA)
+                            if (cookie.isNotEmpty()) put("Cookie", cookie)
+                        }
+                        httpGet("$customBase/song/url/v1?id=${track.remoteId}&level=$level", headers)
+                    } else {
+                        val eapiHeader = JSONObject()
+                            .put("os", "pc")
+                            .put("appver", "2.9.7")
+                            .put("channel", "netease")
+                            .put("requestId", System.currentTimeMillis().toString())
+                            .toString()
+                        val payload = JSONObject()
+                            .put("ids", "[${track.remoteId}]")
+                            .put("level", level)
+                            .put("encodeType", encodeType)
+                            .put("header", eapiHeader)
+                        eapiPost("/api/song/enhance/player/url/v1", payload, cookie)
+                    } ?: continue
+                    val resolved = extractNeteasePlayableUrl(body, track.durationMs)
+                    if (!resolved.isNullOrBlank()) return resolved
+                }
+                null
             }
             OnlinePlatform.QQ -> {
                 if (customBase.isNotEmpty()) {
-                    val body = httpGet("$customBase/song/url?id=${track.remoteId}", mapOf("Cookie" to cookie)) ?: return null
+                    val body = httpGet("$customBase/song/url?id=${track.remoteId}&quality=${quality.name.lowercase()}", mapOf("Cookie" to cookie)) ?: return null
                     return runCatching {
                         JSONObject(body).optString("data").takeIf { it.startsWith("http") }
                     }.getOrNull()
@@ -675,39 +689,50 @@ class MultiPlatformOnlineMusicService(
                     .ifBlank { extractCookieValue(cookie, "p_uin") }
                     .removePrefix("o")
                     .ifBlank { "0" }
-                val vkeyReq = JSONObject().put(
-                    "req_0",
-                    JSONObject()
-                        .put("module", "vkey.GetVkeyServer")
-                        .put("method", "CgiGetVkey")
-                        .put(
-                            "param",
-                            JSONObject()
-                                .put("guid", "10000")
-                                .put("songmid", JSONArray().put(track.remoteId))
-                                .put("songtype", JSONArray().put(0))
-                                .put("uin", cookieUin)
-                                .put("loginflag", 1)
-                                .put("platform", "20"),
-                        ),
-                ).toString()
-                val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?data=${URLEncoder.encode(vkeyReq, "UTF-8")}"
                 val headers = buildMap {
                     put("Referer", "https://y.qq.com/")
                     put("User-Agent", DESKTOP_UA)
                     if (cookie.isNotEmpty()) put("Cookie", cookie)
                 }
-                val body = httpGet(url, headers) ?: return null
-                runCatching {
-                    val dataObj = JSONObject(body).optJSONObject("req_0")?.optJSONObject("data") ?: return null
-                    val sip = dataObj.optJSONArray("sip")?.optString(0)?.takeIf { it.startsWith("http") }
-                        ?: "https://ws.stream.qqmusic.qq.com/"
-                    val info = dataObj.optJSONArray("midurlinfo")?.optJSONObject(0) ?: return null
-                    val isTry = info.optInt("is_try", 0) == 1 || info.optInt("try_begin", 0) > 0
-                    if (OnlineTrackMatcher.isTrialStream(0L, track.durationMs, isExplicitTryFlag = isTry)) return null
-                    val purl = info.optString("purl").orEmpty()
-                    if (purl.isNotBlank()) "$sip$purl" else null
-                }.getOrNull()
+                // 按音质优先尝试指定文件名前缀（F000 无损 / M800 高品质 / M500 标准），失败回退默认 songmid 查询
+                val prefixes = when (quality) {
+                    AudioQuality.LOSSLESS -> listOf("F000" to "flac", "M800" to "mp3", "M500" to "mp3", "" to "")
+                    AudioQuality.HIGH -> listOf("M800" to "mp3", "M500" to "mp3", "" to "")
+                    AudioQuality.STANDARD -> listOf("M500" to "mp3", "" to "")
+                }
+                for ((prefix, ext) in prefixes) {
+                    val param = JSONObject()
+                        .put("guid", "10000")
+                        .put("songmid", JSONArray().put(track.remoteId))
+                        .put("songtype", JSONArray().put(0))
+                        .put("uin", cookieUin)
+                        .put("loginflag", 1)
+                        .put("platform", "20")
+                    if (prefix.isNotEmpty()) {
+                        param.put("filename", JSONArray().put("${prefix}${track.remoteId}${track.remoteId}.$ext"))
+                    }
+                    val vkeyReq = JSONObject().put(
+                        "req_0",
+                        JSONObject()
+                            .put("module", "vkey.GetVkeyServer")
+                            .put("method", "CgiGetVkey")
+                            .put("param", param),
+                    ).toString()
+                    val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?data=${URLEncoder.encode(vkeyReq, "UTF-8")}"
+                    val body = httpGet(url, headers) ?: continue
+                    val stream = runCatching {
+                        val dataObj = JSONObject(body).optJSONObject("req_0")?.optJSONObject("data") ?: return@runCatching null
+                        val sip = dataObj.optJSONArray("sip")?.optString(0)?.takeIf { it.startsWith("http") }
+                            ?: "https://ws.stream.qqmusic.qq.com/"
+                        val info = dataObj.optJSONArray("midurlinfo")?.optJSONObject(0) ?: return@runCatching null
+                        val isTry = info.optInt("is_try", 0) == 1 || info.optInt("try_begin", 0) > 0
+                        if (OnlineTrackMatcher.isTrialStream(0L, track.durationMs, isExplicitTryFlag = isTry)) return@runCatching null
+                        val purl = info.optString("purl").orEmpty()
+                        if (purl.isNotBlank()) "$sip$purl" else null
+                    }.getOrNull()
+                    if (!stream.isNullOrBlank()) return stream
+                }
+                null
             }
             OnlinePlatform.KUGOU -> {
                 val url = if (customBase.isNotEmpty()) {
@@ -1553,9 +1578,10 @@ class MultiPlatformOnlineMusicService(
             preferredOrder: List<OnlinePlatform>,
             respectUserOrder: Boolean,
             excludePlatforms: Set<OnlinePlatform> = emptySet(),
+            quality: AudioQuality = AudioQuality.HIGH,
         ): OnlinePlaybackResolution? {
             if (track.platform !in excludePlatforms) {
-                val directUrl = runCatching { service.resolveStreamUrl(track) }.getOrNull()
+                val directUrl = runCatching { service.resolveStreamUrl(track, quality) }.getOrNull()
                 if (!directUrl.isNullOrBlank()) {
                     return OnlinePlaybackResolution(
                         track = track,
@@ -1586,7 +1612,7 @@ class MultiPlatformOnlineMusicService(
                     expectedDurationMs = track.durationMs,
                 )
                 for (candidate in strictCandidates.take(3)) {
-                    val url = runCatching { service.resolveStreamUrl(candidate) }.getOrNull()
+                    val url = runCatching { service.resolveStreamUrl(candidate, quality) }.getOrNull()
                     if (!url.isNullOrBlank()) {
                         return OnlinePlaybackResolution(
                             track = candidate,

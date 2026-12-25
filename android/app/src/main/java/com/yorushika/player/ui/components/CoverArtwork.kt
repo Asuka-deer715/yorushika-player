@@ -8,6 +8,8 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,11 +17,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.yorushika.player.R
 import com.yorushika.player.ui.theme.coverDrawableForKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -195,11 +201,32 @@ fun SquareCoverArtwork(
         // 图片正在从缩略图缓存或网络加载时，显示柔和主题色占位块，不再闪一下默认 LOGO
         Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)))
     } else {
-        Image(
-            painter = painterResource(coverDrawableForKey(fallbackCoverKey)),
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            modifier = modifier,
-        )
+        // 未提供本地专辑封面或远程封面加载失败时，统一回退为夜鹿官方 LOGO（不再显示默认 Elma 图标）
+        val fallbackRes = coverDrawableForKey(fallbackCoverKey)
+        if (fallbackRes == R.drawable.ic_elma) {
+            val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.45f
+            val wordmarkRes = if (isDarkSurface) R.drawable.wordmark_yorushika_light else R.drawable.wordmark_yorushika_ink
+            Box(
+                modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(wordmarkRes),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    alpha = 0.78f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        } else {
+            Image(
+                painter = painterResource(fallbackRes),
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = modifier,
+            )
+        }
     }
 }

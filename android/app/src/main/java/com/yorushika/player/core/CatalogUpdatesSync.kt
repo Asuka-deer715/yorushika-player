@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /**
  * 远程作品目录静默同步模块（对齐 PC 端 src/main/catalog/catalog-updates.cjs）：
@@ -24,6 +25,19 @@ object CatalogUpdatesSync {
     /** 解析并清洗远程 catalog-updates.json，返回合法的作品列表与简介覆盖表。 */
     internal fun parsePayload(rawJson: String): Pair<List<YorushikaRelease>, Map<String, String>> {
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList<YorushikaRelease>() to emptyMap()
+        // 兼容顶层 coverUrls 映射（避免改动 releases 元素结构影响桌面端单测）
+        val coverUrlsMap = mutableMapOf<String, String>()
+        val coverObj = root.optJSONObject("coverUrls")
+        if (coverObj != null) {
+            val keys = coverObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = coverObj.optString(k).trim()
+                if (k.isNotBlank() && v.startsWith("https://")) {
+                    coverUrlsMap[k] = v
+                }
+            }
+        }
         val releaseArr = root.optJSONArray("releases")
         val releases = mutableListOf<YorushikaRelease>()
         if (releaseArr != null) {
@@ -57,7 +71,9 @@ object CatalogUpdatesSync {
                         ReleaseCategory.OTHER, ReleaseCategory.ALL -> "ヨルシカ"
                     }
                 }
-                val coverUrl = obj.optString("coverUrl").trim().takeIf { it.startsWith("https://") }.orEmpty()
+                val coverUrl = obj.optString("coverUrl").trim()
+                    .takeIf { it.startsWith("https://") }
+                    ?: coverUrlsMap[id].orEmpty()
                 val album = obj.optString("album").trim()
                 val credit = obj.optString("credit").trim()
                 releases += YorushikaRelease(
@@ -141,17 +157,61 @@ object CatalogUpdatesSync {
                 out.toByteArray()
             }
             val raw = bytes.toString(Charsets.UTF_8)
-            val (releases, descriptions) = parsePayload(raw)
-            // 仅在 JSON 合法包含 releases 数组时覆写缓存
-            val validRoot = runCatching { JSONObject(raw).has("releases") }.getOrDefault(false)
-            if (!validRoot) return 0
-            runCatching {
-                File(context.filesDir, CACHE_FILE_NAME).writeText(raw, Charsets.UTF_8)
+            val root = runCatching { JSONObject(raw) }.getOrNull() ?: return 0
+            if (!root.has("releases")) return 0
+            val (parsedReleases, descriptions) = parsePayload(raw)
+            // 若某些新同步曲目未提供 coverUrl，自动通过 iTunes Search API 补齐高清封面并写入缓存
+            val coverUrlsObj = root.optJSONObject("coverUrls") ?: JSONObject().also { root.put("coverUrls", it) }
+            val enrichedReleases = parsedReleases.map { rel ->
+                if (rel.coverUrl.startsWith("https://")) {
+                    rel
+                } else {
+                    val fetchedCover = fetchItunesArtworkUrl(rel.artist, rel.title)
+                    if (!fetchedCover.isNullOrBlank()) {
+                        coverUrlsObj.put(rel.id, fetchedCover)
+                        rel.copy(coverUrl = fetchedCover)
+                    } else {
+                        rel
+                    }
+                }
             }
-            CatalogData.applyRemoteReleases(releases, descriptions)
+            runCatching {
+                File(context.filesDir, CACHE_FILE_NAME).writeText(root.toString(), Charsets.UTF_8)
+            }
+            CatalogData.applyRemoteReleases(enrichedReleases, descriptions)
         } catch (err: Throwable) {
             Log.w("CatalogUpdatesSync", "syncRemote failed", err)
             0
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** 通过 iTunes Search API 按歌手+歌名兜底检索 600x600 官方专辑封面 URL。 */
+    private fun fetchItunesArtworkUrl(artist: String, title: String): String? {
+        val term = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ")
+        if (term.isBlank()) return null
+        var conn: HttpURLConnection? = null
+        return try {
+            val encoded = URLEncoder.encode(term, "UTF-8")
+            val url = "https://itunes.apple.com/search?term=$encoded&country=jp&entity=song&limit=1"
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "yorushika-player-android")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val results = JSONObject(body).optJSONArray("results") ?: return null
+            if (results.length() == 0) return null
+            val art100 = results.getJSONObject(0).optString("artworkUrl100").trim()
+            if (art100.startsWith("https://")) {
+                art100.replace(Regex("\\d+x\\d+bb"), "600x600bb")
+            } else null
+        } catch (_: Throwable) {
+            null
         } finally {
             conn?.disconnect()
         }

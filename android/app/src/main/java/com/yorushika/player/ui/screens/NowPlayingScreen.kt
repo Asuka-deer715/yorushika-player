@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -95,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yorushika.player.core.AudioQuality
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.LyricTrackType
@@ -137,6 +139,7 @@ fun NowPlayingScreen(
     onOpenImmersive: () -> Unit = {},
     onOpenLinkedMv: (String) -> Unit = {},
     onSwitchOnlineSource: () -> Unit = {},
+    onSelectAudioQuality: (AudioQuality) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     var card by remember { mutableStateOf<CardInput?>(null) }
@@ -288,6 +291,33 @@ fun NowPlayingScreen(
                     100L to "lyrics_offset_plus_fine", 500L to "lyrics_offset_plus").forEach { (offset, tag) ->
                     DropdownMenuItem(text = { Text((if (offset > 0) "+" else "") + (offset / 1000.0) + "s") },
                         onClick = { onAdjustLyricsOffset(offset); expanded = false }, modifier = Modifier.testTag(tag))
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    text = "音质选择",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                AudioQuality.entries.forEach { quality ->
+                    val selected = state.audioQuality == quality
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = quality.label,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        trailingIcon = if (selected) {
+                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
+                        } else null,
+                        onClick = {
+                            onSelectAudioQuality(quality)
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag("audio_quality_${quality.name.lowercase()}"),
+                    )
                 }
             }
         }

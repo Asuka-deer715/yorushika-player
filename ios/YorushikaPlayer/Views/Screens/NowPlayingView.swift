@@ -497,6 +497,14 @@ struct NowPlayingView: View {
             Button("-0.1s") { store.adjustLyricsOffset(by: -0.1) }
             Button("+0.1s") { store.adjustLyricsOffset(by: 0.1) }
             Button("+0.5s") { store.adjustLyricsOffset(by: 0.5) }
+            Divider()
+            Section("音质选择") {
+                ForEach(AudioQuality.allCases, id: \.self) { quality in
+                    Button(quality.label + (store.audioQuality == quality ? " ✓" : "")) {
+                        store.setAudioQuality(quality)
+                    }
+                }
+            }
         } label: {
             Image(systemName: "slider.horizontal.3").frame(width: 40, height: 40)
                 .background(palette.surface, in: Circle()).foregroundStyle(palette.primary)

@@ -21,6 +21,7 @@ public enum CatalogUpdatesSync {
     private struct RawPayload: Decodable {
         let releases: [RawRelease]?
         let descriptions: [String: String]?
+        let coverUrls: [String: String]?
     }
 
     private struct RawRelease: Decodable {
@@ -84,7 +85,9 @@ public enum CatalogUpdatesSync {
             }()
             let artist = (item.artist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let source = (item.source ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let coverUrl = (item.coverUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let directCover = (item.coverUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let mapCover = (raw.coverUrls?[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let coverUrl = directCover.hasPrefix("https://") ? directCover : mapCover
             let album = (item.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let kind = (item.kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -140,13 +143,69 @@ public enum CatalogUpdatesSync {
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
-              let (releases, descriptions) = parsePayload(data)
+              var (releases, descriptions) = parsePayload(data)
         else { return 0 }
 
+        // 若新同步作品缺少封面 URL，自动通过 iTunes Search API 补齐高清封面
+        var extraCovers: [String: String] = [:]
+        for i in releases.indices where !releases[i].coverUrl.hasPrefix("https://") {
+            let rel = releases[i]
+            if let artUrl = await fetchItunesArtworkUrl(artist: rel.artist, title: rel.title) {
+                extraCovers[rel.id] = artUrl
+                releases[i] = YorushikaRelease(
+                    id: rel.id,
+                    title: rel.title,
+                    romaji: rel.romaji,
+                    year: rel.year,
+                    releaseDate: rel.releaseDate,
+                    kind: rel.kind,
+                    category: rel.category,
+                    description: rel.description,
+                    coverAssetName: rel.coverAssetName,
+                    coverUrl: artUrl,
+                    artist: rel.artist,
+                    credit: rel.credit,
+                    sourceUrl: rel.sourceUrl,
+                    tracks: rel.tracks
+                )
+            }
+        }
         if let url = cacheURL {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            if !extraCovers.isEmpty,
+               var jsonObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                var coverMap = (jsonObj["coverUrls"] as? [String: String]) ?? [:]
+                for (k, v) in extraCovers { coverMap[k] = v }
+                jsonObj["coverUrls"] = coverMap
+                if let patched = try? JSONSerialization.data(withJSONObject: jsonObj) {
+                    try? patched.write(to: url, options: .atomic)
+                }
+            } else {
+                try? data.write(to: url, options: .atomic)
+            }
         }
         return CatalogData.applyRemoteReleases(releases, descriptions: descriptions)
+    }
+
+    /// 通过 iTunes Search API 按歌手+歌名兜底检索 600x600 官方专辑封面 URL。
+    private static func fetchItunesArtworkUrl(artist: String, title: String) async -> String? {
+        let term = [artist, title].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !term.isEmpty,
+              let encoded = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://itunes.apple.com/search?term=\(encoded)&country=jp&entity=song&limit=1")
+        else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 5
+        req.setValue("yorushika-player-ios", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let results = root["results"] as? [[String: Any]],
+              let first = results.first,
+              let art100 = first["artworkUrl100"] as? String,
+              art100.hasPrefix("https://")
+        else { return nil }
+        return art100.replacingOccurrences(of: #"\d+x\d+bb"#, with: "600x600bb", options: .regularExpression)
     }
 }
