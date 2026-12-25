@@ -19,8 +19,13 @@ public struct YorushikaPalette: Sendable {
         let data=values.compactMap{UInt64($0.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16)}
         guard data.count==6 else{return self}
         let c=data.map{Color(hex:UInt32($0 & 0xffffff))}
-        let rgb=data[4]
-        let bright=(Double((rgb>>16)&255)*0.299+Double((rgb>>8)&255)*0.587+Double(rgb&255)*0.114)>150
+        let rgb = data[4]
+        // 拆分 RGB 分量计算亮度，避免 Swift 在 Intel Runner 上类型推断超时
+        let r = Double((rgb >> 16) & 0xFF)
+        let g = Double((rgb >> 8) & 0xFF)
+        let b = Double(rgb & 0xFF)
+        let luma = r * 0.299 + g * 0.587 + b * 0.114
+        let bright = luma > 150.0
         return YorushikaPalette(background:c[0],surface:c[1],surfaceVariant:c[1],primary:c[4],onPrimary:bright ? .black : .white,
             primaryContainer:c[1],text:c[2],muted:c[3],outline:c[5],colorScheme:colorScheme)
     }
