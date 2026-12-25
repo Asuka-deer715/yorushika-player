@@ -113,7 +113,7 @@ struct NowPlayingView: View {
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(palette.muted)
                             Spacer()
-                            Button(strings.close) {
+                            Button(strings.cancel) {
                                 showOnlineLyricPanel = false
                             }
                             .font(.caption)
