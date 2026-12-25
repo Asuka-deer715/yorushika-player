@@ -7,11 +7,11 @@ import YorushikaCore
 struct OnlineView: View {
     @Environment(\.yorushikaPalette) private var palette
     @Environment(\.yorushikaStrings) private var strings
+    @Environment(\.openURL) private var openURL
     @Bindable var store: YorushikaAppStore
     let onBack: () -> Void
 
     @State private var playlistIdInput = ""
-    @State private var biliLink:SavedOnlineLink?
     @State private var onlineLinkInput = ""
     @State private var onlineLinkTitleInput = ""
     @State private var showRoutingPanel = false
@@ -385,7 +385,8 @@ struct OnlineView: View {
                                 Spacer()
                                 if link.platform == .bilibili {
                                     Button {
-                                        biliLink=link
+                                        // B 站内嵌播放已取消，保留的历史 B 站链接交由系统浏览器打开
+                                        if let url = URL(string: link.url) { openURL(url) }
                                     } label: {
                                         Image(systemName: "arrow.up.right.square")
                                             .foregroundStyle(palette.primary)
@@ -426,7 +427,6 @@ struct OnlineView: View {
             }
             .padding(18)
         }
-        .sheet(item:$biliLink){BilibiliView(store:store,initialUrl:$0.url)}
         .sheet(item: $editingPlatform) { platform in
             NavigationStack {
                 Form {

@@ -1541,6 +1541,9 @@ public struct StudioStrings: Sendable {
     public let danmaku:String
     public let videoPart: String
     public let reload: String
+    public let retry: String
+    public let allPlatforms: String
+    public let searchingMv: String
     public let openVideo: String
     public let invalidLink: String
     public let fullscreen: String
@@ -1673,6 +1676,9 @@ public struct StudioStrings: Sendable {
         danmaku = ["弹幕","彈幕","弾幕","Danmaku"][index]
         videoPart = ["分 P", "分 P", "パート", "Part"][index]
         reload = ["重载", "重新載入", "再読み込み", "Reload"][index]
+        retry = ["重试", "重試", "再試行", "Retry"][index]
+        allPlatforms = ["全平台", "全平台", "全プラットフォーム", "All"][index]
+        searchingMv = ["正在检索/解析 MV…", "正在搜尋/解析 MV…", "MV を検索/取得中…", "Searching/resolving MV…"][index]
         openVideo = ["观看", "觀看", "視聴", "Watch"][index]
         invalidLink = ["链接无效", "連結無效", "リンクが無効", "Invalid link"][index]
         fullscreen = ["全屏", "全螢幕", "全画面", "Fullscreen"][index]

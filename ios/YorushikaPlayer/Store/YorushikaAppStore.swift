@@ -808,6 +808,7 @@ public final class YorushikaAppStore {
         await onlineMusicService.searchVideos(platform:platform,query:query)
     }
     public func resolveVideo(_ video:OnlineVideo) async->String?{await onlineMusicService.resolveVideo(video)}
+    public func resolveVideoDetailed(_ video:OnlineVideo) async->VideoResolveResult{await onlineMusicService.resolveVideoDetailed(video)}
     public private(set) var room = RoomState()
     public private(set) var roomTracks: [String: OnlineTrack] = [:]
     private var roomQueueEditing = false

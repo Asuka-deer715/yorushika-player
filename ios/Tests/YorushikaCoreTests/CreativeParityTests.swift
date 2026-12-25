@@ -21,10 +21,22 @@ final class CreativeParityTests:XCTestCase {
         XCTAssertEqual(older.creative,CreativeState())
     }
     func testVideoPermission(){
-        let results=VideoWire.parse(platform:.netease,raw:#"{"result":{"mvs":[{"id":123,"name":"MV","artistName":"Band"}]}}"#)
+        let results=VideoWire.parse(platform:.netease,raw:#"{"result":{"mvs":[{"id":123,"name":"MV","artistName":"Band","duration":199000}]}}"#)
         XCTAssertEqual(results.first?.remoteId,"123")
-        XCTAssertEqual(VideoWire.stream(.netease,#"{"code":200,"data":{"url":"https://v.music.126.net/a.mp4"}}"#,id:"123"),"https://v.music.126.net/a.mp4")
+        XCTAssertEqual(results.first?.durationSeconds,199)
+        XCTAssertEqual(VideoWire.stream(.netease,#"{"code":200,"data":{"url":"http://v.music.126.net/a.mp4"}}"#,id:"123"),"https://v.music.126.net/a.mp4")
+        XCTAssertEqual(VideoWire.stream(.netease,#"{"code":200,"data":{"brs":{"480":"http://vodkgeyttp8.vod.126.net/480.mp4","720":"http://vodkgeyttp8.vod.126.net/720.mp4"}}}"#,id:"123"),"https://vodkgeyttp8.vod.126.net/720.mp4")
+        XCTAssertEqual(VideoWire.extractErrorReason(.netease,#"{"code":200,"data":{"code":-125,"msg":"版权方要求，当前资源暂时无法使用"}}"#,id:"123"),"版权方要求，当前资源暂时无法使用")
         XCTAssertNil(VideoWire.stream(.netease,#"{"code":200,"data":{"url":"https://music.126.net.evil.test/a.mp4"}}"#,id:"123"))
+        let qqList=VideoWire.parse(platform:.qq,raw:#"{"req":{"data":{"body":{"mv":{"list":[{"v_id":"q001","mv_name":"晴る","singer_list":[{"name":"ヨルシカ"}],"uploader_uin":"0","notplay":1,"msg":"当前国家或地区暂不支持播放"}]}}}}}"#)
+        XCTAssertEqual(qqList.first?.unavailableReason,"当前国家或地区暂不支持播放")
+        XCTAssertEqual(VideoWire.stream(.qq,#"{"mvUrl":{"code":0,"data":{"q001":{"mp4":[{"code":0,"filetype":20,"url":["http://mv6.music.tc.qq.com/","https://mv.music.tc.qq.com/"],"freeflow_url":["http://mv6.music.tc.qq.com/mv.mp4","https://mv.music.tc.qq.com/mv.mp4"]}]}}}}"#,id:"q001"),"https://mv.music.tc.qq.com/mv.mp4")
+        XCTAssertTrue(VideoWire.extractErrorReason(.qq,#"{"req":{"code":0,"data":{"q001":{"mp4":[{"code":2000,"url":[]}]}}}}"#,id:"q001")?.contains("版权") == true)
+        let kgHash="0123456789abcdef0123456789abcdef"
+        let kgList=VideoWire.parse(platform:.kugou,raw:"{\"status\":1,\"data\":{\"info\":[{\"hash\":\"\(kgHash)\",\"filename\":\"晴る\",\"singername\":\"ヨルシカ\",\"duration\":276}]}}")
+        XCTAssertEqual(kgList.first?.remoteId,kgHash)
+        XCTAssertEqual(VideoWire.stream(.kugou,#"{"status":1,"mvdata":{"le":{"downurl":"https://mvcdn.kugou.com/le.mp4"},"sq":{"downurl":"https://mvcdn.kugou.com/sq.mp4"}}}"#,id:kgHash),"https://mvcdn.kugou.com/sq.mp4")
+        XCTAssertTrue(VideoWire.extractErrorReason(.kugou,#"{"status":1,"privilege":5,"mvdata":{"sq":{}}}"#,id:kgHash)?.contains("privilege=5") == true)
         XCTAssertFalse(VideoWire.kugouPermitted(#"{"status":1,"data":[{"hash":"a","status":1,"fail_process":0,"pay_type":1,"privilege":0}]}"#,id:"a"))
     }
     func testTogetherProjection(){

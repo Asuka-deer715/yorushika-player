@@ -12,11 +12,9 @@ struct MvView: View {
     let onImportMvLyrics: (String) -> Void
     @State private var category=0
     @State private var filter=""
-    @State private var remote:MvItem?
-    @State private var online=false
-    @State private var bili=false
-    @State private var biliInitialQuery=""
-    @State private var coverOnly=false
+    @State private var remote: MvItem?
+    @State private var online = false
+    @State private var coverOnly = false
     @State private var editing:MvItem?
     @State private var rename=""
     @State private var fullscreen=false
@@ -65,9 +63,8 @@ struct MvView: View {
                     .buttonStyle(.plain)
                 }
 
-                HStack{
-                    Button(strings.studio.onlineMv){online=true}
-                    Button(strings.studio.bilibili){bili=true}
+                HStack {
+                    Button(strings.studio.onlineMv) { online = true }
                 }.buttonStyle(.bordered)
                 Picker(strings.studio.category,selection:$category){
                     Text(strings.allLabel).tag(0)
@@ -221,27 +218,20 @@ struct MvView: View {
             }
             .padding(18)
         }
-        .onChange(of:store.videoCommand){
-            if !bili, let player=avPlayer{
-                if player.timeControlStatus == .playing{player.pause()}else{store.pauseForVideo();player.play()}
+        .onChange(of: store.videoCommand) {
+            if let player = avPlayer {
+                if player.timeControlStatus == .playing { player.pause() } else { store.pauseForVideo(); player.play() }
             }
         }
-        .sheet(isPresented:$online){
+        .sheet(isPresented: $online) {
             OnlineVideoView(
                 store: store,
-                onOpenBilibiliSearch: { keyword in
-                    biliInitialQuery = keyword
-                    online = false
-                    bili = true
-                },
                 selected: { video, url in
                     remote = MvItem(title: video.title, filePath: url)
                     online = false
                 }
             )
         }
-        .onChange(of: bili) { if bili { avPlayer?.pause(); store.videoNowPlaying = nil } }
-        .sheet(isPresented:$bili){BilibiliView(store:store, initialQuery: biliInitialQuery)}
         .fullScreenCover(isPresented:$fullscreen){
             ZStack(alignment:.topTrailing){
                 Color.black.ignoresSafeArea()
@@ -283,7 +273,7 @@ struct MvView: View {
             let host = (url.host ?? "").lowercased()
             let referer: String = {
                 if host.hasSuffix("126.net") || host.hasSuffix("163.com") { return "https://music.163.com/" }
-                if host.hasSuffix("qq.com") || host.hasSuffix("tencentmusic.com") { return "https://y.qq.com/" }
+                if host.hasSuffix("qq.com") || host.hasSuffix("tencentmusic.com") || host.hasSuffix("gtimg.cn") { return "https://y.qq.com/" }
                 if host.hasSuffix("kugou.com") { return "https://www.kugou.com/" }
                 return ""
             }()
@@ -309,7 +299,7 @@ struct MvView: View {
                 mvPositionSeconds = s
             }
             let duration=player.currentItem?.duration.seconds ?? 0
-            if !bili { store.videoNowPlaying=YorushikaAppStore.VideoPlayback(title:mv.title,position:max(0,s),duration:duration.isFinite ? duration : 0,playing:player.timeControlStatus == .playing) }
+            store.videoNowPlaying = YorushikaAppStore.VideoPlayback(title: mv.title, position: max(0, s), duration: duration.isFinite ? duration : 0, playing: player.timeControlStatus == .playing)
             if player.timeControlStatus == .playing && store.isPlaying {
                 // D01: pause main audio whenever MV starts playing
                 store.pauseForVideo()
@@ -328,55 +318,107 @@ struct MvView: View {
     }
 }
 
-private struct OnlineVideoView:View{
+private struct OnlineVideoView: View {
     @Environment(\.yorushikaStrings) private var strings
     @Environment(\.dismiss) private var dismiss
-    let store:YorushikaAppStore
-    var onOpenBilibiliSearch: (String) -> Void = { _ in }
-    let selected:(OnlineVideo,String)->Void
-    @State private var platform=OnlinePlatform.netease
-    @State private var query=""
-    @State private var results:[OnlineVideo]=[]
-    @State private var busy=false
-    @State private var failed=false
+    let store: YorushikaAppStore
+    let selected: (OnlineVideo, String) -> Void
+    // 0 = 全平台并发检索，1..3 对应网易云 / QQ / 酷狗
+    @State private var platformTab = 0
+    @State private var query = ""
+    @State private var results: [OnlineVideo] = []
+    @State private var busy = false
+    @State private var failed = false
     @State private var resolveError: String?
-    @State private var lastBiliKeyword = ""
-    var body:some View{
-        VStack(alignment:.leading, spacing: 10){
-            CreativeHeader(title:strings.studio.onlineMv){dismiss()}
-            Picker("",selection:$platform){ForEach(OnlinePlatform.allCases){p in Text(strings.shortLabel(for:p)).tag(p)}}.pickerStyle(.segmented)
-            TextField(strings.searchPlaceholder,text:$query).textFieldStyle(.roundedBorder)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CreativeHeader(title: strings.studio.onlineMv) { dismiss() }
+            Picker("", selection: $platformTab) {
+                Text(strings.studio.allPlatforms).tag(0)
+                ForEach(Array(OnlinePlatform.allCases.enumerated()), id: \.offset) { idx, p in
+                    Text(strings.shortLabel(for: p)).tag(idx + 1)
+                }
+            }.pickerStyle(.segmented)
+            TextField(strings.searchPlaceholder, text: $query).textFieldStyle(.roundedBorder)
             HStack {
-                Button(strings.searchTitle){
-                    busy=true;failed=false;resolveError=nil
-                    Task{results=await store.searchVideos(platform,query:query);busy=false;failed=results.isEmpty}
-                }.disabled(query.isEmpty||busy)
-                Button("去 B 站搜索") {
-                    onOpenBilibiliSearch(query.isEmpty ? "ヨルシカ MV" : query)
+                Button(strings.searchTitle) {
+                    let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    busy = true; failed = false; resolveError = nil
+                    Task {
+                        if platformTab == 0 {
+                            let all = await withTaskGroup(of: [OnlineVideo].self) { group in
+                                for p in OnlinePlatform.allCases {
+                                    group.addTask { await store.searchVideos(p, query: clean) }
+                                }
+                                var merged: [OnlineVideo] = []
+                                for await items in group { merged.append(contentsOf: items) }
+                                return merged
+                            }
+                            results = all
+                        } else {
+                            results = await store.searchVideos(OnlinePlatform.allCases[platformTab - 1], query: clean)
+                        }
+                        busy = false
+                        failed = results.isEmpty
+                    }
+                }.disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+                let cleanedCurrent = cleanTitleForMvSearch(store.currentTrack?.title ?? "")
+                if !cleanedCurrent.isEmpty && cleanedCurrent != query {
+                    Button("当前曲目") { query = cleanedCurrent }
                 }
             }
-            List(results){video in
+            List(results) { video in
                 Button {
-                    busy=true;resolveError=nil
+                    busy = true; resolveError = nil
                     Task {
-                        if let url=await store.resolveVideo(video){store.pauseForVideo();selected(video,url)}
-                        else{
-                            lastBiliKeyword = "\(video.artist) \(video.title)".trimmingCharacters(in: .whitespaces)
-                            resolveError = "「\(video.title)」暂无可用直链（受版权限制或需登录），可改用 B 站观看。"
+                        let res = await store.resolveVideoDetailed(video)
+                        if let url = res.url {
+                            store.pauseForVideo()
+                            selected(video, url)
+                        } else {
+                            resolveError = "「\(video.title)」(\(strings.shortLabel(for: video.platform)))：" + (res.errorMessage ?? "暂无可用直链")
                         }
-                        busy=false
+                        busy = false
                     }
-                } label:{VStack(alignment:.leading){Text(video.title);Text(video.artist).font(.caption)}}
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("[\(strings.shortLabel(for: video.platform))] \(video.title)")
+                        Text(video.durationSeconds > 0 ? "\(video.artist) · \(video.durationSeconds / 60):\(String(format: "%02d", video.durationSeconds % 60))" : video.artist)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let reason = video.unavailableReason {
+                            Text(reason).font(.caption2).foregroundStyle(.red)
+                        }
+                    }
+                }
                 .disabled(busy)
             }
-            if busy{ProgressView()}
+            if busy { ProgressView(strings.studio.searchingMv) }
             if let resolveError {
                 Text(resolveError).font(.caption).foregroundStyle(.red)
-                Button("在 B 站搜索此 MV") { onOpenBilibiliSearch(lastBiliKeyword) }
-                    .buttonStyle(.borderedProminent)
             }
-            if failed{Text(strings.searchNoResult)}
-        }.padding(16)
+            if failed { Text(strings.searchNoResult) }
+        }
+        .padding(16)
+        .onAppear {
+            let cleanedCurrent = cleanTitleForMvSearch(store.currentTrack?.title ?? "")
+            if query.isEmpty && !cleanedCurrent.isEmpty {
+                query = cleanedCurrent
+            }
+        }
+    }
+
+    private func cleanTitleForMvSearch(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let stripped = try? trimmed.replacingOccurrences(
+            of: #"\s*[（(【\[][^）)】\]]*[）)】\]]\s*$"#,
+            with: "",
+            options: .regularExpression
+        ).trimmingCharacters(in: .whitespacesAndNewlines), !stripped.isEmpty else {
+            return trimmed
+        }
+        return stripped
     }
 }
 
