@@ -181,3 +181,20 @@ test('网易云元数据/定位并发取链合并；登出后迟到结果不发�
   assert.deepEqual((await Promise.all([first,seek])).map(response=>response.status),[401,401]);assert.equal(fetches,0);
  }finally{electron.net.fetch=oldFetch;api.song_url_v1=oldUrl;Module._load=original;rmSync(path.join(root,'netease-session.enc'),{force:true});}
 });
+test('NetEase quality retries only authorized representations of the same recording',async()=>{
+ const oldFetch=electron.net.fetch,oldUrl=api.song_url_v1,requests=[];let fetches=0;
+ Module._load=function(request){if(request==='@neteasecloudmusicapienhanced/api')return api;if(request==='@neteasecloudmusicapienhanced/api/util/xeapiKey')return {getXeapiPublicKey:async()=>{throw Error('offline')}};return original.apply(this,arguments);};
+ try{
+  api.song_url_v1=async args=>{requests.push([args.id,args.level,args.unblock]);return {body:{data:[{id:876543,level:args.level,url:'https://m1.music.126.net/test',freeTrialInfo:args.level==='lossless'?{}:null}]}};};
+  electron.net.fetch=async()=>{fetches++;return new Response('media',{headers:{'Cache-Control':'no-store'}});};
+  const service=createNetease(root,'file:///app');await handler('netease:login-captcha')(event,'13800000000','123456');
+  const get=(params,method='GET')=>service.stream('876543',new Request('local-media://netease/876543?'+params,{method}));
+  assert.equal((await get('quality=lossless')).status,200);
+  assert.equal((await get('quality=lossless&probe=quality','HEAD')).headers.get('X-Audio-Quality'),'high');
+  assert.equal(fetches,1);
+  assert.equal((await get('quality=standard')).status,200);
+  assert.deepEqual(requests,[['876543','lossless','false'],['876543','exhigh','false'],['876543','standard','false']]);
+  await handler('netease:logout')(event);
+  assert.equal((await get('quality=standard&probe=quality','HEAD')).status,401);
+ }finally{electron.net.fetch=oldFetch;api.song_url_v1=oldUrl;Module._load=original;rmSync(path.join(root,'netease-session.enc'),{force:true});}
+});

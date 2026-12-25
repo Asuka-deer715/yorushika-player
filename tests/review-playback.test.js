@@ -49,7 +49,7 @@ function section(start, end) {
 
 const track = { id: 'abc123', title: '藍二乗', artist: 'ヨルシカ', album: 'だから僕は音楽を辞めた' };
 const original = onlineAudioRecord('qq', track);
-function withRecovery(t, connected = true) {
+function withRecovery(t, connected = true, notify = () => {}) {
   const player = fixture(t);
   const recoverySources = {
     records: () => [], order: () => ['netease'], connected: async () => connected,
@@ -57,7 +57,7 @@ function withRecovery(t, connected = true) {
   };
   runInNewContext(section('let recoveryTicket', 'function updateBilibiliBar'), {
     player, atlasSourcePage, recoverySources, sourceNames, routingReason, recoverSource, prepareSelectedSource, replaceQueueSource, CustomEvent,
-    connectedPlatforms: new Set(), notify() {}, uiTextTW: s => s,
+    connectedPlatforms: new Set(), playbackFailures: new Map(), notify, uiTextTW: s => s,
   });
   return player;
 }
@@ -136,7 +136,7 @@ test('切到 MV 再重启，保留原始队列尾部和顺序', () => {
   assert.equal(restored.position, 63);
 });
 
-async function auxiliary(t) {
+async function auxiliary(t, tracks) {
   const player = fixture(t);
   player.current = library[0];
   player.queue = library;
@@ -147,7 +147,7 @@ async function auxiliary(t) {
   };
   window.sources = { bilibiliVideoControl: async key => { calls.push(key); return true; } };
   const api = {
-    lyrics: async () => ({offset: 0, tracks: {original: [{text:'原曲歌词', time: 0}], translation: [], romaji: []}}),
+    lyrics: async () => ({offset: 0, tracks: tracks??{original: [{text:'原曲歌词', time: 0}], translation: [], romaji: []}}),
     cover: async () => '旧封面', setOffset: async () => { calls.push('offset'); },
   };
   installAuxiliarySync(player, api, () => undefined, () => video);
@@ -178,4 +178,35 @@ test('迷你窗和桌面歌词控制当前视频，不能误播、切换或调�
   a.setVideo(null);
   a.action('toggle');
   assert.equal(a.player.media.plays, 1);
+});
+
+test('QQ 付费提示在网易云切源失败后仍保留在最终通知',async t=>{
+ const messages=[];
+ const p=withRecovery(t,true,message=>messages.push(message));
+ window.platformAccounts.playbackError=async()=> '此曲属于付费数字专辑，平台未返回完整音源，请在 QQ 音乐核对播放权益。';
+ window.netease={playbackError:async()=> '网易云没有返回可播放音源，请检查歌曲权限或登录状态。'};
+ await p.play(original,[original]);
+ await p.media.fail();
+ assert.equal(p.current.id,'netease:31337');
+ await p.media.fail();
+ assert.match(messages.at(-1),/QQ 音乐：此曲属于付费数字专辑.*网易云/);
+ assert.doesNotMatch(messages.at(-1),/QQ 音乐接口或网络暂不可用/);
+});
+
+test('auxiliary lyrics align slightly offset translation and preserve neighboring rows for taskbar', async t => {
+  const a=await auxiliary(t,{
+    original:[{time:0,text:'line 1'},{time:5,text:'line 2'},{time:9,text:'line 3'}],
+    translation:[{time:.15,text:'translation 1'},{time:5.10,text:'translation 2'}],
+    romaji:[]
+  });
+  assert.equal(a.read().original,'line 1');
+  assert.equal(a.read().translation,'translation 1');
+  assert.equal(a.read().nextLine1,'line 2');
+  assert.equal(a.read().nextLine2,'line 3');
+  a.player.media.currentTime=5.25;
+  a.player.dispatchEvent(new Event('change'));
+  assert.equal(a.read().original,'line 2');
+  assert.equal(a.read().translation,'translation 2');
+  assert.equal(a.read().prevLine,'line 1');
+  assert.equal(a.read().nextLine1,'line 3');
 });

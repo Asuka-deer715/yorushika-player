@@ -3,6 +3,7 @@ const path=require('node:path');
 const {auxiliaryWindowPlatformOptions}=require('../../../dist/main/platform.js');
 const {createLyricsPositionStore,keepLyricsReachable}=require('./lyrics-position.cjs');
 const {createLyricsHitTest}=require('./lyrics-hit-test.cjs');
+const {createLyricsHover}=require('./lyrics-hover.cjs');
 
 const MINI_HEIGHT=84;
 const MINI_MAX_WIDTH=560;
@@ -84,6 +85,10 @@ function registerAuxiliaryWindows(mainWindow, defaultLanguage, diagnostics){
    });
    win.on('moved',()=>{if(!win.isDestroyed())positions.save(win.getBounds());});
    win.on('close',()=>{if(!win.isDestroyed())positions.save(win.getBounds());});
+   const hover=createLyricsHover(win,screen,active=>{if(!win.isDestroyed())win.webContents.send('aux:lyrics-hover',active);});
+   win.on('show',hover.start);
+   win.on('hide',hover.stop);
+   win.once('closed',hover.stop);
    lyricsHitTest=createLyricsHitTest(win,screen);
    win.once('closed',()=>{clearInterval(topGuard);lyricsHitTest?.dispose();lyricsHitTest=null;});
    diagnostics?.lyrics?.('open');

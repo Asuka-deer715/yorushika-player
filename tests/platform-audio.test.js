@@ -233,3 +233,13 @@ test('QQ/酷狗未缓存首次定位：并发元数据和非零 Range 独立响�
   assert.equal(x.calls()[1].options.headers.Range,'bytes=5-');
  }
 });
+
+test('QQ capability, throttling and service errors are not reported as missing purchase rights',async()=>{
+ for(const [code,category] of [[501,/播放能力/],[429,/请求频率/],[503,/接口请求失败/]]){
+  const x=setup();x.setQqResponse({json:{code,message:'untrusted diagnostic'}});
+  assert.equal((await x.service.stream('qq','abc',new Request('local-media://qq/abc'))).status,403);
+  assert.match(x.service.playbackError('qq','abc'),category);
+  assert.doesNotMatch(x.service.playbackError('qq','abc'),/untrusted|完整歌曲播放权限/);
+  assert.equal(x.calls().length,0);
+ }
+});

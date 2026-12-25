@@ -8,6 +8,7 @@ import type {SourceId} from './source-routing.js';
 import {trackIdentity} from './track-identity.js';
 export interface RecoverySources {
  onFallback?:(message:string)=>void;
+ onExhausted?:(message:string)=>void;
  /** 只能返回数据库中明确关联的替代文件ID，不能按同名猜本地缓存。 */
  relatedIds?:(item:MediaRecord)=>Promise<string[]>;
  records:()=>MediaRecord[];order:()=>SourceId[];connected:(p:SourceId)=>Promise<boolean>;
@@ -80,7 +81,7 @@ export async function recoverSource(item:MediaRecord,deps:RecoverySources,exclud
  for(const {platform,track} of candidates){
   const media=audio(platform,track);if(media)return selected(platform,track,media);
  }
- if(reasons.length)deps.onFallback?.(reasons.join('；')+'。');
+ if(reasons.length)(deps.onExhausted??deps.onFallback)?.(reasons.join('；')+'。');
  return null;
 }
 

@@ -53,7 +53,7 @@ function describeQqRejection(item) {
     return '该歌曲音源已加密，播放器暂不支持解密播放。';
   }
   const hint = typeof item?.restriction?.hint?.message === 'string' ? item.restriction.hint.message.trim() : '';
-  return hint || '未取得完整歌曲播放权限；试听片段不会播放。';
+  return hint || '平台未返回完整音源。';
 }
 
 /** 校验 QQ 单曲返回项是否为完整、未加密、无限制的合法音源。 */
@@ -70,7 +70,8 @@ function isValidQqFullItem(item) {
 }
 
 /** 仅消费当前已登录会话合法授权的完整音频文件；支持会话隔离的短期直链缓存与智能音质起手，绝不请求试听或绕权接口。 */
-function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch }) {
+const {readQuality,qqLevels,qqDelivered,kugouLevels,kugouDelivered,qualityProbe}=require('./audio-quality.cjs');
+function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch, qqDigitalAlbum }) {
   const errors = new Map();
   const requests = new InFlightRequests();
   // 短期直链缓存（5 分钟，绑定 sessionKey）：Chromium 连续发 Range/拖动时 0ms 命中，遇 403/410 自动失效重取
@@ -81,9 +82,9 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
   const errorKey = (p, id) => `${p}:${id}`;
   const playbackError = (p, id) => errors.get(errorKey(p, id)) || `${NAMES[p]}播放失败，请检查登录状态、歌曲权限或网络。`;
 
-  function cacheSet(cacheKey, url) {
+  function cacheSet(cacheKey, result) {
     urlCache.delete(cacheKey);
-    urlCache.set(cacheKey, { url, until: Date.now() + URL_CACHE_TTL_MS });
+    urlCache.set(cacheKey, { ...result, until: Date.now() + URL_CACHE_TTL_MS });
     if (urlCache.size > URL_CACHE_MAX) urlCache.delete(urlCache.keys().next().value);
   }
 
@@ -94,7 +95,7 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
       urlCache.delete(cacheKey);
       return null;
     }
-    return hit.url;
+    return hit;
   }
 
   function fail(p, id, status, message) {
@@ -105,11 +106,11 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
     return new Response(null, { status, headers: { 'Access-Control-Allow-Origin': '*' } });
   }
 
-  async function resolve(p, id, key) {
+  async function resolve(p, id, key, mode) {
     if (p === 'qq') {
       // 直接从会话有效档位起手（默认 320，失败再降 128），避开 quality='best' 每首都先查详情再试探必败 flac 的多轮耗时
       const start = qqPreferredQuality.get(key) || '320';
-      const qualities = start === '320' ? ['320', '128'] : ['128'];
+      const qualities = qqLevels(mode,start);
       let lastItem = null;
       let firstRestrictionKey = '';
 
@@ -118,13 +119,18 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
         if (r.json?.code === 401) {
           throw Error('登录状态已失效，请在「我的主页」重新扫码登录。');
         }
+        const code = Number(r.json?.code);
+        // SDK service failures are not evidence of a song's rights or membership tier.
+        if (code === 501) throw Error('QQ 音乐接口播放能力暂不可用。');
+        if (code === 429) throw Error('QQ 音乐接口请求频率受限，请稍后重试。');
+        if (code >= 500 && code <= 599) throw Error('QQ 音乐接口请求失败，请稍后重试。');
         const item = r.json?.data?.playUrl?.[id];
         if (isValidQqFullItem(item)) {
           // 若 320 因会员档位受限但 128 拿到完整音源，本会话后续直接以 128 起手，实现 1 次请求直出
-          if (quality === '128' && /member|vip/i.test(firstRestrictionKey)) {
+          if (mode==='default' && quality === '128' && /member|vip/i.test(firstRestrictionKey)) {
             qqPreferredQuality.set(key, '128');
           }
-          return checkedAudioUrl(p, item.url);
+          return {url:checkedAudioUrl(p,item.url),delivery:qqDelivered(item.source)};
         }
         lastItem = item;
         if (quality === '320') {
@@ -133,16 +139,31 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
           // 绝不播放上述片段或解密，若128仍受限则照常拒绝。
         }
       }
+      if (lastItem?.restriction?.key === 'purchase_required') {
+        throw Error('平台提示需要购买此曲或所属专辑，请在 QQ 音乐核对播放权益。');
+      }
+      const restriction = lastItem?.restriction?.key;
+      if (lastItem && !lastItem.url && (!restriction || restriction === 'url_unavailable') &&
+          !lastItem.preview && lastItem.source?.kind !== 'preview' &&
+          !lastItem.source?.trial && lastItem.source?.protocol !== 'encrypted-evkey' && qqDigitalAlbum) {
+        const paid = await qqDigitalAlbum(id).catch(() => false);
+        if (paid) throw Error('此曲属于付费数字专辑，平台未返回完整音源，请在 QQ 音乐核对播放权益。');
+      }
       throw Error(describeQqRejection(lastItem));
     }
 
     const cookie = await getKugouSession();
     let lastError;
-    for (const quality of ['320','128']) { try {
+    for (const quality of kugouLevels(mode)) { try {
     const r = await kugouCall('song_url', { hash: id, cookie, quality, free_part: false });
     const body = r?.body;
     const data = body?.data && !Array.isArray(body.data) ? body.data : body;
     const raw = Array.isArray(data?.url) ? data.url[0] : data?.url;
+    // Only the same requested recording can be selected. If the provider exposes
+    // the originating resource hash, it must agree; alternate requested encodings
+    // may have a distinct file hash, so an explicit origin hash is authoritative.
+    const origin=data?.origin_hash??data?.original_hash??data?.resource_hash??data?.hash;
+    if(origin!=null && (typeof origin!=='string'||origin.toLowerCase()!==id.toLowerCase()))throw Error('音源歌曲标识不一致，已停止播放');
     if(data?.priv_status===0)throw Error('当前酷狗账号未获该曲完整播放权限，请检查账号或切换音源。');
     if (
       body?.status !== 1 ||
@@ -163,20 +184,20 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
       data.tracker_type === 'full' ||
       /\/full\//i.test(new URL(raw).pathname);
     if (!full) throw Error('无法确认音源为完整歌曲，已停止播放并尝试其他音源。');
-    return checkedAudioUrl(p, raw);
+    return {url:checkedAudioUrl(p,raw),delivery:kugouDelivered(data)};
     } catch(error) { lastError=error; } }
     throw lastError;
   }
 
-  async function resolveWithCache(p, id, key, bypassCache = false) {
-    const cacheKey = `${p}:${id}:${key}`;
+  async function resolveWithCache(p, id, key, mode, bypassCache = false) {
+    const cacheKey = `${p}:${id}:${key}:${mode}`;
     if (!bypassCache) {
       const cached = cacheGet(cacheKey);
-      if (cached) return { url: cached, fromCache: true };
+      if (cached) return { ...cached, fromCache: true };
     }
-    const url = await requests.run(cacheKey, () => resolve(p, id, key));
-    if (key === sessionKey(p)) cacheSet(cacheKey, url);
-    return { url, fromCache: false };
+    const result = await requests.run(cacheKey, () => resolve(p, id, key, mode));
+    if (key === sessionKey(p)) cacheSet(cacheKey, result);
+    return { ...result, fromCache: false };
   }
 
   async function stream(p, id, request) {
@@ -186,6 +207,8 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
     try { key = sessionKey(p); }
     catch { return fail(p, id, 401, '无法读取已保存的音乐账号，请检查系统加密存储权限后重试'); }
     if (!key) return fail(p, id, 401, `${NAMES[p]}尚未登录，请先连接账号。`);
+    const mode=readQuality(request);
+    const probe=qualityProbe(request,cacheGet(`${p}:${id}:${key}:${mode}`)?.delivery);if(probe)return probe;
     errors.delete(errorKey(p, id));
 
     const headers = {};
@@ -195,10 +218,10 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
       headers.Range = range;
     }
 
-    const cacheKey = `${p}:${id}:${key}`;
+    const cacheKey = `${p}:${id}:${key}:${mode}`;
     let resolved;
     try {
-      resolved = await resolveWithCache(p, id, key, false);
+      resolved = await resolveWithCache(p, id, key, mode, false);
     } catch (error) {
       return fail(p, id, 403, `${NAMES[p]}：${error.message}`);
     }
@@ -212,7 +235,7 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
       response = await fetchWithHeaderTimeout(
         fetch,
         resolved.url,
-        { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
+        { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: mode === 'default' ? cacheKey : [cacheKey,resolved.delivery,new URL(resolved.url).pathname].join(':') },
         15000
       );
       // 命中的缓存直链若已被 CDN 提前失效（403/410），自动清缓存重取一次再转发
@@ -221,14 +244,14 @@ function createPlatformAudio({ qq, kugouCall, sessionKey, getKugouSession, fetch
         urlCache.delete(cacheKey);
         if (key !== sessionKey(p)) return fail(p, id, 401, '账号已切换，请重新播放。');
         try {
-          resolved = await resolveWithCache(p, id, key, true);
+          resolved = await resolveWithCache(p, id, key, mode, true);
         } catch (error) {
           return fail(p, id, 403, `${NAMES[p]}：${error.message}`);
         }
         response = await fetchWithHeaderTimeout(
           fetch,
           resolved.url,
-          { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: cacheKey },
+          { method: request.method, headers, redirect: 'manual', signal: request.signal, audioCacheKey: mode === 'default' ? cacheKey : [cacheKey,resolved.delivery,new URL(resolved.url).pathname].join(':') },
           15000
         );
       }
