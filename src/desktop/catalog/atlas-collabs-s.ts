@@ -3,6 +3,8 @@
 export const sCollabCovers: Readonly<Record<string, string>> = {
   // クリープハイプ tribute · track 02 · https://www.creephyp.com/discography/detail/1043/
   'collab-band-uresansan': 'https://www.creephyp.com/static/creephyp/contents/discography/3e5eea23403e014bce2f62804602e0db.jpeg',
+  'collab-band-shadow': 'https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/e0/fc/7c/e0fc7c61-6a18-1da9-372b-a7394887be58/19UM1IM00586.rgb.jpg/600x600bb.jpg',
+  'collab-band-unravel': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c2/9a/76/c29a769d-ac45-1e63-15c3-1cf24cd31457/4547366878325.jpg/600x600bb.jpg',
   // Dear Jubilee -RADWIMPS TRIBUTE- · https://music.apple.com/jp/album/1852929105?i=1852929386
   'collab-band-darma': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/ad/4b/b8/ad4bb84d-85f9-8902-6876-c7dd2f93c24a/25UM1IM78298.rgb.jpg/600x600bb.jpg',
   // 灯星 · 灯星 / スターライト / この夏の光 · https://music.apple.com/jp/album/1820342595?i=1820342598

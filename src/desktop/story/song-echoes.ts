@@ -12,6 +12,11 @@ const letter = 'https://ototoy.jp/feature/2026030402/2';
 const writer = 'https://spice.eplus.jp/articles/65707';
 
 export const echoes: readonly Pair[] = [
+  ['collab-n-unravel:1', 'collab-band-unravel:1', ['一根线的两端', '糸の両端', 'Two ends of a thread'], 'https://yorushika.com/news/detail/11851', [
+    '2021 年，n-buna 把 TK 的歌织进展厅的光里。五年后，循着同一根线，听见了 suis 的声音。',
+    '2021年、n-bunaが展覧会の光に織り込んだTKの曲。五年後、その糸をたどるとsuisの声に行き着く。',
+    'In 2021, n-buna wove TK’s song into the light of an exhibition. Five years on, follow the thread to the voice of suis.',
+  ]],
   ['10:6', '10:12', ['一封信的起笔与落款', '手紙の書き出しと結び', 'A letter opens and closes'], 'https://yorushika.com/discography/detail/10/', [
     '从信头的「拝啓」到落款的「敬具」，中间放得下五首歌。',
     '「拝啓」から「敬具」まで、五曲を挟んだ手紙。',

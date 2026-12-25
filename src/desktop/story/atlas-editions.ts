@@ -2,7 +2,7 @@ import { releases, type Release } from '../catalog/catalog-data.js';
 import { catalogTitleKey, titleAliases, songKey } from '../../shared/song-aliases.js';
 import { canonicalArtist, editionTitleMatches } from '../online/track-editions.js';
 import type { CatalogTags, MediaRecord } from '../../shared/library.js';
-import { albumKeys, artistSignature, exactTitleRank, matchedAlbumRank, preparedSourceTitle, preparedTrackTitle } from '../catalog/catalog-match-keys.js';
+import { taggedTitle, albumKeys, artistSignature, exactTitleRank, matchedAlbumRank, preparedSourceTitle, preparedTrackTitle } from '../catalog/catalog-match-keys.js';
 import { localRecording, recordingName } from '../../shared/media-name.js';
 import { entry } from './atlas-evidence.js';
 import { chapterForTrack } from './story-volumes.js';
@@ -104,7 +104,7 @@ export function uniqueEdition(credit: { artist?: string; title: string; album?: 
 export function localTaggedEdition(tags: CatalogTags, releaseId?: string) {
   const artist = artistSignature(tags.artist);
   if (!artist || !songKey(tags.title) || !songKey(tags.album)) return;
-  const title = preparedSourceTitle(tags.title);
+  const title = preparedSourceTitle(taggedTitle(tags));
   const candidates = catalogPages().filter(page => !page.album.advanceSingleOf &&
     (!releaseId || page.album.id === releaseId) && artistSignature(atlasArtist(page.album)) === artist)
     .map(page => ({page, albumRank: matchedAlbumRank(albumKeys(page.album), tags.album),

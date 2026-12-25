@@ -1,7 +1,40 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14",
-  "releases": [],
-  "descriptions": {},
-  "appleMusicUrls": {}
+  "updatedAt": "2026-12-23",
+  "releases": [
+    {
+      "id": "collab-band-shadow",
+      "name": "Make-up Shadow",
+      "date": "2019-11-27",
+      "category": "band",
+      "artist": "ヨルシカ",
+      "album": "井上陽水トリビュート",
+      "tracks": [
+        "Make-up Shadow"
+      ],
+      "credit": "井上陽水 · 致敬专辑",
+      "source": "https://yorushika.com/news/detail/43"
+    },
+    {
+      "id": "collab-band-unravel",
+      "name": "unravel",
+      "date": "2026-12-23",
+      "category": "band",
+      "artist": "ヨルシカ",
+      "album": "Tribute to Khaos",
+      "tracks": [
+        "unravel"
+      ],
+      "credit": "TK from 凛として時雨 · 致敬专辑",
+      "source": "https://yorushika.com/news/detail/11851"
+    }
+  ],
+  "descriptions": {
+    "collab-band-shadow": "井上陽水出道五十周年致敬专辑的开场曲，由 n-buna 编曲、ヨルシカ演奏并演唱。",
+    "collab-band-unravel": "ヨルシカ为 TK from 凛として時雨 十五周年致敬专辑《Tribute to Khaos》录制的翻唱，同日发行单曲。"
+  },
+  "appleMusicUrls": {
+    "collab-band-shadow": "https://music.apple.com/album/1488299767?i=1488299770",
+    "collab-band-unravel": "https://music.apple.com/album/6850084964?i=6850084967"
+  }
 }

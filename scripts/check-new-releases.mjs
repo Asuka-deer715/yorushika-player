@@ -53,13 +53,39 @@ function loadExistingIndex() {
 
 /** 仅接受明确属于 ヨルシカ / Yorushika 本体的近期发行，排除无关艺人或纯伴奏版本。 */
 function isOfficialBandAlbum(item) {
-  const artist = String(item.artistName || '').trim().toLowerCase();
-  if (artist !== 'ヨルシカ' && artist !== 'yorushika') return false;
+  if (!isBand(item)) return false;
   const name = String(item.collectionName || '');
   if (/\b(?:instrumental|karaoke|off vocal)\b/i.test(name)) return false;
   const date = String(item.releaseDate || '').slice(0, 10);
-  // 仅关注 2026-03-04（《二人称》）之后的新发行，避免误拉历史上已归入专辑的旧先行单曲
+  // 旧先行单曲已归入专辑，群星合辑在单独的曲目巡检中回查。
   return date > '2026-10-14';
+}
+
+// Only the track credit identifies the performer on a compilation. Scan older
+// tracks too, without reopening historical standalone singles for import.
+const bandId = 1250709916;
+const isBand = row => row.artistId === bandId && /^(ヨルシカ|yorushika)$/i.test(row.artistName?.trim());
+const isCompilation = row => /^(Various Artists|ヴァリアス・アーティスト|オムニバス)$/i.test(row.collectionArtistName ?? '');
+export function tributeTracks(rows, knownTitles) {
+  const seen = new Set(knownTitles);
+  const result = [];
+  for (const row of rows) {
+    if (row.wrapperType !== 'track' || row.kind !== 'song' || !isBand(row) || !isCompilation(row)) continue;
+    const name = row.trackName?.trim();
+    const album = row.collectionName?.trim();
+    const date = row.releaseDate?.slice(0, 10);
+    const key = normalizeTitle(name);
+    if (!key || seen.has(key) || !album || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isSafeInteger(row.trackId) || !Number.isSafeInteger(row.collectionId) ||
+        /\b(instrumental|karaoke|off vocal)\b|カラオケ/i.test(name + ' ' + album)) continue;
+    result.push({
+      id: 'remote-apple-track-' + row.trackId, name, album, date, artist: 'ヨルシカ',
+      category: 'band', tracks: [name],
+      source: 'https://music.apple.com/album/' + row.collectionId + '?i=' + row.trackId,
+    });
+    seen.add(key);
+  }
+  return result;
 }
 
 async function fetchJson(url) {
@@ -78,7 +104,27 @@ async function main() {
   );
   const candidates = (search.results || []).filter(isOfficialBandAlbum);
 
+  const songs = await fetchJson('https://itunes.apple.com/search?term=' +
+    encodeURIComponent('ヨルシカ') + '&entity=song&country=jp&limit=200');
+  const rows = [...songs.results];
+  // Search may return only the single. Look up recent single titles to find
+  // matching compilation credits before deciding which entry to keep.
+  for (const item of candidates) {
+    const title = item.collectionName.replace(/\s*-\s*Single$/i, '').trim();
+    if (title === item.collectionName || knownTitles.has(normalizeTitle(title))) continue;
+    const matches = await fetchJson('https://itunes.apple.com/search?term=' +
+      encodeURIComponent(title + ' ヨルシカ') + '&entity=song&country=jp&limit=100');
+    rows.push(...matches.results.filter(row => normalizeTitle(row.trackName) === normalizeTitle(title)));
+  }
   let added = 0;
+  for (const track of tributeTracks(rows, knownTitles)) {
+    updates.releases.push(track);
+    updates.descriptions[track.id] = 'ヨルシカ参与群星专辑《' + track.album + '》的曲目。';
+    updates.appleMusicUrls[track.id] = track.source;
+    knownTitles.add(normalizeTitle(track.name));
+    added++;
+    console.log('[NEW]', track.date, track.name, track.source);
+  }
   for (const item of candidates) {
     const appleId = String(item.collectionId || '');
     const cleanName = String(item.collectionName || '').replace(/\s*-\s*(?:Single|EP)$/i, '').trim();
@@ -122,7 +168,7 @@ async function main() {
   }
 }
 
-main().catch(err => {
+if (import.meta.main) main().catch(err => {
   console.error('巡检新发行失败:', err);
   process.exit(1);
 });
