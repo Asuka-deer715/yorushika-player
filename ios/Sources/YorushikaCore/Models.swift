@@ -1,5 +1,20 @@
 import Foundation
 
+/// 在线播放音质档位（自动向下兼容降级，无 VIP 时回退至最高可用音质）。
+public enum AudioQuality: String, CaseIterable, Codable, Sendable {
+    case standard
+    case high
+    case lossless
+
+    public var label: String {
+        switch self {
+        case .standard: return "标准"
+        case .high: return "高品质"
+        case .lossless: return "无损"
+        }
+    }
+}
+
 public enum PlaybackMode: String, CaseIterable, Codable, Sendable {
     case sequential
     case repeatAll

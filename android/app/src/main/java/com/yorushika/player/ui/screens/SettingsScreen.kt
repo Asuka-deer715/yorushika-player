@@ -37,16 +37,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.yorushika.player.core.CatalogData
+import com.yorushika.player.core.CatalogUpdatesSync
+import com.yorushika.player.online.ReleaseChecker
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import com.yorushika.player.online.ReleaseInfo
 import androidx.compose.ui.platform.LocalContext
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.LocalAppStrings
@@ -103,6 +115,12 @@ fun SettingsScreen(
     var languageExpanded by remember { mutableStateOf(false) }
     var editingPrefix by remember { mutableStateOf(false) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+    var pendingRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    val currentAppVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "0.1.7"
+    }
 
     val availableThemes = ThemePreset.visibleEntries(state.theme451Unlocked)
 
@@ -572,6 +590,57 @@ fun SettingsScreen(
         }
 
         item {
+            val updateScope = rememberCoroutineScope()
+            var appUpdateStatus by remember { mutableStateOf("当前版本 v$currentAppVersion · 支持国内加速下载") }
+            var catalogSyncStatus by remember { mutableStateOf("当前已收录 ${CatalogData.releases.size} 部作品（CDN + iTunes 实时源）") }
+            var checkingApp by remember { mutableStateOf(false) }
+            var syncingCatalog by remember { mutableStateOf(false) }
+
+            SettingsGroup(title = "更新与目录") {
+                SettingsNavRow(
+                    title = "检查应用更新",
+                    subtitle = if (checkingApp) "正在检查最新版本（官方 API + 国内代理）…" else appUpdateStatus,
+                    tag = "settings_check_app_update",
+                    onClick = {
+                        if (checkingApp) return@SettingsNavRow
+                        checkingApp = true
+                        updateScope.launch {
+                            val release = withContext(Dispatchers.IO) { ReleaseChecker.latestRelease(".apk") }
+                            when {
+                                release == null -> appUpdateStatus = "检查失败，请检查网络连接"
+                                ReleaseChecker.isNewer(release.tagName, currentAppVersion) -> {
+                                    appUpdateStatus = "发现新版本 ${release.tagName}（点击选择国内加速源下载）"
+                                    pendingRelease = release
+                                }
+                                else -> appUpdateStatus = "已是最新版本 v$currentAppVersion"
+                            }
+                            checkingApp = false
+                        }
+                    },
+                )
+                SettingsDivider()
+                SettingsNavRow(
+                    title = "同步在线作品目录",
+                    subtitle = if (syncingCatalog) "正在通过国内 CDN 与 Apple Music 实时同步…" else catalogSyncStatus,
+                    tag = "settings_sync_catalog",
+                    onClick = {
+                        if (syncingCatalog) return@SettingsNavRow
+                        syncingCatalog = true
+                        updateScope.launch {
+                            val changed = withContext(Dispatchers.IO) { CatalogUpdatesSync.syncRemote(context) }
+                            catalogSyncStatus = if (changed > 0) {
+                                "已同步 $changed 项更新（共 ${CatalogData.releases.size} 部作品）"
+                            } else {
+                                "目录已是最新（共 ${CatalogData.releases.size} 部作品）"
+                            }
+                            syncingCatalog = false
+                        }
+                    },
+                )
+            }
+        }
+
+        item {
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -661,6 +730,58 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+    pendingRelease?.let { release ->
+        val openDownload: (String) -> Unit = { targetUrl ->
+            pendingRelease = null
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+            }.onFailure {
+                onNotifyStatus("无法打开浏览器下载链接")
+            }
+        }
+        val hasDirectApk = release.downloadUrl != release.releasePageUrl
+        AlertDialog(
+            onDismissRequest = { pendingRelease = null },
+            title = { Text("发现新版本 ${release.tagName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (hasDirectApk) {
+                            "当前版本 v$currentAppVersion，已匹配 APK 安装包。国内用户建议优先选择免 VPN 加速源下载："
+                        } else {
+                            "当前版本 v$currentAppVersion，暂未找到直链 APK 附件，将跳转至发布页："
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = { openDownload(release.chinaMirrorUrl) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("国内加速下载（首选 gh-proxy）")
+                    }
+                    OutlinedButton(
+                        onClick = { openDownload(release.backupMirrorUrl) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("国内备用源（ghproxy.net）")
+                    }
+                    TextButton(
+                        onClick = { openDownload(release.downloadUrl) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("GitHub 原链")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pendingRelease = null }) {
+                    Text(strings.cancel)
+                }
+            },
+        )
     }
     }
 }

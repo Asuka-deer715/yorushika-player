@@ -51,6 +51,7 @@ public protocol OnlineMusicServicing: Sendable {
     func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack]
     func fetchPlaylist(platform: OnlinePlatform, playlistId: String) async -> OnlinePlaylistSummary?
     func resolveStreamUrl(track: OnlineTrack) async -> String?
+    func resolveStreamUrl(track: OnlineTrack, quality: AudioQuality) async -> String?
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics?
     func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack?
     func fetchNeteaseTracks(ids: [String]) async -> [OnlineTrack]
@@ -67,6 +68,9 @@ public protocol OnlineMusicServicing: Sendable {
 }
 
 public extension OnlineMusicServicing {
+    func resolveStreamUrl(track: OnlineTrack, quality: AudioQuality) async -> String? {
+        await resolveStreamUrl(track: track)
+    }
     func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo] {[]}
     func resolveVideo(_ video:OnlineVideo) async -> String? {nil}
     func togetherRequest(action:String,payload:String) async -> String? {nil}
@@ -636,6 +640,10 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
     }
 
     public func resolveStreamUrl(track: OnlineTrack) async -> String? {
+        await resolveStreamUrl(track: track, quality: .high)
+    }
+
+    public func resolveStreamUrl(track: OnlineTrack, quality: AudioQuality) async -> String? {
         if track.streamUrl.hasPrefix("http://") || track.streamUrl.hasPrefix("https://") {
             return track.streamUrl
         }
@@ -644,20 +652,28 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
         switch track.platform {
         case .netease:
-            if !customBase.isEmpty {
-                if let body = await fetchText("\(customBase)/song/url/v1?id=\(track.remoteId)&level=exhigh", referer: "https://music.163.com/", cookie: cookie),
-                   let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
-                    return url
-                }
+            let levels: [String]
+            switch quality {
+            case .lossless: levels = ["lossless", "exhigh", "standard"]
+            case .high: levels = ["exhigh", "standard"]
+            case .standard: levels = ["standard"]
             }
-            for level in ["exhigh", "standard"] {
-                let payload = "{\"ids\":\"[\(track.remoteId)]\",\"level\":\"\(level)\",\"encodeType\":\"mp3\"}"
+            for level in levels {
+                let encodeType = (level == "lossless") ? "flac" : "mp3"
+                if !customBase.isEmpty {
+                    if let body = await fetchText("\(customBase)/song/url/v1?id=\(track.remoteId)&level=\(level)", referer: "https://music.163.com/", cookie: cookie),
+                       let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
+                        return url
+                    }
+                }
+                let payload = "{\"ids\":\"[\(track.remoteId)]\",\"level\":\"\(level)\",\"encodeType\":\"\(encodeType)\"}"
                 if let body = await eapiPost(apiPath: "/api/song/enhance/player/url/v1", payloadJson: payload, cookie: cookie),
                    let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
                     return url
                 }
             }
-            let legacyUrl = "https://music.163.com/api/song/enhance/player/url?ids=[\(track.remoteId)]&br=320000"
+            let legacyBr = quality == .standard ? "128000" : "320000"
+            let legacyUrl = "https://music.163.com/api/song/enhance/player/url?ids=[\(track.remoteId)]&br=\(legacyBr)"
             if let body = await fetchText(legacyUrl, referer: "https://music.163.com/", cookie: cookie),
                let url = Self.extractNeteaseUrl(from: body, expectedSeconds: track.durationSeconds) {
                 return url
@@ -666,7 +682,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
 
         case .qq:
             if !customBase.isEmpty,
-               let body = await fetchText("\(customBase)/song/url?id=\(track.remoteId)", referer: "https://y.qq.com/", cookie: cookie),
+               let body = await fetchText("\(customBase)/song/url?id=\(track.remoteId)&quality=\(quality.rawValue)", referer: "https://y.qq.com/", cookie: cookie),
                let data = body.data(using: .utf8),
                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let url = root["data"] as? String,
@@ -677,23 +693,33 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 ? Self.extractCookieValue(cookie, name: "p_uin")
                 : Self.extractCookieValue(cookie, name: "uin")
             let cleanUin = rawUin.hasPrefix("o") ? String(rawUin.dropFirst()) : (rawUin.isEmpty ? "0" : rawUin)
-            let vkeyJson = "{\"req_0\":{\"module\":\"vkey.GetVkeyServer\",\"method\":\"CgiGetVkey\",\"param\":{\"guid\":\"10000\",\"songmid\":[\"\(track.remoteId)\"],\"songtype\":[0],\"uin\":\"\(cleanUin)\",\"loginflag\":1,\"platform\":\"20\"}}}"
-            guard let encoded = vkeyJson.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                  let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(encoded)", referer: "https://y.qq.com/", cookie: cookie),
-                  let data = body.data(using: .utf8),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let req0 = root["req_0"] as? [String: Any],
-                  let d = req0["data"] as? [String: Any],
-                  let midInfo = (d["midurlinfo"] as? [[String: Any]])?.first,
-                  let purl = midInfo["purl"] as? String,
-                  !purl.isEmpty
-            else { return nil }
-            let isTry = ((midInfo["is_try"] as? Int) ?? 0) == 1 || ((midInfo["try_begin"] as? Int) ?? 0) > 0
-            if OnlineTrackMatcher.isTrialStream(returnedSeconds: 0, expectedSeconds: track.durationSeconds, isExplicitTryFlag: isTry) {
-                return nil
+            let prefixes: [(String, String)]
+            switch quality {
+            case .lossless: prefixes = [("F000", "flac"), ("M800", "mp3"), ("M500", "mp3"), ("", "")]
+            case .high: prefixes = [("M800", "mp3"), ("M500", "mp3"), ("", "")]
+            case .standard: prefixes = [("M500", "mp3"), ("", "")]
             }
-            let sip = (d["sip"] as? [String])?.first ?? "https://ws.stream.qqmusic.qq.com/"
-            return purl.hasPrefix("http") ? purl : "\(sip)\(purl)"
+            for (prefix, ext) in prefixes {
+                let filePart = prefix.isEmpty ? "" : ",\"filename\":[\"\(prefix)\(track.remoteId)\(track.remoteId).\(ext)\"]"
+                let vkeyJson = "{\"req_0\":{\"module\":\"vkey.GetVkeyServer\",\"method\":\"CgiGetVkey\",\"param\":{\"guid\":\"10000\",\"songmid\":[\"\(track.remoteId)\"],\"songtype\":[0],\"uin\":\"\(cleanUin)\",\"loginflag\":1,\"platform\":\"20\"\(filePart)}}}"
+                guard let encoded = vkeyJson.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                      let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(encoded)", referer: "https://y.qq.com/", cookie: cookie),
+                      let data = body.data(using: .utf8),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let req0 = root["req_0"] as? [String: Any],
+                      let d = req0["data"] as? [String: Any],
+                      let midInfo = (d["midurlinfo"] as? [[String: Any]])?.first,
+                      let purl = midInfo["purl"] as? String,
+                      !purl.isEmpty
+                else { continue }
+                let isTry = ((midInfo["is_try"] as? Int) ?? 0) == 1 || ((midInfo["try_begin"] as? Int) ?? 0) > 0
+                if OnlineTrackMatcher.isTrialStream(returnedSeconds: 0, expectedSeconds: track.durationSeconds, isExplicitTryFlag: isTry) {
+                    continue
+                }
+                let sip = (d["sip"] as? [String])?.first ?? "https://ws.stream.qqmusic.qq.com/"
+                return purl.hasPrefix("http") ? purl : "\(sip)\(purl)"
+            }
+            return nil
 
         case .kugou:
             let urlStr = customBase.isEmpty
@@ -720,10 +746,11 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         accounts: [OnlinePlatform: OnlineAccountState],
         preferredOrder: [OnlinePlatform],
         respectUserOrder: Bool,
-        excludePlatforms: Set<OnlinePlatform> = []
+        excludePlatforms: Set<OnlinePlatform> = [],
+        quality: AudioQuality = .high
     ) async -> OnlinePlaybackResolution? {
         if !excludePlatforms.contains(track.platform) {
-            if let direct = await service.resolveStreamUrl(track: track), !direct.isEmpty {
+            if let direct = await service.resolveStreamUrl(track: track, quality: quality), !direct.isEmpty {
                 return OnlinePlaybackResolution(track: track, resolvedPlatform: track.platform, streamUrl: direct, fallbackFrom: nil)
             }
         }
@@ -747,7 +774,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 expectedSeconds: track.durationSeconds
             )
             for candidate in strict.prefix(3) {
-                if let url = await service.resolveStreamUrl(track: candidate), !url.isEmpty {
+                if let url = await service.resolveStreamUrl(track: candidate, quality: quality), !url.isEmpty {
                     return OnlinePlaybackResolution(track: candidate, resolvedPlatform: fallback, streamUrl: url, fallbackFrom: track.platform)
                 }
             }

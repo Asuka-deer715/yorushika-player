@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Yorushika Inkflow</title>
+  <link rel="stylesheet" href="./inkflow-theme.css" />
+  <style>
+    /* iOS 复用 Resources/fonts 下内嵌的源流明朝 / 源云明朝 .otf，与 Android / PC 字体 100% 一致 */
+    @font-face {
+      font-family: 'GenWan';
+      src: url('../fonts/gen_wan_min_regular.otf') format('opentype');
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'GenRyu';
+      src: url('../fonts/gen_ryu_min_bold.otf') format('opentype');
+      font-weight: 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'SourceJP';
+      src: url('../fonts/gen_wan_min_regular.otf') format('opentype');
+      font-weight: 400;
+      font-display: swap;
+    }
+    :root {
+      --bg: #DFD7D2;
+      --surface: #EBE4E0;
+      --layer-1: #EBE4E0;
+      --layer-2: #E2DAD5;
+      --text: #24272C;
+      --muted: #665C5D;
+      --accent: #8E4C5C;
+      --line: #B7A8A4;
+      --soft: rgba(142, 76, 92, 0.14);
+      /* 兼容 Chromium 110 及以下（不支持 color-mix） */
+      --inkflow-halo: rgba(142, 76, 92, 0.36);
+      --inkflow-grid: rgba(154, 141, 128, 0.42);
+      --inkflow-faint: rgba(154, 141, 128, 0.20);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'GenWan', 'SourceJP', serif;
+      user-select: none;
+    }
+
+    #inkflow-host {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .inkflow-scene-toggle,
+    .inkflow-scene-close {
+      display: none !important;
+    }
+
+    .inkflow-scene {
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      z-index: 1 !important;
+      --inkflow-halo: rgba(142, 76, 92, 0.36);
+      --inkflow-grid: rgba(154, 141, 128, 0.42);
+      --inkflow-faint: rgba(154, 141, 128, 0.20);
+    }
+
+    /* 移动端将墨流控制条置顶右侧避开底栏，并隐藏桌面端录屏按钮 */
+    .inkflow-scene-controls {
+      top: 12px !important;
+      right: 18px !important;
+      left: auto !important;
+      bottom: auto !important;
+      gap: 6px !important;
+    }
+    .inkflow-scene-controls .inkflow-ctrl {
+      padding: 4px 9px !important;
+      font-size: 11px !important;
+      background: rgba(235, 228, 224, 0.86) !important;
+    }
+    .inkflow-scene-controls button[title*="录"] {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="inkflow-host" class="listening"></div>
+  <script src="./inkflow.bundle.js"></script>
+  <script>
+    document.addEventListener('click', function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest('.inkflow-scene-controls, .inkflow-unit, button')) {
+        return;
+      }
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.toggleHud) {
+          window.AndroidBridge.toggleHud();
+        }
+      } catch (_) {}
+    });
+  </script>
+</body>
+</html>

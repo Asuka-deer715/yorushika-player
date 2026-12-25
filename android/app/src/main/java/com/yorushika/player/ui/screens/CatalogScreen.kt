@@ -42,8 +42,10 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -62,9 +64,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.yorushika.player.core.CatalogUpdatesSync
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +114,7 @@ fun CatalogScreen(
     onRestoreAutoMatch: (String) -> Unit = {},
     onBindCatalogTrackMv: (String, String, String?) -> Unit = { _, _, _ -> },
     onOpenMv: (String) -> Unit = {},
+    onCatalogSynced: (Int) -> Unit = {},
 ) {
     val selected = state.selectedReleaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
 
@@ -149,6 +156,7 @@ fun CatalogScreen(
                 onToggleFavoriteRelease = onToggleFavoriteRelease,
                 onToggleCatalogFavoritesOnly = onToggleCatalogFavoritesOnly,
                 onAssignTrackToCatalog = onAssignTrackToCatalog,
+                onCatalogSynced = onCatalogSynced,
             )
         }
     }
@@ -163,7 +171,11 @@ private fun CatalogOverviewContent(
     onToggleFavoriteRelease: (String) -> Unit,
     onToggleCatalogFavoritesOnly: () -> Unit,
     onAssignTrackToCatalog: (String, String, String) -> Unit,
+    onCatalogSynced: (Int) -> Unit,
 ) {
+    val context = LocalContext.current
+    val syncScope = rememberCoroutineScope()
+    var syncingCatalog by remember { mutableStateOf(false) }
     val strings = LocalAppStrings.current
     val baseReleases = remember(state.catalogCategory, state.catalogSyncVersion) {
         CatalogData.releasesByCategory(state.catalogCategory)
@@ -245,33 +257,71 @@ private fun CatalogOverviewContent(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 主标题独占一行，避免与右上角功能图标挤在一起
-                AnimatedContent(
-                    targetState = categoryHeading,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                    label = "catalog_heading_fade",
-                ) { heading ->
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                // 主标题与右上角轻量「同步目录」小按钮
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    AnimatedContent(
+                        targetState = categoryHeading,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        label = "catalog_heading_fade",
+                        modifier = Modifier.weight(1f),
+                    ) { heading ->
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = heading,
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    letterSpacing = (-0.5).sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${visibleReleases.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(bottom = 3.dp),
+                            )
+                        }
+                    }
+                    // 作品页右上角紧凑的在线目录同步按钮
+                    IconButton(
+                        onClick = {
+                            if (syncingCatalog) return@IconButton
+                            syncingCatalog = true
+                            syncScope.launch {
+                                val changed = withContext(Dispatchers.IO) { CatalogUpdatesSync.syncRemote(context) }
+                                syncingCatalog = false
+                                onCatalogSynced(changed)
+                            }
+                        },
+                        enabled = !syncingCatalog,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("catalog_sync_remote"),
                     ) {
-                        Text(
-                            text = heading,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp,
-                                letterSpacing = (-0.5).sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${visibleReleases.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(bottom = 3.dp),
-                        )
+                        if (syncingCatalog) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 1.8.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "同步在线作品目录",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
                 // 仅在具体子分类下展示简洁导语，默认「全部」目录页保持纯净留白

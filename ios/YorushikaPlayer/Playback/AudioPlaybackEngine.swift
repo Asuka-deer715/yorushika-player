@@ -40,9 +40,9 @@ public final class AudioPlaybackEngine {
     }
 
     private func configureAudioSession() {
+        // 仅预配置音频类别，避免在 App.init() 阶段（尤其 LiveContainer 启动瞬间）提前激活音频会话
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
-        try? session.setActive(true)
     }
 
     private func observeInterruptions() {
@@ -167,6 +167,7 @@ public final class AudioPlaybackEngine {
             seek(to: startAt)
         }
         if autoPlay {
+            try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
         }
         publishNowPlayingMetadata(for: track, position: startAt, isPlaying: autoPlay)

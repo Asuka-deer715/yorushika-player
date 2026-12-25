@@ -4,12 +4,19 @@ import YorushikaCore
 struct SettingsView: View {
     @Environment(\.yorushikaPalette) private var palette
     @Environment(\.yorushikaStrings) private var strings
+    @Environment(\.openURL) private var openURL
     @Bindable var store: YorushikaAppStore
     @State private var themeExpanded = false
     @State private var seekExpanded = false
     @State private var languageExpanded = false
     @State private var editingPrefix = false
     @State private var prefixDraft = ""
+    @State private var checkingAppUpdate = false
+    @State private var appUpdateStatus = "点击检查最新版本（支持国内加速源）"
+    @State private var pendingRelease: ReleaseInfo?
+    @State private var showUpdateDialog = false
+    @State private var syncingCatalog = false
+    @State private var catalogSyncStatus = "当前已收录 \(CatalogData.releases.count) 部作品（CDN + iTunes 实时源）"
 
     private let playedColorSwatches = ["#86563B", "#356D8B", "#873B53", "#97C8CF", "#A66336", "#F3E4A2", "#E64A4F", "#2D6A4F"]
     private let remainingColorSwatches = ["#D9E4E2", "#DCE9EF", "#DFCDD0", "#2C404D", "#E0D4C3", "#223970", "#3B2B2E", "#CCCCCC"]
@@ -308,6 +315,48 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    rowDivider
+                    navRow(
+                        title: "检查应用更新",
+                        subtitle: checkingAppUpdate ? "正在检查最新版本（官方 API + 国内代理）…" : appUpdateStatus
+                    ) {
+                        guard !checkingAppUpdate else { return }
+                        checkingAppUpdate = true
+                        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.7"
+                        Task {
+                            if let release = await ReleaseChecker.latestRelease(assetSuffix: ".ipa") {
+                                if ReleaseChecker.isNewer(release.tagName, than: current) {
+                                    appUpdateStatus = "发现新版本 \(release.tagName)（点击选择国内加速源下载）"
+                                    pendingRelease = release
+                                    showUpdateDialog = true
+                                } else {
+                                    appUpdateStatus = "已是最新版本 v\(current)"
+                                }
+                            } else {
+                                appUpdateStatus = "检查失败，请检查网络连接"
+                            }
+                            checkingAppUpdate = false
+                        }
+                    }
+
+                    rowDivider
+                    navRow(
+                        title: "同步在线作品目录",
+                        subtitle: syncingCatalog ? "正在通过国内 CDN 与 Apple Music 实时同步…" : catalogSyncStatus
+                    ) {
+                        guard !syncingCatalog else { return }
+                        syncingCatalog = true
+                        Task {
+                            let changed = await CatalogUpdatesSync.syncRemote()
+                            if changed > 0 {
+                                store.catalogSyncVersion = CatalogData.remoteVersion
+                                catalogSyncStatus = "已同步 \(changed) 项更新（共 \(CatalogData.releases.count) 部作品）"
+                            } else {
+                                catalogSyncStatus = "目录已是最新（共 \(CatalogData.releases.count) 部作品）"
+                            }
+                            syncingCatalog = false
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -318,6 +367,32 @@ struct SettingsView: View {
             TextField(strings.defaultPrefixHint, text: $prefixDraft)
             Button(strings.saveAction) { store.setDefaultArtistPrefix(prefixDraft) }
             Button(strings.cancel, role: .cancel) {}
+        }
+        .confirmationDialog(
+            "发现新版本 \(pendingRelease?.tagName ?? "")",
+            isPresented: $showUpdateDialog,
+            titleVisibility: .visible
+        ) {
+            if let release = pendingRelease {
+                Button("国内加速下载（首选 gh-proxy）") {
+                    if let url = URL(string: release.chinaMirrorUrl) { openURL(url) }
+                }
+                Button("国内备用源（ghproxy.net）") {
+                    if let url = URL(string: release.backupMirrorUrl) { openURL(url) }
+                }
+                Button("GitHub 原链") {
+                    if let url = URL(string: release.downloadUrl) { openURL(url) }
+                }
+            }
+            Button(strings.cancel, role: .cancel) {}
+        } message: {
+            if let release = pendingRelease {
+                Text(
+                    release.downloadUrl != release.releasePageUrl
+                        ? "已自动匹配未签名 IPA 安装包，国内用户建议优先选择免 VPN 加速源下载。"
+                        : "暂未找到直链 IPA 附件，将跳转至发布页。"
+                )
+            }
         }
     }
 

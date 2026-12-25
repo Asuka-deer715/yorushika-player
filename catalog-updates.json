@@ -36,5 +36,9 @@
   "appleMusicUrls": {
     "collab-band-shadow": "https://music.apple.com/album/1488299767?i=1488299770",
     "collab-band-unravel": "https://music.apple.com/album/6850084964?i=6850084967"
+  },
+  "coverUrls": {
+    "collab-band-shadow": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/e0/fc/7c/e0fc7c61-6a18-1da9-372b-a7394887be58/19UM1IM00586.rgb.jpg/600x600bb.jpg",
+    "collab-band-unravel": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c2/9a/76/c29a769d-ac45-1e63-15c3-1cf24cd31457/4547366878325.jpg/600x600bb.jpg"
   }
 }

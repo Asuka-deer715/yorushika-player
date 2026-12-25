@@ -1,0 +1,34 @@
+﻿Partner Integration & Open-Source Attribution
+=============================================
+Upstream Project: Lyrics 4U / lyric-card-generator
+Repository: https://github.com/spacedge/lyric-card-generator
+Upstream Commit: 0ffbd86acc9a8ed4376ce6e916b2c64420f0dde9
+Authorization: Integrated into Yorushika Player under explicit cooperation authorization from the project maintainer (spacedge); upstream public license text (GNU AGPL-3.0) is preserved unmodified in LICENSE.txt.
+
+Local Modifications for Yorushika Player Desktop Integration:
+1. render/common.js: Replaced external web font descriptors with Yorushika Player's bundled offline CJK/Japanese font stacks (Source, Mincho, GenRyu, Pearl, Akazuki) and imported ../vendor/qrcode.js as an ES module so zero external network font requests occur.
+2. vendor/qrcode.js: Added ES module default export and globalThis.qrcode binding for strict ESM renderer compatibility.
+
+--- Upstream THIRD_PARTY_NOTICES ---
+# 第三方开源组件声明
+
+本项目包含或引用了以下第三方开源组件：
+
+## qrcode-generator (`vendor/qrcode.js`)
+
+- 版本：1.4.4
+- 作者：Kazuhiko Arase
+- 仓库：https://github.com/kazuhikoarase/qrcode-generator
+- 协议：MIT License（完整版权声明保留于 `vendor/qrcode.js` 文件头部）
+
+## 字体（按需从外部样式表加载，不打包在本仓库）
+
+- Noto Sans JP / Noto Sans SC / Noto Serif JP / Noto Serif SC / Zen Maru Gothic / Klee One — SIL Open Font License 1.1 (OFL-1.1)
+- Roboto Mono — Apache License 2.0
+
+
+## Yorushika Player 本地集成说明
+- 移除在线字体请求；由播放器随包字体及操作系统字体提供回退。
+- 加入源流明体 Bold、源云明体、朱雀仿宋预设；导出 PNG 前等待本地字体加载。
+- 随包字体来源与完整许可见应用根目录 fonts/NOTICES.txt、fonts/*/LICENSE.txt 或 OFL-1.1.txt。
+- 本节不改变上游代码与 qrcode-generator 的原有许可证。
