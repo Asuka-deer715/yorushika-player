@@ -191,18 +191,25 @@ class MobileEnhancementsUnitTest {
 
     @Test
     fun offlineFontAssetsAreShippedWithTheRenderers() {
-        val assets = ApplicationProvider.getApplicationContext<Context>().assets
-        for (font in listOf("fonts/gen_ryu_min_bold.woff2", "fonts/gen_wan_min_regular.woff2")) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        for ((font, resource) in mapOf(
+            "fonts/gen_ryu_min_bold.otf" to R.font.gen_ryu_min_bold,
+            "fonts/gen_wan_min_regular.otf" to R.font.gen_wan_min_regular,
+        )) {
             val uri = Uri.parse("${OfflineRenderer.ORIGIN}/assets/$font")
-            assertEquals(font, OfflineRenderer.CARD.assetFor(uri))
-            assertEquals(font, OfflineRenderer.INKFLOW.assetFor(uri))
-            assets.open(font).use { stream ->
+            for (renderer in listOf(OfflineRenderer.CARD, OfflineRenderer.INKFLOW)) {
+                assertEquals(font, renderer.assetFor(uri))
+                assertEquals(resource, renderer.fontResFor(font))
+                val obsolete = Uri.parse("${OfflineRenderer.ORIGIN}/assets/${font.replace(".otf", ".woff2")}")
+                assertNull(renderer.assetFor(obsolete))
+            }
+            context.resources.openRawResource(resource).use { stream ->
                 val header = ByteArray(4)
                 assertEquals(4, stream.read(header))
-                assertEquals("wOF2", header.toString(Charsets.US_ASCII))
+                assertEquals("OTTO", header.toString(Charsets.US_ASCII))
             }
         }
-        assertTrue(assets.open("fonts/OFL-1.1.txt").bufferedReader().use { it.readText() }.contains("SIL OPEN FONT LICENSE"))
+        assertTrue(context.assets.open("fonts/OFL-1.1.txt").bufferedReader().use { it.readText() }.contains("SIL OPEN FONT LICENSE"))
     }
 
     @Test

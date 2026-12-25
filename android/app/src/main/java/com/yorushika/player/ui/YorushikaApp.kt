@@ -196,12 +196,16 @@ fun YorushikaApp(
         }
         val window = activity?.window ?: return@LaunchedEffect
         val attrs = window.attributes
-        val display = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            activity.display
-        } else {
-            @Suppress("DEPRECATION")
-            activity.windowManager.defaultDisplay
-        }
+        // Some hosts (including detached/recreated windows) have no associated display.
+        // Keep the requested refresh rate and only choose a supported display mode when available.
+        val display = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                activity.display
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager.defaultDisplay
+            }
+        }.getOrNull()
         val modes = display?.supportedModes.orEmpty()
         val bestMode = if (targetFps >= 120) {
             modes.maxByOrNull { it.refreshRate }
