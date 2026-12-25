@@ -1,0 +1,44 @@
+# Codemagic CI 配置：使用 M2 Apple Silicon 构建 Yorushika Player 无签名 iOS/iPadOS 安装包 (.ipa)
+# 导出产物可直接通过 Sideloadly / AltStore / TrollStore 等工具侧载安装。
+workflows:
+  ios-unsigned-ipa:
+    name: Build Yorushika Player iOS IPA (Unsigned)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: 安装 XcodeGen
+        script: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        script: |
+          cd ios
+          xcodegen generate
+
+      - name: 编译无签名 Release 应用 (.app)
+        script: |
+          cd ios
+          xcodebuild \
+            -project YorushikaPlayer.xcodeproj \
+            -scheme YorushikaPlayer \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 打包无签名 .ipa 安装包
+        script: |
+          cd ios
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/YorushikaPlayer.app dist/Payload/
+          cd dist
+          zip -r ../YorushikaPlayer-unsigned.ipa Payload
+          ls -lh ../YorushikaPlayer-unsigned.ipa
+    artifacts:
+      - ios/YorushikaPlayer-unsigned.ipa
