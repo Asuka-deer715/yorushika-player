@@ -57,6 +57,7 @@ public protocol OnlineMusicServicing: Sendable {
     func fetchNeteaseTracks(ids: [String]) async -> [OnlineTrack]
     func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo]
     func resolveVideo(_ video:OnlineVideo) async -> String?
+    func resolveVideoDetailed(_ video:OnlineVideo) async -> VideoResolveResult
     func togetherRequest(action:String, payload:String) async -> String?
     func verifyNeteaseAccount() async -> NeteaseAccountProfile?
     func verifyAccountStatus(platform: OnlinePlatform) async -> AccountVerificationResult?
@@ -73,6 +74,9 @@ public extension OnlineMusicServicing {
     }
     func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo] {[]}
     func resolveVideo(_ video:OnlineVideo) async -> String? {nil}
+    func resolveVideoDetailed(_ video:OnlineVideo) async -> VideoResolveResult {
+        VideoResolveResult(url: await resolveVideo(video))
+    }
     func togetherRequest(action:String,payload:String) async -> String? {nil}
     func fetchTrackLyrics(track: OnlineTrack) async -> OnlineTrackLyrics? { nil }
     func fetchSingleTrack(platform: OnlinePlatform, remoteId: String) async -> OnlineTrack? { nil }
@@ -235,49 +239,152 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         }
     }
 
-    public func searchVideos(platform:OnlinePlatform,query:String) async -> [OnlineVideo]{
-        let cookie=credentialStore.loadCookie(platform:platform)
-        let base=credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
-        guard let q=query.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else{return []}
-        let raw:String?
-        switch platform{
+    public func searchVideos(platform: OnlinePlatform, query: String) async -> [OnlineVideo] {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let q = clean.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return [] }
+        let cookie = credentialStore.loadCookie(platform: platform)
+        let base = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
+        let raw: String?
+        switch platform {
         case .netease:
-            if !base.isEmpty{raw=await fetchText(base+"/cloudsearch?keywords="+q+"&type=1004&limit=20",referer:"https://music.163.com/",cookie:cookie)}
-            else{let data=try? JSONSerialization.data(withJSONObject:["s":query,"type":1004,"limit":20,"offset":0]);raw=await eapiPost(apiPath:"/api/search/get",payloadJson:data.flatMap{String(data:$0,encoding:.utf8)} ?? "{}",cookie:cookie)}
-        case .qq:
-            if !base.isEmpty{raw=await fetchText(base+"/search?key="+q+"&type=12&pageSize=20",referer:"https://y.qq.com/",cookie:cookie)}
-            else {
-                let request:[String:Any]=["comm":["ct":19,"cv":1859],"req":["module":"music.search.SearchCgiService","method":"DoSearchForQQMusicDesktop","param":["grp":1,"num_per_page":20,"page_num":1,"query":query,"search_type":4]]]
-                if let data=try? JSONSerialization.data(withJSONObject:request),let value=String(data:data,encoding:.utf8)?.addingPercentEncoding(withAllowedCharacters:.alphanumerics){
-                    raw=await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+value,referer:"https://y.qq.com/",cookie:cookie)
-                }else{raw=nil}
+            if !base.isEmpty {
+                raw = await fetchText(base + "/cloudsearch?keywords=" + q + "&type=1004&limit=20", referer: "https://music.163.com/", cookie: cookie)
+            } else {
+                let data = try? JSONSerialization.data(withJSONObject: ["s": clean, "type": 1004, "limit": 20, "offset": 0])
+                let eapiRaw = await eapiPost(apiPath: "/api/search/get", payloadJson: data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}", cookie: cookie)
+                raw = eapiRaw ?? await fetchText("https://music.163.com/api/search/get?type=1004&limit=20&s=" + q, referer: "https://music.163.com/", cookie: cookie)
             }
-        case .kugou:raw=base.isEmpty ? nil : await fetchText(base+"/search?keywords="+q+"&type=mv&pagesize=20",referer:"https://www.kugou.com/",cookie:cookie)
-        }
-        return VideoWire.parse(platform:platform,raw:raw)
-    }
-    public func resolveVideo(_ video:OnlineVideo) async -> String?{
-        let cookie=credentialStore.loadCookie(platform:video.platform)
-        let base=credentialStore.loadAccountStates()[video.platform]?.customApiBaseUrl ?? ""
-        let id=video.remoteId
-        guard VideoWire.validId(video.platform,id)else{return nil}
-        let raw:String?
-        switch video.platform{
-        case .netease:
-            raw=base.isEmpty ? await eapiPost(apiPath:"/api/song/enhance/play/mv/url",payloadJson:"{\"id\":\(id),\"r\":720}",cookie:cookie) : await fetchText(base+"/mv/url?id="+id+"&r=720",referer:"https://music.163.com/",cookie:cookie)
         case .qq:
-            if !base.isEmpty{raw=await fetchText(base+"/mv/url?vid="+id,referer:"https://y.qq.com/",cookie:cookie)}
-            else{
-                let req:[String:Any]=["comm":["ct":19,"cv":1859],"req":["module":"music.stream.MvUrlProxy","method":"GetMvUrls","param":["vids":[id],"request_type":10003,"guid":String(Int(Date().timeIntervalSince1970*1000))]]]
-                if let data=try? JSONSerialization.data(withJSONObject:req),let value=String(data:data,encoding:.utf8)?.addingPercentEncoding(withAllowedCharacters:.alphanumerics){
-                    raw=await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+value,referer:"https://y.qq.com/",cookie:cookie)
-                }else{raw=nil}
+            if !base.isEmpty {
+                raw = await fetchText(base + "/search?key=" + q + "&type=12&pageSize=20", referer: "https://y.qq.com/", cookie: cookie)
+            } else {
+                let uinStr = Self.extractCookieValue(cookie, name: "uin").replacingOccurrences(of: "o", with: "")
+                let uinVal = Int64(uinStr) ?? 0
+                let request: [String: Any] = [
+                    "comm": ["ct": 19, "cv": 1859, "uin": uinVal],
+                    "req": [
+                        "module": "music.search.SearchCgiService",
+                        "method": "DoSearchForQQMusicDesktop",
+                        "param": ["grp": 1, "num_per_page": 20, "page_num": 1, "query": clean, "search_type": 4],
+                    ],
+                ]
+                if let data = try? JSONSerialization.data(withJSONObject: request), let jsonStr = String(data: data, encoding: .utf8) {
+                    let encoded = jsonStr.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                    let getRaw = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + encoded, referer: "https://y.qq.com/", cookie: cookie)
+                    raw = getRaw ?? await postJSON("https://u.y.qq.com/cgi-bin/musicu.fcg", body: jsonStr, referer: "https://y.qq.com/", cookie: cookie)
+                } else {
+                    raw = nil
+                }
             }
         case .kugou:
-            guard !base.isEmpty,VideoWire.kugouPermitted(await fetchText(base+"/video_privilege?hash="+id,referer:"https://www.kugou.com/",cookie:cookie),id:id)else{return nil}
-            raw=await fetchText(base+"/video_url?hash="+id,referer:"https://www.kugou.com/",cookie:cookie)
+            if !base.isEmpty {
+                raw = await fetchText(base + "/search?keywords=" + q + "&type=mv&pagesize=20", referer: "https://www.kugou.com/", cookie: cookie)
+            } else {
+                raw = await fetchText("http://mobilecdn.kugou.com/api/v3/search/mv?format=json&keyword=" + q + "&page=1&pagesize=20", referer: "https://www.kugou.com/", cookie: cookie)
+            }
         }
-        return VideoWire.stream(video.platform,raw,id:id)
+        return VideoWire.parse(platform: platform, raw: raw)
+    }
+
+    public func resolveVideo(_ video: OnlineVideo) async -> String? {
+        await resolveVideoDetailed(video).url
+    }
+
+    public func resolveVideoDetailed(_ video: OnlineVideo) async -> VideoResolveResult {
+        let cookie = credentialStore.loadCookie(platform: video.platform)
+        let base = credentialStore.loadAccountStates()[video.platform]?.customApiBaseUrl ?? ""
+        let id = video.remoteId
+        guard VideoWire.validId(video.platform, id) else {
+            return VideoResolveResult(errorMessage: "无效的 MV 编号")
+        }
+        switch video.platform {
+        case .netease:
+            if !base.isEmpty {
+                var lastErr: String?
+                for res in [720, 480, 240] {
+                    let raw = await fetchText("\(base)/mv/url?id=\(id)&r=\(res)", referer: "https://music.163.com/", cookie: cookie)
+                    if let url = VideoWire.stream(.netease, raw, id: id) { return VideoResolveResult(url: url) }
+                    lastErr = VideoWire.extractErrorReason(.netease, raw, id: id) ?? lastErr
+                }
+                return VideoResolveResult(errorMessage: lastErr ?? "网易云未返回可播放的 MV 地址")
+            }
+            var lastErr: String?
+            var copyrightBlocked = false
+            for res in [720, 480, 240] {
+                let raw = await eapiPost(apiPath: "/api/song/enhance/play/mv/url", payloadJson: "{\"id\":\(id),\"r\":\(res)}", cookie: cookie)
+                if let url = VideoWire.stream(.netease, raw, id: id) { return VideoResolveResult(url: url) }
+                lastErr = VideoWire.extractErrorReason(.netease, raw, id: id) ?? lastErr
+                if let root = TogetherWire.parse(raw), (root["data"] as? [String: Any])?["code"] as? Int == -125 {
+                    copyrightBlocked = true
+                    break
+                }
+            }
+            if !copyrightBlocked {
+                let detailRaw = await fetchText("https://music.163.com/api/mv/detail?id=\(id)&type=mp4", referer: "https://music.163.com/", cookie: cookie)
+                if let url = VideoWire.stream(.netease, detailRaw, id: id) { return VideoResolveResult(url: url) }
+                lastErr = VideoWire.extractErrorReason(.netease, detailRaw, id: id) ?? lastErr
+            }
+            return VideoResolveResult(errorMessage: lastErr ?? "网易云暂无可用 MV 直链（可能受版权或地区限制）")
+        case .qq:
+            if !base.isEmpty {
+                let raw = await fetchText(base + "/mv/url?vid=" + id, referer: "https://y.qq.com/", cookie: cookie)
+                if let url = VideoWire.stream(.qq, raw, id: id) { return VideoResolveResult(url: url) }
+                return VideoResolveResult(errorMessage: VideoWire.extractErrorReason(.qq, raw, id: id) ?? "QQ 音乐未返回有权限的完整 MV 地址")
+            }
+            let uinRaw = Self.extractCookieValue(cookie, name: "uin").replacingOccurrences(of: "o", with: "")
+            let uin = uinRaw.isEmpty ? "0" : uinRaw
+            let guid = String(Int(Date().timeIntervalSince1970 * 1000))
+            let payloads: [[String: Any]] = [
+                [
+                    "comm": ["ct": 24, "cv": 4747474, "uin": uin, "format": "json"],
+                    "req": [
+                        "module": "music.stream.MvUrlProxy",
+                        "method": "GetMvUrls",
+                        "param": ["vids": [id], "request_type": 10003, "guid": guid],
+                    ],
+                ],
+                [
+                    "comm": ["ct": 24, "cv": 4747474, "uin": uin, "format": "json"],
+                    "mvUrl": [
+                        "module": "gosrf.Stream.MvUrlProxy",
+                        "method": "GetMvUrls",
+                        "param": ["vids": [id], "request_type": 10003, "addrtype": 3, "format": 264, "maxFiletype": 60, "guid": guid],
+                    ],
+                ],
+            ]
+            var lastErr = video.unavailableReason
+            for req in payloads {
+                guard let data = try? JSONSerialization.data(withJSONObject: req), let jsonStr = String(data: data, encoding: .utf8) else { continue }
+                let encoded = jsonStr.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                let raw = await postJSON("https://u.y.qq.com/cgi-bin/musicu.fcg", body: jsonStr, referer: "https://y.qq.com/", cookie: cookie)
+                    ?? await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + encoded, referer: "https://y.qq.com/", cookie: cookie)
+                if let url = VideoWire.stream(.qq, raw, id: id) { return VideoResolveResult(url: url) }
+                lastErr = VideoWire.extractErrorReason(.qq, raw, id: id) ?? lastErr
+            }
+            return VideoResolveResult(errorMessage: lastErr ?? "QQ 音乐暂无可用 MV 直链（可尝试登录后或切换平台重试）")
+        case .kugou:
+            if !base.isEmpty {
+                let permRaw = await fetchText(base + "/video_privilege?hash=" + id, referer: "https://www.kugou.com/", cookie: cookie)
+                guard VideoWire.kugouPermitted(permRaw, id: id) else {
+                    return VideoResolveResult(errorMessage: VideoWire.extractErrorReason(.kugou, permRaw, id: id) ?? "酷狗未确认该 MV 的免费完整播放权限")
+                }
+                let urlRaw = await fetchText(base + "/video_url?hash=" + id, referer: "https://www.kugou.com/", cookie: cookie)
+                if let url = VideoWire.stream(.kugou, urlRaw, id: id) { return VideoResolveResult(url: url) }
+                return VideoResolveResult(errorMessage: VideoWire.extractErrorReason(.kugou, urlRaw, id: id) ?? "酷狗未返回可播放的 MV 地址")
+            }
+            let mvKey = Insecure.MD5.hash(data: Data((id + "kugoumvcloud").utf8)).map { String(format: "%02x", $0) }.joined()
+            let endpoints = [
+                "http://m.kugou.com/app/i/mv.php?cmd=100&hash=\(id)&ismp3=0&ext=mp4",
+                "http://trackermv.kugou.com/interface/index/cmd=100&hash=\(id)&key=\(mvKey)&pid=6&ext=mp4&ismp3=0",
+            ]
+            var lastErr: String?
+            for endpoint in endpoints {
+                let raw = await fetchText(endpoint, referer: "https://www.kugou.com/", cookie: cookie)
+                if let url = VideoWire.stream(.kugou, raw, id: id) { return VideoResolveResult(url: url) }
+                lastErr = VideoWire.extractErrorReason(.kugou, raw, id: id) ?? lastErr
+            }
+            return VideoResolveResult(errorMessage: lastErr ?? "酷狗暂无可用 MV 直链（受权限限制或需配置自定义 API）")
+        }
     }
     public func togetherRequest(action:String,payload:String) async -> String? {
         guard let path=TogetherWire.paths[action] else{return nil}
@@ -1810,6 +1917,24 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             request.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
         request.httpBody = "params=\(encrypted)".data(using: .utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode)
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func postJSON(_ urlString: String, body: String, referer: String, cookie: String) async -> String? {
+        guard let url = URL(string: urlString) else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        if !cookie.isEmpty {
+            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+        request.httpBody = body.data(using: .utf8)
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse,
               (200...299).contains(http.statusCode)
