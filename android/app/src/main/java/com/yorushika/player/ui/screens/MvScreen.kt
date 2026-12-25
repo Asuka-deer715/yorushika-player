@@ -1,6 +1,27 @@
 package com.yorushika.player.ui.screens
 
-import android.view.SurfaceView
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.view.TextureView
+import android.view.WindowManager
+import androidx.annotation.OptIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.compose.runtime.mutableFloatStateOf
+import java.net.URI
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +52,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -104,11 +126,13 @@ fun MvScreen(
     val scope=rememberCoroutineScope()
     var online by remember { mutableStateOf(false) }
     var bili by remember { mutableStateOf(false) }
+    var biliQuery by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var platform by remember { mutableStateOf(OnlinePlatform.NETEASE) }
     var results by remember { mutableStateOf(emptyList<OnlineVideo>()) }
     var busy by remember { mutableStateOf(false) }
     var videoError by remember { mutableStateOf(false) }
+    var resolveErrorMessage by remember { mutableStateOf<String?>(null) }
     var remote by remember { mutableStateOf<MvItem?>(null) }
     var category by remember { mutableStateOf(-1) }
     var filter by remember { mutableStateOf("") }
@@ -122,27 +146,100 @@ fun MvScreen(
         activeMv?.let { loadLyricsForMv(it.id) }
     }
     var isFullscreen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val hostView = LocalView.current
 
-    if(bili) BilibiliViewer(state,onPauseAudioForVideo,{controller?.updateVideoNowPlaying(it)}){bili=false}
+    // 进入 MV 全屏时自动切换横屏、启用全面屏延伸并隐藏系统栏，退出或离开页面时恢复
+    DisposableEffect(isFullscreen) {
+        val activity = context.findMvActivity()
+        val window = activity?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, hostView) }
+        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val prevCutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && window != null) {
+            window.attributes.layoutInDisplayCutoutMode
+        } else 0
+        if (isFullscreen) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (window != null) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes = window.attributes.apply {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+            }
+            insetsController?.apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (isFullscreen) {
+                activity?.requestedOrientation = prevOrientation
+                if (window != null) {
+                    WindowCompat.setDecorFitsSystemWindows(window, true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        window.attributes = window.attributes.apply {
+                            layoutInDisplayCutoutMode = prevCutout
+                        }
+                    }
+                }
+                insetsController?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    if(bili) BilibiliViewer(state,onPauseAudioForVideo,{controller?.updateVideoNowPlaying(it)},initialQuery=biliQuery){bili=false}
     if(online&&controller!=null) Dialog(onDismissRequest={online=false}){
-        Surface(Modifier.fillMaxWidth()){
-            Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState())){
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)){
+            Column(Modifier.padding(14.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)){
                 Text(s.onlineMv,style=MaterialTheme.typography.titleMedium)
-                CardChoices("",OnlinePlatform.entries.map{strings.platformShortLabel(it)},platform.ordinal){platform=OnlinePlatform.entries[it];results=emptyList()}
-                OutlinedTextField(query,{query=it},singleLine=true)
-                Button({
-                    busy=true;videoError=false
-                    scope.launch{results=withContext(Dispatchers.IO){controller.searchVideos(platform,query)};busy=false;videoError=results.isEmpty()}
-                },enabled=query.isNotBlank()&&!busy){Text(strings.search)}
+                CardChoices("",OnlinePlatform.entries.map{strings.platformShortLabel(it)},platform.ordinal){
+                    platform=OnlinePlatform.entries[it];results=emptyList();videoError=false;resolveErrorMessage=null
+                }
+                OutlinedTextField(query,{query=it},singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={Text("搜索歌名或 ヨルシカ")})
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({
+                        busy=true;videoError=false;resolveErrorMessage=null
+                        scope.launch{results=withContext(Dispatchers.IO){controller.searchVideos(platform,query)};busy=false;videoError=results.isEmpty()}
+                    },enabled=query.isNotBlank()&&!busy){Text(strings.search)}
+                    TextButton({
+                        biliQuery = query.ifBlank { "ヨルシカ MV" }
+                        online = false
+                        bili = true
+                    }){Text("去 B 站搜索")}
+                }
+                if (busy) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("正在检索/解析 MV…", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
                 results.forEach{candidate->TextButton({
-                    busy=true;scope.launch{
+                    busy=true;resolveErrorMessage=null
+                    scope.launch{
                         val url=withContext(Dispatchers.IO){controller.resolveVideo(candidate)}
-                        if(url!=null){remote=MvItem(candidate.platform.name+":"+candidate.remoteId,candidate.title,url);online=false;onPauseAudioForVideo()}
-                        else videoError=true
+                        if(url!=null){
+                            remote=MvItem(candidate.platform.name+":"+candidate.remoteId,candidate.title,url)
+                            online=false
+                            onPauseAudioForVideo()
+                        } else {
+                            resolveErrorMessage="「${candidate.title}」暂无可用直链（受版权限制或需登录），可改用 B 站搜索观看。"
+                            biliQuery = "${candidate.artist} ${candidate.title}".trim()
+                        }
                         busy=false
                     }
-                },enabled=!busy){Text(candidate.title+" · "+candidate.artist)}}
-                if(videoError)Text(strings.searchNoResult)
+                },enabled=!busy,modifier=Modifier.fillMaxWidth()){
+                    Text(candidate.title+" · "+candidate.artist, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.fillMaxWidth())
+                }}
+                resolveErrorMessage?.let { msg ->
+                    Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton({
+                        online = false
+                        bili = true
+                    }) { Text("在 B 站搜索此 MV") }
+                }
+                if(videoError)Text(strings.searchNoResult, style = MaterialTheme.typography.bodySmall)
                 TextButton({online=false}){Text(strings.close)}
             }
         }
@@ -202,6 +299,11 @@ fun MvScreen(
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = { isFullscreen = !isFullscreen },
                 onPauseAudioForVideo = onPauseAudioForVideo,
+                onSearchInBilibili = {
+                    isFullscreen = false
+                    biliQuery = activeMv.title
+                    bili = true
+                },
                 onVideoUpdate = {controller?.updateVideoNowPlaying(it)},
                 videoCommand=state.videoCommand,
                 onAdjustOffset = { delta -> onAdjustMvLyricsOffset(activeMv.id, delta) },
@@ -352,6 +454,7 @@ fun MvScreen(
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun MvVideoStage(
     mv: MvItem,
@@ -362,6 +465,7 @@ private fun MvVideoStage(
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     onPauseAudioForVideo: () -> Unit,
+    onSearchInBilibili: () -> Unit = {},
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onImportMvLyrics: () -> Unit,
@@ -372,18 +476,69 @@ private fun MvVideoStage(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     var isPlaying by remember(mv.id) { mutableStateOf(false) }
+    var isBuffering by remember(mv.id) { mutableStateOf(mv.uri.startsWith("http")) }
+    var playbackError by remember(mv.id) { mutableStateOf<String?>(null) }
+    var videoAspectRatio by remember(mv.id) { mutableFloatStateOf(16f / 9f) }
     var positionMs by remember(mv.id) { mutableLongStateOf(0L) }
     var durationMs by remember(mv.id) { mutableLongStateOf(180_000L) }
     var isSeeking by remember(mv.id) { mutableStateOf(false) }
     var dragPosMs by remember(mv.id) { mutableLongStateOf(0L) }
 
     var coverOnly by remember(mv.id){mutableStateOf(false)}
-    val exoPlayer = remember(context) {
-        runCatching { ExoPlayer.Builder(context).build() }.getOrNull()
+    val isRemoteMv = mv.uri.startsWith("http://") || mv.uri.startsWith("https://")
+    val refererHeader = remember(mv.uri) { videoRefererForUrl(mv.uri) }
+
+    // 按平台域名注入 Referer 与 User-Agent，解决网易云 vod.126.net 等 CDN 无 Referer 返回 HTTP 403 的问题
+    val exoPlayer = remember(context, refererHeader) {
+        runCatching {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(
+                    buildMap {
+                        if (refererHeader.isNotBlank()) put("Referer", refererHeader)
+                    },
+                )
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .build()
+        }.getOrNull()
     }
 
     DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) onPauseAudioForVideo()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY && exoPlayer != null && exoPlayer.duration > 0L) {
+                    durationMs = exoPlayer.duration
+                    playbackError = null
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+                    if (ratio.isFinite() && ratio > 0.2f && ratio < 5f) {
+                        videoAspectRatio = ratio
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                isPlaying = false
+                playbackError = "视频加载失败（${error.errorCodeName}），可改用 B 站搜索观看。"
+            }
+        }
+        exoPlayer?.addListener(listener)
         onDispose {
+            exoPlayer?.removeListener(listener)
             onVideoUpdate(null)
             runCatching { exoPlayer?.release() }
         }
@@ -401,12 +556,23 @@ private fun MvVideoStage(
         }
     }
 
-    LaunchedEffect(mv.uri, exoPlayer) {
+    LaunchedEffect(mv.uri, exoPlayer, isRemoteMv) {
         if (exoPlayer != null) {
+            playbackError = null
+            isBuffering = isRemoteMv
             runCatching {
                 exoPlayer.volume = effectiveVolume
                 exoPlayer.setMediaItem(MediaItem.fromUri(mv.uri))
                 exoPlayer.prepare()
+                // 选中在线 MV 后立即自动起播，避免停在黑屏等待手动点击
+                if (isRemoteMv) {
+                    onPauseAudioForVideo()
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
+                }
+            }.onFailure {
+                isBuffering = false
+                playbackError = "无法解析视频地址，请重试或改用 B 站观看。"
             }
         }
     }
@@ -444,18 +610,53 @@ private fun MvVideoStage(
     Box(
         modifier = modifier
             .clip(if (isFullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp))
-            .background(Color(0xFF101519))
+            .background(Color(0xFF0A0D10))
             .testTag("mv_player_stage"),
+        contentAlignment = Alignment.Center,
     ) {
         if (exoPlayer != null && !coverOnly) {
             AndroidView(
                 factory = { ctx ->
-                    SurfaceView(ctx).also { surface ->
-                        runCatching { exoPlayer.setVideoSurfaceView(surface) }
+                    TextureView(ctx).also { texture ->
+                        runCatching { exoPlayer.setVideoTextureView(texture) }
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                update = { texture ->
+                    runCatching { exoPlayer.setVideoTextureView(texture) }
+                },
+                modifier = Modifier
+                    .aspectRatio(videoAspectRatio)
+                    .fillMaxSize(),
             )
+        }
+
+        if (isBuffering && playbackError == null) {
+            CircularProgressIndicator(
+                color = Color.White,
+                modifier = Modifier.size(34.dp),
+                strokeWidth = 3.dp,
+            )
+        }
+
+        playbackError?.let { msg ->
+            Column(
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(msg, color = Color.White, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        playbackError = null
+                        isBuffering = true
+                        exoPlayer?.prepare()
+                        exoPlayer?.play()
+                    }) { Text("重试", color = Color.White) }
+                    Button(onClick = onSearchInBilibili) { Text("去 B 站搜索") }
+                }
+            }
         }
 
         // Overlay header + lyric line + controls
@@ -575,6 +776,25 @@ private fun MvVideoStage(
                 }
             }
         }
+    }
+}
+
+private fun Context.findMvActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+private fun videoRefererForUrl(url: String): String {
+    val host = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
+    return when {
+        host.endsWith("126.net") || host.endsWith("163.com") -> "https://music.163.com/"
+        host.endsWith("qq.com") || host.endsWith("tencentmusic.com") -> "https://y.qq.com/"
+        host.endsWith("kugou.com") -> "https://www.kugou.com/"
+        else -> ""
     }
 }
 

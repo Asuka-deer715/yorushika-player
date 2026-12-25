@@ -32,6 +32,7 @@ import com.yorushika.player.core.OnlinePlatform
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
 import com.yorushika.player.core.OnlineTrackMatcher
+import com.yorushika.player.core.AudioQuality
 import com.yorushika.player.core.PlaybackMode
 import com.yorushika.player.core.PlaybackScene
 import com.yorushika.player.core.PlayerUiState
@@ -207,6 +208,7 @@ class PlayerController(
             userDisplayName = repository.loadUserDisplayName(),
             savedOnlineLinks = repository.loadSavedOnlineLinks(),
             audioCacheBytes = audioFileCache?.totalBytes() ?: 0L,
+            audioQuality = repository.loadAudioQuality(),
         )
     }
 
@@ -709,6 +711,31 @@ class PlayerController(
     /** 通知界面远程作品目录已更新，触发作品页与首页自动刷新。 */
     fun notifyCatalogUpdated() {
         _state.update { it.copy(catalogSyncVersion = CatalogData.remoteVersion) }
+    }
+
+    /** 切换在线播放音质（标准 / 高品质 / 无损），若当前正在播放线上歌曲则无缝从当前进度重载。 */
+    fun setAudioQuality(quality: AudioQuality) {
+        val current = _state.value
+        if (current.audioQuality == quality) return
+        repository.saveAudioQuality(quality)
+        _state.update {
+            it.copy(
+                audioQuality = quality,
+                statusMessage = "音质已切换至「${quality.label}」",
+            )
+        }
+        val active = current.currentTrack ?: return
+        if (active.uri.startsWith("online://")) {
+            resolvedStreamUrls.remove(active.id)
+            val resumePos = current.positionMs
+            val stub = parseOnlineTrackStub(active) ?: return
+            playOnlineTrackWithFailover(
+                track = stub,
+                queueOverride = current.queueIds.ifEmpty { null },
+                startPositionMs = resumePos,
+                skipCache = true,
+            )
+        }
     }
 
     fun importTracks(entries: List<Pair<String, String>>) {
@@ -2436,6 +2463,7 @@ class PlayerController(
         startPositionMs: Long = 0L,
         generationOverride: Long? = null,
         singleTrack: Boolean = false,
+        skipCache: Boolean = false,
     ) {
         if (generationOverride == null) { storyExcerptEnd = null; pendingStoryExcerpt = null }
         val gen = generationOverride ?: loadGeneration.incrementAndGet()
@@ -2447,6 +2475,7 @@ class PlayerController(
             preferredOrder = current.sourcePriority,
             respectUserOrder = current.respectUserSourceOrder,
             excludePlatforms = excludePlatforms,
+            quality = current.audioQuality,
         )
         // Discard stale async resolution if user tapped another song meanwhile (D12)
         if (loadGeneration.get() != gen) return
@@ -2484,7 +2513,7 @@ class PlayerController(
         }
         if (loadGeneration.get() != gen) return
 
-        val cachedFile = audioFileCache?.getCachedFile(resolution.resolvedPlatform, resolved.remoteId)
+        val cachedFile = if (skipCache) null else audioFileCache?.getCachedFile(resolution.resolvedPlatform, resolved.remoteId)
         val effectivePlayUrl = cachedFile?.let { "file://${it.absolutePath}" } ?: resolution.streamUrl
         if (cachedFile == null && audioFileCache != null) {
             Thread {

@@ -96,9 +96,6 @@ struct ProfileView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
                 }
                 .padding(16)
                 .background(palette.surface)

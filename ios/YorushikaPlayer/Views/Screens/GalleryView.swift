@@ -55,8 +55,14 @@ struct GalleryView: View {
     }
 
     var body: some View {
+        let items = visibleItems
+        let ratios: [CGFloat] = [1.0, 0.84, 1.12, 0.94, 1.0, 0.88]
+        // 拆分为左右两列营造小红书风格错落双列瀑布流
+        let leftColumn = items.enumerated().filter { $0.offset % 2 == 0 }
+        let rightColumn = items.enumerated().filter { $0.offset % 2 == 1 }
+
         VStack(spacing: 0) {
-            // Pinned top header
+            // 顶部收口区：主标题 + 右侧紧凑「+ 添加」胶囊钮
             HStack {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
@@ -66,7 +72,7 @@ struct GalleryView: View {
                 }
                 .buttonStyle(.plain)
                 Text(strings.galleryTitle)
-                    .font(.system(.title3).weight(.bold))
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(palette.text)
                 Spacer()
                 Button(action: onImportImages) {
@@ -81,115 +87,61 @@ struct GalleryView: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // 5 Museum Room tabs
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(GalleryRoom.allCases) { room in
-                                let selected = activeRoom == room
-                                Button {
-                                    activeRoom = room
-                                } label: {
-                                    Text("\(strings.label(for: room)) (\(roomCount(room)))")
-                                        .font(.caption.weight(.medium))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(selected ? palette.primary : palette.surface)
-                                        .foregroundStyle(selected ? palette.onPrimary : palette.text)
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
+            // 无边框下划线分类 Tab（对齐 Android 版）
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    ForEach(GalleryRoom.allCases) { room in
+                        let selected = activeRoom == room
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) { activeRoom = room }
+                        } label: {
+                            VStack(spacing: 0) {
+                                Text("\(strings.label(for: room)) \(roomCount(room))")
+                                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? palette.text : palette.muted.opacity(0.8))
+                                    .padding(.vertical, 10)
+                                RoundedRectangle(cornerRadius: 1)
+                                    .fill(selected ? palette.primary : .clear)
+                                    .frame(width: selected ? 22 : 0, height: 2)
                             }
                         }
-                    }
-
-                    if visibleItems.isEmpty {
-                        Text(strings.galleryEmptyRoomHint)
-                            .font(.subheadline)
-                            .foregroundStyle(palette.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(20)
-                            .background(palette.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    } else {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                            ForEach(visibleItems) { item in
-                                let isUserPhoto = item.room == .fanart || item.localImagePath != nil
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Button {
-                                        lightboxItemId = item.id
-                                    } label: {
-                                        SquareCoverImage(
-                                            assetName: item.coverAssetName,
-                                            size: 154,
-                                            coverUrl: item.remoteUrl,
-                                            localImagePath: item.localImagePath
-                                        )
-                                        .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.plain)
-
-                                    HStack(alignment: .center, spacing: 4) {
-                                        Text(cleanGalleryCaption(item.title))
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(palette.text)
-                                            .lineLimit(1)
-                                        let tag = cleanGalleryTag(item.title, item.subtitle)
-                                        if !tag.isEmpty && !isUserPhoto {
-                                            Text(tag)
-                                                .font(.caption2)
-                                                .foregroundStyle(palette.muted.opacity(0.75))
-                                                .lineLimit(1)
-                                        }
-                                        Spacer(minLength: 2)
-                                        Button {
-                                            store.toggleGalleryFavorite(item.id)
-                                        } label: {
-                                            Image(systemName: item.favorite ? "heart.fill" : "heart")
-                                                .font(.caption)
-                                                .foregroundStyle(item.favorite ? palette.primary : palette.muted)
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        if isUserPhoto {
-                                            Menu {
-                                                Button(strings.galleryRenameTitle) {
-                                                    renameDraft = item.title
-                                                    renamingItem = item
-                                                }
-                                                Button(strings.galleryDeleteAction, role: .destructive) {
-                                                    deletingItem = item
-                                                }
-                                            } label: {
-                                                Image(systemName: "ellipsis")
-                                                    .font(.caption)
-                                                    .foregroundStyle(palette.muted)
-                                                    .frame(width: 20, height: 20)
-                                            }
-                                        }
-                                    }
-
-                                    if let releaseId = item.releaseId {
-                                        Button(strings.viewReleaseAction) {
-                                            onOpenRelease(releaseId)
-                                        }
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(palette.primary)
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(10)
-                                .background(palette.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            }
-                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 16)
+            }
+            Divider()
+                .overlay(palette.outline.opacity(0.35))
+
+            ScrollView {
+                if items.isEmpty {
+                    Text(strings.galleryEmptyRoomHint)
+                        .font(.subheadline)
+                        .foregroundStyle(palette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(24)
+                        .background(palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(14)
+                } else {
+                    HStack(alignment: .top, spacing: 10) {
+                        LazyVStack(spacing: 12) {
+                            ForEach(leftColumn, id: \.element.id) { idx, item in
+                                galleryWaterfallCard(item: item, ratio: ratios[idx % ratios.count])
+                            }
+                        }
+                        LazyVStack(spacing: 12) {
+                            ForEach(rightColumn, id: \.element.id) { idx, item in
+                                galleryWaterfallCard(item: item, ratio: ratios[idx % ratios.count])
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .padding(.bottom, 16)
+                }
             }
         }
         .alert(strings.galleryRenameTitle, isPresented: Binding(
@@ -234,6 +186,78 @@ struct GalleryView: View {
             )
             .environment(\.yorushikaPalette, palette)
             .environment(\.yorushikaStrings, strings)
+        }
+    }
+
+    /// 小红书风格极简无灰底框画廊卡片：圆角阴影图片 + 右上角悬浮半透明收藏圆钮 + 底部干净标题与轻量标签
+    @ViewBuilder
+    private func galleryWaterfallCard(item: GalleryItem, ratio: CGFloat) -> some View {
+        let isUserPhoto = item.room == .fanart || item.localImagePath != nil
+        let cleanTitle = cleanGalleryCaption(item.title)
+        let tag = cleanGalleryTag(item.title, item.credit.isEmpty ? item.subtitle : item.credit)
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                Button {
+                    lightboxItemId = item.id
+                } label: {
+                    Color.clear
+                        .aspectRatio(ratio, contentMode: .fit)
+                        .overlay {
+                            SquareCoverImage(
+                                assetName: item.coverAssetName,
+                                size: 0,
+                                coverUrl: item.remoteUrl,
+                                localImagePath: item.localImagePath
+                            )
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    store.toggleGalleryFavorite(item.id)
+                } label: {
+                    Image(systemName: item.favorite ? "heart.fill" : "heart")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(item.favorite ? palette.primary : Color(hex: 0x182026).opacity(0.55), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(8)
+            }
+
+            HStack(spacing: 4) {
+                Text(cleanTitle)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                if !tag.isEmpty && !isUserPhoto {
+                    Text(tag)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.muted.opacity(0.72))
+                        .lineLimit(1)
+                }
+                if isUserPhoto {
+                    Menu {
+                        Button(strings.galleryRenameTitle) {
+                            renameDraft = item.title
+                            renamingItem = item
+                        }
+                        Button(strings.galleryDeleteAction, role: .destructive) {
+                            deletingItem = item
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.caption)
+                            .foregroundStyle(palette.muted)
+                            .frame(width: 22, height: 22)
+                    }
+                }
+            }
+            .padding(.horizontal, 2)
         }
     }
 }

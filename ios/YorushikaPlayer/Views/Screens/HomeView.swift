@@ -27,15 +27,23 @@ struct HomeView: View {
     private var quoteCard: some View {
         let count = store.bookmarks.count
         let bookmark = store.bookmarks.indices.contains(quote) ? store.bookmarks[quote] : store.bookmarks.first
+        // 提前拼接文案并显式标注类型，避免 SwiftUI ViewBuilder 内类型推断超时
+        let quoteText: String = bookmark?.lineText ?? HomeTools.defaultQuoteText
+        let metaText: String
+        if let bm = bookmark {
+            let ts = HomeTools.formatQuoteTime(Int(bm.timeSeconds * 1000))
+            metaText = "\(ts) · \(bm.artist) - \(bm.trackTitle)"
+        } else {
+            metaText = "\(HomeTools.defaultQuoteTime) · ヨルシカ - \(HomeTools.defaultQuoteTrack)"
+        }
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(strings.bookmarksTitle).font(.subheadline.weight(.semibold))
                 Spacer()
                 Button("\(strings.allLabel) (\(count))") { store.secondaryDestination = .bookmarks }
             }
-            Text(bookmark?.lineText ?? HomeTools.defaultQuoteText).font(.body).lineLimit(3)
-            Text(bookmark.map { HomeTools.formatQuoteTime(Int($0.timeSeconds * 1000)) + " · " + $0.artist + " - " + $0.trackTitle }
-                ?? (HomeTools.defaultQuoteTime + " · ヨルシカ - " + HomeTools.defaultQuoteTrack))
+            Text(quoteText).font(.body).lineLimit(3)
+            Text(metaText)
                 .foregroundStyle(palette.muted)
             HStack {
                 if let bookmark {

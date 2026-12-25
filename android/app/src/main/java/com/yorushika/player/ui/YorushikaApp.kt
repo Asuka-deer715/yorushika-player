@@ -458,6 +458,14 @@ fun YorushikaApp(
                                         controller.selectActiveMv(mvId)
                                         controller.openSecondary(SecondaryDestination.MV)
                                     },
+                                    onCatalogSynced = { changed ->
+                                        if (changed > 0) {
+                                            controller.notifyCatalogUpdated()
+                                            controller.notifyStatus("已同步 $changed 项新作品（共 ${com.yorushika.player.core.CatalogData.releases.size} 部）")
+                                        } else {
+                                            controller.notifyStatus("作品目录已是最新（共 ${com.yorushika.player.core.CatalogData.releases.size} 部）")
+                                        }
+                                    },
                                 )
                                 AppTab.PLAYLISTS -> PlaylistsScreen(
                                     state = state,
@@ -543,6 +551,7 @@ fun YorushikaApp(
                         onToggleShowLyrics = controller::toggleShowLyrics,
                         onToggleShowTranslation = controller::toggleShowTranslation,
                         onToggleShowRomaji = controller::toggleShowRomaji,
+                        onSelectAudioQuality = { quality -> runNetwork { controller.setAudioQuality(quality) } },
                         onSetVolume = controller::setVolume,
                         onToggleMute = controller::toggleMute,
                         onPlayFromQueue = { id -> runNetwork { controller.playFromQueue(id) } },

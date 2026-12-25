@@ -109,11 +109,11 @@ struct NowPlayingView: View {
                 if showOnlineLyricPanel {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text(store.onlineLyricLoading ? "正在在线搜索歌词…" : strings.searchOnlineLyrics)
+                            Text(store.onlineLyricLoading ? "正在在线搜索歌词…" : "搜索在线歌词")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(palette.muted)
                             Spacer()
-                            Button(strings.close) {
+                            Button(strings.cancel) {
                                 showOnlineLyricPanel = false
                             }
                             .font(.caption)
@@ -212,19 +212,20 @@ struct NowPlayingView: View {
                     volumeBarIfVisible()
                     transportBlock()
                 } else {
+                    if !store.showLyrics { Spacer(minLength: 0) }
                     SquareCoverImage(
                         assetName: release?.coverAssetName,
-                        size: store.showLyrics ? 176 : 280,
+                        size: store.showLyrics ? 176 : 292,
                         coverUrl: (track?.coverUrl.isEmpty == false) ? track?.coverUrl : release?.coverUrl
                     )
-                        .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .shadow(color: .black.opacity(0.14), radius: store.showLyrics ? 10 : 18, y: store.showLyrics ? 4 : 8)
 
+                    if !store.showLyrics { Spacer(minLength: 0) }
                     trackHeader(track: track)
 
                     if store.showLyrics {
                         centeredLyricsPanel(lyrics: lyrics, activeIndex: activeIndex, track: track, full: false)
-                    } else {
-                        Spacer(minLength: 0)
                     }
 
                     volumeBarIfVisible()
@@ -497,6 +498,14 @@ struct NowPlayingView: View {
             Button("-0.1s") { store.adjustLyricsOffset(by: -0.1) }
             Button("+0.1s") { store.adjustLyricsOffset(by: 0.1) }
             Button("+0.5s") { store.adjustLyricsOffset(by: 0.5) }
+            Divider()
+            Section("音质选择") {
+                ForEach(AudioQuality.allCases, id: \.self) { quality in
+                    Button(quality.label + (store.audioQuality == quality ? " ✓" : "")) {
+                        store.setAudioQuality(quality)
+                    }
+                }
+            }
         } label: {
             Image(systemName: "slider.horizontal.3").frame(width: 40, height: 40)
                 .background(palette.surface, in: Circle()).foregroundStyle(palette.primary)

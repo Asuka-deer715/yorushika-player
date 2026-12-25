@@ -44,24 +44,54 @@ struct PlaylistsView: View {
                 let visiblePlaylists = store.filteredPlaylists
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text(strings.playlistsTitle)
-                                .font(.system(.title3).weight(.bold))
-                                .foregroundStyle(palette.text)
-                            Spacer()
-                            Button {
-                                draftName = ""
-                                showCreateAlert = true
-                            } label: {
-                                Label(strings.createPlaylist, systemImage: "plus")
-                                    .font(.subheadline.weight(.medium))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(palette.primary)
-                                    .foregroundStyle(palette.onPrimary)
-                                    .clipShape(Capsule())
+                        // 主标题独占一行
+                        Text(strings.playlistsTitle)
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(palette.text)
+
+                        // 独立工具行：左侧无边框下划线 Tab（列表/书册/书脊），右侧紧凑「+ 新建歌单」胶囊钮
+                        VStack(spacing: 0) {
+                            HStack(alignment: .center) {
+                                HStack(spacing: 20) {
+                                    let viewTabs: [(Int, String)] = [(0, strings.studio.list), (1, strings.studio.books), (2, strings.studio.spines)]
+                                    ForEach(viewTabs, id: \.0) { idx, label in
+                                        let selected = store.creative.playlistView == idx
+                                        Button {
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                store.creative.playlistView = idx
+                                                store.persist()
+                                            }
+                                        } label: {
+                                            VStack(spacing: 0) {
+                                                Text(label)
+                                                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                                                    .foregroundStyle(selected ? palette.text : palette.muted.opacity(0.8))
+                                                    .padding(.vertical, 8)
+                                                RoundedRectangle(cornerRadius: 1)
+                                                    .fill(selected ? palette.primary : .clear)
+                                                    .frame(width: selected ? 20 : 0, height: 2)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                Spacer()
+                                Button {
+                                    draftName = ""
+                                    showCreateAlert = true
+                                } label: {
+                                    Label(strings.createPlaylist, systemImage: "plus")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(palette.primary)
+                                        .foregroundStyle(palette.onPrimary)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            Divider()
+                                .overlay(palette.outline.opacity(0.35))
                         }
 
                         if !store.playlists.isEmpty {
@@ -73,17 +103,14 @@ struct PlaylistsView: View {
                                     .foregroundStyle(palette.text)
                             }
                             .padding(10)
-                            .background(palette.surface)
+                            .background(palette.surface.opacity(0.75))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
 
-                        Picker("",selection:Binding(get:{store.creative.playlistView},set:{value in store.creative.playlistView=value;store.persist()})){
-                            Text(strings.studio.list).tag(0)
-                            Text(strings.studio.books).tag(1)
-                            Text(strings.studio.spines).tag(2)
-                        }.pickerStyle(.segmented)
                         if store.playlists.count > 1 {
                             Button(ordering ? strings.doneAction : strings.sortCustom) { ordering.toggle() }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(palette.primary)
                         }
                         if ordering {
                             ForEach(visiblePlaylists) { playlist in
@@ -107,6 +134,142 @@ struct PlaylistsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(palette.surface)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else if store.creative.playlistView == 1 {
+                            // 书册视图：对齐 Android 双列精装书封面（书脊折痕阴影 + 右上小方图贴画 + 左下书名）
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 18) {
+                                ForEach(visiblePlaylists) { playlist in
+                                    let tracks = playlist.trackIds.compactMap { id in store.tracks.first { $0.id == id } }
+                                    Button {
+                                        selectedPlaylistId = playlist.id
+                                    } label: {
+                                        GeometryReader { geo in
+                                            let bookW = geo.size.width
+                                            let bookH = geo.size.height
+                                            ZStack(alignment: .leading) {
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .fill(
+                                                        LinearGradient(
+                                                            colors: [palette.surfaceVariant.opacity(0.35), palette.surface],
+                                                            startPoint: .top,
+                                                            endPoint: .bottom
+                                                        )
+                                                    )
+                                                // 右上角小正方形封面贴画
+                                                VStack {
+                                                    HStack {
+                                                        Spacer()
+                                                        PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size: max(56, bookW * 0.46))
+                                                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                                            .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
+                                                    }
+                                                    Spacer()
+                                                }
+                                                .padding(14)
+
+                                                // 左下留白直接印书名（即歌单名）与曲目数
+                                                VStack {
+                                                    Spacer()
+                                                    HStack(alignment: .bottom) {
+                                                        VStack(alignment: .leading, spacing: 3) {
+                                                            Text(playlist.name)
+                                                                .font(.subheadline.weight(.bold))
+                                                                .foregroundStyle(palette.text)
+                                                                .lineLimit(2)
+                                                                .multilineTextAlignment(.leading)
+                                                            Text("\(playlist.trackIds.count)\(strings.tracksCountSuffix)")
+                                                                .font(.caption2)
+                                                                .foregroundStyle(palette.muted)
+                                                        }
+                                                        Spacer(minLength: 0)
+                                                    }
+                                                }
+                                                .padding(.leading, 20)
+                                                .padding(.trailing, 12)
+                                                .padding(.bottom, 16)
+
+                                                // 左侧精装书书脊折痕阴影
+                                                LinearGradient(
+                                                    stops: [
+                                                        .init(color: .black.opacity(0.24), location: 0.0),
+                                                        .init(color: .white.opacity(0.14), location: 0.45),
+                                                        .init(color: .clear, location: 1.0),
+                                                    ],
+                                                    startPoint: .leading,
+                                                    endPoint: .trailing
+                                                )
+                                                .frame(width: 12, height: bookH)
+                                            }
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+                                        }
+                                        .aspectRatio(0.76, contentMode: .fit)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        } else if store.creative.playlistView == 2 {
+                            // 书脊视图：对齐 Android 横向排排站实体书脊 + 木质搁板阴影
+                            let spinePalette: [Color] = [
+                                Color(hex: 0x6B5B53), Color(hex: 0x4F6670), Color(hex: 0x7B545E),
+                                Color(hex: 0x566B5E), Color(hex: 0x696178), Color(hex: 0x8C684C),
+                            ]
+                            VStack(spacing: 0) {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(alignment: .bottom, spacing: 10) {
+                                        ForEach(Array(visiblePlaylists.enumerated()), id: \.element.id) { idx, playlist in
+                                            let spineColor = spinePalette[abs(playlist.name.hashValue) % spinePalette.count]
+                                            let spineHeight: CGFloat = 220 + CGFloat(idx % 3) * 26
+                                            Button {
+                                                selectedPlaylistId = playlist.id
+                                            } label: {
+                                                ZStack(alignment: .leading) {
+                                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                        .fill(spineColor)
+                                                    VStack(spacing: 0) {
+                                                        Rectangle()
+                                                            .fill(Color(hex: 0xF5EDE0).opacity(0.45))
+                                                            .frame(height: 1)
+                                                            .padding(.horizontal, 8)
+                                                            .padding(.top, 18)
+                                                        Text(String(format: "%02d", idx + 1))
+                                                            .font(.caption2.monospacedDigit())
+                                                            .foregroundStyle(Color(hex: 0xF5EDE0).opacity(0.72))
+                                                            .padding(.top, 10)
+                                                        Spacer(minLength: 6)
+                                                        Text(Array(playlist.name.prefix(9)).map(String.init).joined(separator: "\n"))
+                                                            .font(.system(size: 13, weight: .medium))
+                                                            .foregroundStyle(Color(hex: 0xFAF6F0))
+                                                            .multilineTextAlignment(.center)
+                                                            .lineSpacing(2)
+                                                        Spacer(minLength: 6)
+                                                        Text("\(playlist.trackIds.count)曲")
+                                                            .font(.caption2)
+                                                            .foregroundStyle(Color(hex: 0xF5EDE0).opacity(0.78))
+                                                            .padding(.bottom, 14)
+                                                    }
+                                                    LinearGradient(
+                                                        colors: [.white.opacity(0.18), .clear],
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
+                                                    .frame(width: 8)
+                                                }
+                                                .frame(width: 56, height: spineHeight)
+                                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                                .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(.horizontal, 6)
+                                }
+                                // 搁板底边线条
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(palette.outline.opacity(0.55))
+                                    .frame(height: 6)
+                                    .shadow(color: .black.opacity(0.15), radius: 3, y: 2)
+                            }
+                            .padding(.top, 8)
                         } else {
                             ForEach(visiblePlaylists) { playlist in
                                 let tracks = playlist.trackIds.compactMap { id in store.tracks.first { $0.id == id } }
@@ -114,11 +277,8 @@ struct PlaylistsView: View {
                                     selectedPlaylistId = playlist.id
                                 } label: {
                                     HStack(spacing: 12) {
-                                        if store.creative.playlistView==2{
-                                            Rectangle().fill(palette.primary).frame(width:18,height:88)
-                                        }else{
-                                            PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size:store.creative.playlistView==1 ? 88:56)
-                                        }
+                                        PlaylistSquareMosaic(playlistCoverUrl: playlist.coverUrl, tracks: tracks, size: 56)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(playlist.name)
                                                 .font(.system(.subheadline).weight(.medium))

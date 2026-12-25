@@ -140,6 +140,10 @@ struct CardStudio: View {
     @State private var picker: PhotosPickerItem?
     @State private var exported: URL?
     @State private var error = false
+    @State private var l4uPreviewImage: UIImage?
+    @State private var l4uAspect: CGFloat = 0.75
+    @State private var l4uReady = false
+    @State private var l4uFailed = false
 
     private var s: StudioStrings { strings.studio }
     private var ratio: CGFloat { [3/4.0,1,9/16.0,16/9.0][aspect] }
@@ -158,11 +162,66 @@ struct CardStudio: View {
     private var canvas: CardCanvas {
         CardCanvas(title:title,artist:artist,lines:text.components(separatedBy:.newlines).filter{!$0.isEmpty},template:template,ratio:ratio,font:font,style:style,cover:cover,extractColor:extractColor,blur:blur,shift:shift,emphasis:emphasis,showDate:date,progress:progress ? input.progress : nil,qr:qr,showRuby:showRuby)
     }
+    private var lyrics4UStateJson: String {
+        let layoutNames = ["compact", "classic", "immersive", "depth", "space"]
+        let ratioNames = ["3:4", "1:1", "9:16", "16:9"]
+        let fontNames = ["serif", "sans", "mono", "hand"]
+        let styleNames = ["natural", "light", "dark", "colorful"]
+        let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
+        let dict: [String: Any] = [
+            "layout": layoutNames[max(0, min(layoutNames.count - 1, template))],
+            "aspect": ratioNames[max(0, min(ratioNames.count - 1, aspect))],
+            "font": fontNames[max(0, min(fontNames.count - 1, font))],
+            "style": styleNames[max(0, min(styleNames.count - 1, style))],
+            "blur": blur,
+            "shift": shift,
+            "title": title,
+            "artist": artist,
+            "lines": lines,
+            "focusIndex": emphasis,
+            "useCoverColor": extractColor,
+            "showDate": date,
+            "showProgress": progress && input.progress != nil,
+            "progress": input.progress ?? 0,
+            "showRuby": showRuby,
+            "seed": "#8E4C5C",
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+              let raw = String(data: data, encoding: .utf8) else { return "{}" }
+        return raw
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
-                    canvas.frame(maxWidth:440).frame(maxWidth:.infinity)
+                    ZStack {
+                        // 优先展示与 Android / PC 一致的 Lyrics 4U WKWebView 渲染预览，异常时自动回退原生 CardCanvas
+                        if let img = l4uPreviewImage, !l4uFailed {
+                            Image(uiImage: img)
+                                .resizable()
+                                .aspectRatio(l4uAspect, contentMode: .fit)
+                                .frame(maxWidth: 440)
+                        } else {
+                            canvas.frame(maxWidth: 440)
+                        }
+                        if !l4uFailed && Lyrics4UCardWKWebView.locateHtmlURL() != nil {
+                            Lyrics4UCardWKWebView(
+                                stateJson: lyrics4UStateJson,
+                                coverImage: cover,
+                                onPreviewImage: { img, asp in
+                                    l4uPreviewImage = img
+                                    l4uAspect = asp
+                                },
+                                onHostReady: { l4uReady = true },
+                                onHostError: { l4uFailed = true }
+                            )
+                            .frame(width: 2, height: 2)
+                            .opacity(0.01)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
                     choices(s.layout,[s.compact,s.classic,s.immersive,s.depth,s.space],$template)
                     choices(s.aspect,["3:4","1:1","9:16","16:9"],$aspect)
                     choices(s.font,[s.serif,s.sans,s.mono,s.hand],$font)
@@ -222,6 +281,11 @@ struct CardStudio: View {
         }
     }
     @MainActor private func exportCard() {
+        // 优先导出 Lyrics 4U 渲染结果，未就绪时回退原生 ImageRenderer
+        if let preview = l4uPreviewImage, !l4uFailed, let data = preview.pngData() {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("yorushika-\(UUID().uuidString).png")
+            do { try data.write(to: url, options: .atomic); exported = url; error = false; return } catch {}
+        }
         let width:CGFloat=resolution == 0 ? 1080 : 2160
         let renderer=ImageRenderer(content:canvas.frame(width:width,height:width/ratio))
         renderer.scale=1

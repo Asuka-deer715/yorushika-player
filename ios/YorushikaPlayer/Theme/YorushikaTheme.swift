@@ -1,3 +1,5 @@
+import CryptoKit
+import ImageIO
 import SwiftUI
 import UIKit
 import YorushikaCore
@@ -19,8 +21,13 @@ public struct YorushikaPalette: Sendable {
         let data=values.compactMap{UInt64($0.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16)}
         guard data.count==6 else{return self}
         let c=data.map{Color(hex:UInt32($0 & 0xffffff))}
-        let rgb=data[4]
-        let bright=(Double((rgb>>16)&255)*0.299+Double((rgb>>8)&255)*0.587+Double(rgb&255)*0.114)>150
+        let rgb = data[4]
+        // 拆分 RGB 分量计算亮度，避免 Swift 在 Intel Runner 上类型推断超时
+        let r = Double((rgb >> 16) & 0xFF)
+        let g = Double((rgb >> 8) & 0xFF)
+        let b = Double(rgb & 0xFF)
+        let luma = r * 0.299 + g * 0.587 + b * 0.114
+        let bright = luma > 150.0
         return YorushikaPalette(background:c[0],surface:c[1],surfaceVariant:c[1],primary:c[4],onPrimary:bright ? .black : .white,
             primaryContainer:c[1],text:c[2],muted:c[3],outline:c[5],colorScheme:colorScheme)
     }
@@ -182,6 +189,95 @@ public extension Color {
     }
 }
 
+/// iOS 轻量化双层封面缓存（NSCache 内存 + Caches/thumbs 磁盘降采样），对齐 Android；
+/// 针对日本 S3 原图（单张 1.6~4.7 MB）在缩略图场景优先走 wsrv.nl 缩放代理，失败回退直连原图。
+private actor RemoteImageCache {
+    static let shared = RemoteImageCache()
+    private let memory = NSCache<NSString, UIImage>()
+
+    private init() {
+        memory.totalCostLimit = 48 * 1024 * 1024
+    }
+
+    private func thumbURL(for key: String, maxSizePx: Int) -> URL? {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("thumbs", isDirectory: true)
+        guard let dir else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let digest = Insecure.MD5.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return dir.appendingPathComponent("\(digest)_\(maxSizePx).thumb.jpg")
+    }
+
+    private func optimizedThumbnailURL(for raw: URL, maxSizePx: Int) -> URL? {
+        guard maxSizePx <= 600, let host = raw.host?.lowercased() else { return nil }
+        if host.hasSuffix(".music.126.net"), raw.query == nil {
+            return URL(string: "\(raw.absoluteString)?param=\(maxSizePx)y\(maxSizePx)")
+        }
+        if host == "s3-aop.plusmember.jp" || host == "aop-emtg-jp.s3-ap-northeast-1.amazonaws.com",
+           let encoded = raw.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            return URL(string: "https://wsrv.nl/?url=\(encoded)&w=\(maxSizePx)&q=80")
+        }
+        return nil
+    }
+
+    private func downsample(_ data: Data, maxSizePx: Int) -> UIImage? {
+        let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithData(data as CFData, srcOpts as CFDictionary) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSizePx,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cg)
+    }
+
+    func peek(_ key: String) -> UIImage? {
+        memory.object(forKey: key as NSString)
+    }
+
+    func load(url: URL, maxSizePx: Int) async -> UIImage? {
+        let key = "\(url.absoluteString)#\(maxSizePx)"
+        if let hit = memory.object(forKey: key as NSString) { return hit }
+        if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+           let data = try? Data(contentsOf: file),
+           let img = UIImage(data: data) {
+            memory.setObject(img, forKey: key as NSString)
+            return img
+        }
+        // 缩略图优先请求网易云原生缩图或代理（4.5s 超时），失败自动回退直连原图
+        if let optimized = optimizedThumbnailURL(for: url, maxSizePx: maxSizePx) {
+            var req = URLRequest(url: optimized, timeoutInterval: 4.5)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let img = downsample(data, maxSizePx: maxSizePx) {
+                memory.setObject(img, forKey: key as NSString)
+                if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+                   let jpg = img.jpegData(compressionQuality: 0.82) {
+                    try? jpg.write(to: file, options: .atomic)
+                }
+                return img
+            }
+        }
+        var rawReq = URLRequest(url: url, timeoutInterval: 10)
+        rawReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: rawReq),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let img = downsample(data, maxSizePx: maxSizePx)
+        else { return nil }
+        memory.setObject(img, forKey: key as NSString)
+        if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+           let jpg = img.jpegData(compressionQuality: 0.82) {
+            try? jpg.write(to: file, options: .atomic)
+        }
+        return img
+    }
+}
+
 public struct SquareCoverImage: View {
     let assetName: String?
     let coverUrl: String?
@@ -221,21 +317,55 @@ public struct SquareCoverImage: View {
         }
     }
 
+    @Environment(\.yorushikaPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var loadedRemote: UIImage?
+    @State private var loadedUrlKey = ""
+
+    private var maxSizePx: Int { size > 0 ? min(512, max(256, Int(size * 3))) : 1200 }
+
+    /// 无封面或远程封面加载失败时统一回退为夜鹿 LOGO（替代默认 Elma 图标）
+    @ViewBuilder
+    private func fallbackArtwork() -> some View {
+        let key = (assetName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty && key != "ic_elma" {
+            renderImage(Image(key))
+        } else {
+            let isDark = colorScheme == .dark
+            ZStack {
+                palette.surfaceVariant.opacity(0.72)
+                Image(isDark ? "wordmark_yorushika_light" : "wordmark_yorushika_ink")
+                    .resizable()
+                    .scaledToFit()
+                    .opacity(0.78)
+                    .padding(max(6, (size > 0 ? size : 80) * 0.16))
+            }
+        }
+    }
+
     public var body: some View {
         Group {
             if let uiImg = localImage {
                 renderImage(Image(uiImage: uiImg))
             } else if let url = remoteURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        renderImage(image)
-                    default:
-                        renderImage(Image(assetName ?? "ic_elma"))
+                let targetKey = "\(url.absoluteString)#\(maxSizePx)"
+                Group {
+                    if let loadedRemote, loadedUrlKey == targetKey {
+                        renderImage(Image(uiImage: loadedRemote))
+                    } else if loadedUrlKey != targetKey {
+                        palette.surfaceVariant.opacity(0.55)
+                    } else {
+                        fallbackArtwork()
                     }
                 }
+                .task(id: targetKey) {
+                    let img = await RemoteImageCache.shared.load(url: url, maxSizePx: maxSizePx)
+                    guard !Task.isCancelled else { return }
+                    loadedRemote = img
+                    loadedUrlKey = targetKey
+                }
             } else {
-                renderImage(Image(assetName ?? "ic_elma"))
+                fallbackArtwork()
             }
         }
         .frame(width: size > 0 ? size : nil, height: size > 0 ? size : nil)

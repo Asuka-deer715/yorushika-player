@@ -8,6 +8,8 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,17 +17,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.yorushika.player.R
 import com.yorushika.player.ui.theme.coverDrawableForKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 
 /**
@@ -33,9 +40,9 @@ import java.security.MessageDigest
  * remote HTTP(S) official cover URLs and local content:// / file:// gallery image URIs.
  */
 object RemoteCoverCache {
-    // Bound simultaneous full-size decodes when many covers enter the viewport.
+    // 网络下载并发提升至 8，避免多张海外画廊图排队堵死首屏加载
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    internal val dispatcher = Dispatchers.IO.limitedParallelism(3)
+    internal val dispatcher = Dispatchers.IO.limitedParallelism(8)
 
     private val memoryCache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -55,6 +62,42 @@ object RemoteCoverCache {
             }
         }
     }
+
+    /**
+     * 针对国内网易云 CDN（p1~p4.music.126.net）直接附加原生 ?param=WxW 服务端缩图参数，
+     * 避免下载原图节省流量且秒开；仅当遇到尚未替换的少数日本 S3 历史链接时，才在缩略图场景走 wsrv.nl 代理兜底。
+     */
+    private fun optimizedThumbnailUrl(url: String, maxSizePx: Int): String? {
+        if (maxSizePx > 600) return null
+        val host = runCatching { URL(url).host.lowercase() }.getOrNull() ?: return null
+        if (host.endsWith(".music.126.net") && !url.contains("?")) {
+            return "$url?param=${maxSizePx}y${maxSizePx}"
+        }
+        val isSlowS3 = host == "s3-aop.plusmember.jp" || host == "aop-emtg-jp.s3-ap-northeast-1.amazonaws.com"
+        if (isSlowS3) {
+            val encoded = URLEncoder.encode(url, "UTF-8")
+            return "https://wsrv.nl/?url=$encoded&w=$maxSizePx&q=80"
+        }
+        return null
+    }
+
+    private fun downloadBytes(url: String, connectTimeoutMs: Int, readTimeoutMs: Int): ByteArray? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        }
+        try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use { it.readBytes() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
     fun loadSync(context: Context, rawUrl: String, maxSizePx: Int = 512): Bitmap? {
         val url = rawUrl.trim()
@@ -99,24 +142,18 @@ object RemoteCoverCache {
             }
         }
 
-        val bytes = runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 8_000
-                readTimeout = 8_000
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        // 4. 列表缩略图优先请求网易云原生缩图或代理（失败/超时自动回退直连原图）
+        val optimizedUrl = optimizedThumbnailUrl(url, maxSizePx)
+        val optimizedBytes = optimizedUrl?.let { downloadBytes(it, connectTimeoutMs = 4_000, readTimeoutMs = 4_500) }
+        if (optimizedBytes != null) {
+            decodeSampled(optimizedBytes, maxSizePx)?.let { bmp ->
+                saveThumb(thumb, bmp)
+                memoryCache.put(cacheKey, bmp)
+                return bmp
             }
-            try {
-                if (conn.responseCode in 200..299) {
-                    conn.inputStream.use { it.readBytes() }
-                } else {
-                    null
-                }
-            } finally {
-                conn.disconnect()
-            }
-        }.getOrNull() ?: return null
+        }
 
+        val bytes = downloadBytes(url, connectTimeoutMs = 6_000, readTimeoutMs = 10_000) ?: return null
         val bitmap = decodeSampled(bytes, maxSizePx) ?: return null
         runCatching { file.writeBytes(bytes) }
         saveThumb(thumb, bitmap)
@@ -195,11 +232,32 @@ fun SquareCoverArtwork(
         // 图片正在从缩略图缓存或网络加载时，显示柔和主题色占位块，不再闪一下默认 LOGO
         Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)))
     } else {
-        Image(
-            painter = painterResource(coverDrawableForKey(fallbackCoverKey)),
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            modifier = modifier,
-        )
+        // 未提供本地专辑封面或远程封面加载失败时，统一回退为夜鹿官方 LOGO（不再显示默认 Elma 图标）
+        val fallbackRes = coverDrawableForKey(fallbackCoverKey)
+        if (fallbackRes == R.drawable.ic_elma) {
+            val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.45f
+            val wordmarkRes = if (isDarkSurface) R.drawable.wordmark_yorushika_light else R.drawable.wordmark_yorushika_ink
+            Box(
+                modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(wordmarkRes),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    alpha = 0.78f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        } else {
+            Image(
+                painter = painterResource(fallbackRes),
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = modifier,
+            )
+        }
     }
 }

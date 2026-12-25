@@ -95,7 +95,20 @@ public enum TogetherWire {
         if let versions=(d["playlist"] as? [String:Any])?["version"] as? [[String:Any]],
            let own=versions.first(where:{str($0["userId"])==userId}),let version=own["version"] as? NSNumber{state.playlistVersion=version.int64Value}
         let command=d["playCommand"] as? [String:Any]
-        let raw:Any?=d["commandInfo"] ?? command?["commandInfo"] ?? d["playCommand"] ?? d["playbackInfo"] ?? d["playback"] ?? d["playingInfo"] ?? info["playback"] ?? info["playStatus"] ?? d["playStatus"] ?? d
+        // 拆分过长的 ?? 链，避免 Swift 编译器在 Intel macOS 上类型推断超时
+        let rawCandidates: [Any?] = [
+            d["commandInfo"],
+            command?["commandInfo"],
+            d["playCommand"],
+            d["playbackInfo"],
+            d["playback"],
+            d["playingInfo"],
+            info["playback"],
+            info["playStatus"],
+            d["playStatus"],
+            d,
+        ]
+        let raw: Any? = rawCandidates.compactMap { $0 }.first
         let p=raw as? [String:Any] ?? parse(raw as? String) ?? [:]
         let song=str(p["targetSongId"] ?? p["songId"] ?? p["trackId"])
         let status=str(p["playStatus"] ?? p["status"])

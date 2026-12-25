@@ -43,6 +43,7 @@ public final class YorushikaAppStore {
     public var audioPlayGeneration: Int = 0
 
     public var playbackMode: PlaybackMode = .repeatAll
+    public var audioQuality: AudioQuality = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "audio_quality") ?? "") ?? .high
     public var themePreset: ThemePreset = .rainCappuccino
     public var seekThumbPreset: SeekThumbPreset = .defaultDot
     public var seekPlayedColorHex: String = ""
@@ -2404,6 +2405,37 @@ public final class YorushikaAppStore {
         persist()
     }
 
+    /// 切换在线播放音质（标准 / 高品质 / 无损），若当前正在播放线上歌曲则无缝重载。
+    public func setAudioQuality(_ quality: AudioQuality) {
+        guard audioQuality != quality else { return }
+        audioQuality = quality
+        UserDefaults.standard.set(quality.rawValue, forKey: "audio_quality")
+        statusMessage = "音质已切换至「\(quality.label)」"
+        guard let active = currentTrack, active.filePath.hasPrefix("online://") else { return }
+        let parts = active.id.split(separator: ":", maxSplits: 1)
+        let platform = parts.first.flatMap { OnlinePlatform(rawValue: String($0).lowercased()) } ?? .netease
+        let remoteId = parts.count > 1 ? String(parts[1]) : active.id
+        resolvedStreamUrls.removeValue(forKey: active.id)
+        let resumeAt = positionSeconds
+        let stub = OnlineTrack(
+            id: active.id,
+            platform: platform,
+            remoteId: remoteId,
+            title: active.title,
+            artist: active.artist,
+            album: active.album,
+            durationSeconds: active.durationSeconds,
+            coverUrl: active.coverUrl
+        )
+        Task {
+            await playOnlineTrackWithFailover(
+                stub,
+                queueOverride: queueIds.isEmpty ? nil : queueIds,
+                startAt: resumeAt
+            )
+        }
+    }
+
     public func playOnlineTrackWithFailover(
         _ track: OnlineTrack,
         excludePlatforms: Set<OnlinePlatform> = [],
@@ -2429,7 +2461,8 @@ public final class YorushikaAppStore {
             accounts: onlineAccounts,
             preferredOrder: sourcePriority,
             respectUserOrder: respectUserSourceOrder,
-            excludePlatforms: excludePlatforms
+            excludePlatforms: excludePlatforms,
+            quality: audioQuality
         ) else {
             if loadGeneration == gen {
                 statusMessage = strings.streamUnavailable
