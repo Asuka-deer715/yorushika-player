@@ -48,7 +48,6 @@ jobs:
   checks:
     name: Checks (${{ matrix.os }})
     needs: scope
-    if: needs.scope.outputs.runtime == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -56,27 +55,53 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
+      - name: Validate change scope
+        shell: bash
+        env:
+          RUNTIME: ${{ needs.scope.outputs.runtime }}
+          PLAYBACK: ${{ needs.scope.outputs.playback }}
+          PACKAGE: ${{ needs.scope.outputs.package }}
+        run: |
+          for scope in "$RUNTIME" "$PLAYBACK" "$PACKAGE"; do
+            case "$scope" in true|false) ;; *) echo 'Missing or invalid change scope'; exit 1 ;; esac
+          done
+          if [[ "$RUNTIME" == false && ( "$PLAYBACK" == true || "$PACKAGE" == true ) ]]; then
+            echo 'Inconsistent change scope'; exit 1
+          fi
+          if [[ "$RUNTIME" == false ]]; then
+            echo 'Documentation-only change: application checks are not applicable.'
+          fi
       - uses: actions/checkout@v4
+        if: needs.scope.outputs.runtime == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
+        if: needs.scope.outputs.runtime == 'true'
         with:
           node-version: '24'
           cache: npm
       - uses: actions/setup-python@v5
+        if: needs.scope.outputs.runtime == 'true'
         with:
           python-version: '3.12'
       - run: npm ci
+        if: needs.scope.outputs.runtime == 'true'
       - run: npm run verify:electron
+        if: needs.scope.outputs.runtime == 'true'
       - run: npm run check
+        if: needs.scope.outputs.runtime == 'true'
       - run: npm run build
+        if: needs.scope.outputs.runtime == 'true'
       - name: General automated tests
+        if: needs.scope.outputs.runtime == 'true'
         run: node scripts/ci-scope.mjs test general
       - name: Playback regression tests
-        if: needs.scope.outputs.playback == 'true'
+        if: needs.scope.outputs.runtime == 'true' && needs.scope.outputs.playback == 'true'
         run: node scripts/ci-scope.mjs test playback
       - run: python scripts/check_theme_consistency.py
+        if: needs.scope.outputs.runtime == 'true'
       - run: python scripts/check_source_routing.py
+        if: needs.scope.outputs.runtime == 'true'
 
   macos:
     name: Apple Silicon DMG and playback

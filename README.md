@@ -79,7 +79,7 @@ npm test
 
 ## 素材与许可
 
-本项目整体采用 [GNU GPL v3.0 only（GPL-3.0-only）](LICENSE)，分发修改版须遵守相应源码提供和版权声明义务。此前依法取得的 MIT 许可继续有效，原声明见 [LICENSE-MIT](LICENSE-MIT)。音乐、视频、歌词、封面、商标、字体及第三方组件仍遵循各自的授权，不因本项目 GPL 授权而改变。歌词分享卡集成 Lyrics 4U，保留其 AGPL-3.0 许可证与独立授权声明，具体见[组件声明](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt)。详细范围见 [许可说明](LICENSE-NOTICE.md)。这是非官方粉丝项目，与ヨルシカ及音乐平台无官方关联。
+本项目整体采用 [GNU GPL v3.0 only（GPL-3.0-only）](LICENSE)，分发修改版须遵守相应源码提供和版权声明义务。音乐、视频、歌词、封面、商标、字体及第三方组件仍遵循各自的授权，不因本项目 GPL 授权而改变。歌词分享卡集成 Lyrics 4U，保留其 AGPL-3.0 许可证与独立授权声明，具体见[组件声明](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt)。详细范围见 [许可说明](docs/licenses/notice.md)。这是非官方粉丝项目，与ヨルシカ及音乐平台无官方关联。
 
 ## 致谢
 

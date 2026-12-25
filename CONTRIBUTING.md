@@ -34,4 +34,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-installer-rele
 
 ## 许可证与贡献
 
-项目整体采用 GPL-3.0-only。提交新贡献前，请确认你有权按该许可提供你的修改；从第三方引入的代码和素材必须保留其原始授权及版权声明。历史 MIT 授权声明见 [LICENSE-MIT](LICENSE-MIT)，详细范围见 [LICENSE-NOTICE.md](LICENSE-NOTICE.md)。发布安装包前应提供与二进制对应的源码和构建说明，并核查必要构建输入及第三方许可。
+项目整体采用 GPL-3.0-only。提交新贡献前，请确认你有权按该许可提供你的修改；从第三方引入的代码和素材必须保留其原始授权及版权声明。历史 MIT 授权声明见 [LICENSE-MIT](docs/licenses/historical-mit.txt)，详细范围见 [LICENSE-NOTICE.md](docs/licenses/notice.md)。发布安装包前应提供与二进制对应的源码和构建说明，并核查必要构建输入及第三方许可。
