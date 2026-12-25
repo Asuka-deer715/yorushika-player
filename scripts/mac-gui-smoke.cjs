@@ -39,6 +39,8 @@ async function smoke(bundle, home, fixtureFfmpeg) {
       (dock ? app.dock.getMenu() : Menu.getApplicationMenu()).getMenuItemById(id).click();
     }, [id, dock]);
     await page.locator('body.brand-ready .tour-skip').click();
+    // 提前跳过会先弹出软确认条，需点击「仍要跳过」才会关闭首次引导
+    await page.locator('.tour-exit-actions .quiet').click();
     await menu('open-folder');
     await page.waitForFunction(async () => (await window.library.list()).length === 2);
     await page.locator('#navigation [data-route=imports]').click();

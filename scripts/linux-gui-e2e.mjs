@@ -331,6 +331,8 @@ try {
   await cdp.eval("document.getElementById('toggle').click()");
   // 首次引导在开场结束后延迟出现。通过真实的跳过按钮关闭，避免拦截后续 Esc。
   await cdp.eval(`document.querySelector('.tour-root .tour-skip')?.click()`);
+  // 兼容提前退出软确认条：若弹出则点击「仍要跳过」
+  await cdp.eval(`document.querySelector('.tour-exit-actions .quiet')?.click()`);
   await waitForUi(cdp, `!document.querySelector('.tour-root')`, '关闭首次引导');
 
   // 打开完整播放页并截屏
