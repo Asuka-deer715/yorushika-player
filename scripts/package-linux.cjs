@@ -107,7 +107,9 @@ if (hasFontCandidates) {
 fs.copyFileSync(path.join(root, 'src/desktop/assets/elma.png'), path.join(destination, 'yorushika-player.png'));
 fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'));
 // Preserve Electron's own LICENSE and keep project notices with the application.
-for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-NOTICE.md']) fs.copyFileSync(path.join(root, name), path.join(app, name));
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE'));
+fs.mkdirSync(path.join(app, 'docs/licenses'), { recursive: true });
+for (const file of ['historical-mit.txt', 'notice.md']) fs.copyFileSync(path.join(root, 'docs/licenses', file), path.join(app, 'docs/licenses', file));
 
 const launcherScript = `#!/usr/bin/env bash
 set -euo pipefail
