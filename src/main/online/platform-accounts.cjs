@@ -561,16 +561,24 @@ function registerAccounts(root, entry) {
     if (!validTrackId(p, id)) throw Error('无效的歌曲编号');
     return audio.playbackError(p, id);
   });
+  const catalog=require('./qq-artist-catalog.cjs').createQqArtistCatalog(async(route,args)=>(await qq(route,args,'')).json,mapQqTrack);
+  ipcMain.handle('platform:qq-artist-releases',(e,query,offset=0,selectedId)=>{auth(e,'qq');return catalog.releases(query,offset,selectedId);});
+  ipcMain.handle('platform:qq-release-tracks',(e,id)=>{auth(e,'qq');return catalog.tracks(id);});
+  let kugouArtistCatalog;
+  const kugouCatalog=()=>kugouArtistCatalog??=require('./kugou-artist-catalog.cjs').createKugouArtistCatalog(kugouCall);
+  ipcMain.handle('platform:kugou-artist-releases',(e,query,offset=0,selectedId)=>{auth(e,'kugou');return kugouCatalog().releases(query,offset,selectedId);});
+  ipcMain.handle('platform:kugou-release-tracks',(e,id)=>{auth(e,'kugou');return kugouCatalog().tracks(id);});
   const searches = new InFlightRequests();
-  ipcMain.handle('platform:search', async (e, p, query, intent) => {
+  ipcMain.handle('platform:search', async (e, p, query, intent, page = 1) => {
     auth(e, p);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw Error('无效的搜索页码');
     if (typeof query !== 'string' || !query.trim() || query.trim().length > 60) throw Error('请输入 1–60 字的搜索词');
     if (intent !== undefined && intent !== 'background') throw Error('无效请求');
     if (lazy && intent === 'background' && sessions !== 'ready') return [];
     const keyword = query.trim();
     const key = sessionKey(p);
     if (!key) throw Error(p === 'qq' ? '请先登录 QQ 音乐' : '请先登录酷狗音乐');
-    const cacheKey = `${p}:${key}:${keyword}`;
+    const cacheKey = `${p}:${key}:${page}:${keyword}`;
     const cached = searchCache.get(cacheKey);
     if (cached && Date.now() < cached.until) return cached.items;
 
@@ -586,14 +594,14 @@ function registerAccounts(root, entry) {
         const skipSessionSearch = qqAnonSearchKey === key && Date.now() < qqAnonSearchUntil;
         if (!skipSessionSearch) {
           try {
-            r = await qq('/search', { keyword, type: 'song', page: 1, limit: 20 }, key);
+            r = await qq('/search', { keyword, type: 'song', page, limit: 20 }, key);
           } catch {
             r = null;
           }
           validRows = parseQqValid(r);
           // 带会话搜歌若遭上游拒绝（如 2001）或返回空列表，立即改用匿名公开目录检索（search_type=7）
-          if (!validRows || validRows.length === 0) {
-            const anon = await qq('/search', { keyword, type: 'song', page: 1, limit: 20 }, '');
+          if (!validRows || (page === 1 && validRows.length === 0)) {
+            const anon = await qq('/search', { keyword, type: 'song', page, limit: 20 }, '');
             const anonValid = parseQqValid(anon);
             if (!anonValid) throw Error('QQ 音乐搜索失败');
             // 若匿名搜到结果而带会话为空/报错，则本会话 10 分钟内直接走匿名搜索，既更快又不丢结果
@@ -606,14 +614,14 @@ function registerAccounts(root, entry) {
             rows = validRows;
           }
         } else {
-          r = await qq('/search', { keyword, type: 'song', page: 1, limit: 20 }, '');
+          r = await qq('/search', { keyword, type: 'song', page, limit: 20 }, '');
           validRows = parseQqValid(r);
           if (!validRows) throw Error('QQ 音乐搜索失败');
           rows = validRows;
         }
       } else {
         const cookie = await ensureKugouSession();
-        const r = await kugouCall('search', { keywords: keyword, type: 'song', page: 1, pagesize: 20, cookie });
+        const r = await kugouCall('search', { keywords: keyword, type: 'song', page, pagesize: 20, cookie });
         const data = r?.body?.data;
         const list = data?.lists ?? data?.info;
         if (r?.body?.status !== 1 || !Array.isArray(list)) throw Error('酷狗音乐搜索失败');

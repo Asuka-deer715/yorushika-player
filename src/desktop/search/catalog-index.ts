@@ -1,5 +1,6 @@
 import type { MediaRecord } from '../../shared/library.js';
 import { catalogTitleKey, displayCatalogTitle, songKey } from '../../shared/song-aliases.js';
+import { releases } from '../catalog/catalog-data.js';
 import { toTraditional } from '../localization/i18n.js';
 import { canonicalArtist } from '../online/track-editions.js';
 import { atlasArtist, atlasDate, catalogPages, recordingCredit, type AtlasPage } from '../story/atlas-editions.js';
@@ -7,6 +8,26 @@ import { tieIns } from '../story/tie-ins.js';
 import { albumTerms, artistTerms, collections, trackTerms } from './catalog-terms.js';
 import { catalogLocalVariant } from '../catalog/catalog-local-variants.js';
 import { titleAliases } from '../../shared/song-aliases.js';
+
+const artists = [
+  { key: 'band', name: 'ヨルシカ', alias: 'Yorushika' },
+  { key: 'nbuna', name: 'n-buna', alias: 'ナブナ' },
+  { key: 'suis', name: 'suis', alias: 'suis from ヨルシカ' },
+] as const;
+
+// Only an exact name or registered alias opens an artist result. Track title,
+// partial artist and collaboration searches keep the regular result layout.
+export function searchArtist(query: string) {
+  const key = songKey(query);
+  return artists.find(artist => [artist.name, ...artistTerms[artist.name]].some(name => songKey(name) === key));
+}
+
+export function artistReleases(artist: typeof artists[number]) {
+  const own = releases.filter(release => release.category === artist.key)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const albums = own.filter(release => release.tracks.length > 1);
+  return albums.length ? albums : own;
+}
 
 // These are search terms only. Never treat a work name as
 // evidence for matching a local or streaming recording.
@@ -112,10 +133,12 @@ export function searchCatalog(query: string) {
   const words = searchWords(query);
   if (!words.length) return [];
   const exact = songKey(query);
+  const artist = searchArtist(query);
   const best = new Map<string, { row: Entry; rank: number }>();
   for (const row of catalogRows()) {
     if (!matchesWords(words, row.keys)) continue;
-    const rank = row.titles.includes(exact) ? 0 : row.albums.includes(exact) ? 1
+    const rank = row.page.album.category === artist?.key ? (row.page.album.tracks.length > 1 ? -2 : -1)
+      : row.titles.includes(exact) ? 0 : row.albums.includes(exact) ? 1
       : row.titles.some(key => key.includes(exact)) ? 2 : 3;
     const id = row.page.album.id;
     if ((best.get(id)?.rank ?? Infinity) > rank) best.set(id, { row, rank });
@@ -135,11 +158,14 @@ function entriesByTitle(title: string) {
 export function searchLocalSongs(records: MediaRecord[], query: string) {
   const term = query.normalize('NFKC').toLocaleLowerCase();
   const words = searchWords(query);
+  const requestedArtist = searchArtist(query);
   return records.filter(item => {
     if (item.kind !== 'audio') return false;
     if (item.name.normalize('NFKC').toLocaleLowerCase().includes(term)) return true;
     if (!words.length) return false;
     const credit = recordingCredit(item);
+    const artistName = item.catalogTags?.artist || credit.artist;
+    if (requestedArtist && artistName && searchArtist(artistName) === requestedArtist) return true;
     const keys = [item.name, credit.title, credit.artist ?? '', credit.album ?? ''].map(songKey);
     if (matchesWords(words, keys)) return true;
     const artist = credit.artist && canonicalArtist(credit.artist);

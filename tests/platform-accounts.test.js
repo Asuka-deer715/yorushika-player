@@ -172,7 +172,7 @@ test('酷狗音乐扫码登录、保守会员状态、歌单与曲目读取', as
 
   const kugouApi = {
     register_dev: async () => ({body:{status:1,data:{dfid:'test-device-id'}}}),
-    search: async () => ({body:{status:1,data:{lists:[{Hash:'a'.repeat(32),SongName:'春泥棒',SingerName:'ヨルシカ',AlbumName:'創作'}]}}}),
+    search: async params => ({body:{status:1,data:{lists:[{Hash:(params.page===2?'b':'a').repeat(32),SongName:'春泥棒',SingerName:'ヨルシカ',AlbumName:'創作'}]}}}),
     login_qr_key: async params => { assert.match(params.cookie.KUGOU_API_MID,/^\d+$/); assert.match(params.cookie.KUGOU_API_DEV,/^[A-F0-9]{32}$/); return {body:{data:{qrcode:'kg-key'}}}; },
     login_qr_create: async params => { assert.equal(params.key,'kg-key'); assert.equal(params.qrimg,true); return {body:{data:{base64:'data:image/png;base64,KG=='}}}; },
     login_qr_check: async () => ({ body: { data: { status: '4', token: 'kg-secret-token', userid: '10086' } } }),
@@ -221,6 +221,7 @@ test('酷狗音乐扫码登录、保守会员状态、歌单与曲目读取', as
     assert.equal(lists[0].id, 'collection_123');
 
     assert.deepEqual(await handlers.get('platform:search')(event,'kugou','春泥棒'),[{id:'a'.repeat(32),title:'春泥棒',artist:'ヨルシカ',album:'創作'}]);
+    assert.equal((await handlers.get('platform:search')(event,'kugou','春泥棒',undefined,2))[0].id,'b'.repeat(32));
     const tracks = await handlers.get('platform:tracks')(event, 'kugou', 'collection_123');
     assert.equal(lastTrackId, 'collection_123');
     assert.deepEqual(tracks, [
@@ -235,6 +236,7 @@ test('酷狗音乐扫码登录、保守会员状态、歌单与曲目读取', as
 test('QQ 已登录但带会话搜索遭上游 2001 拒绝时，自动回退匿名目录搜索', async () => {
   const handlers = new Map();
   const seenSessions = [];
+  const seenPages = [];
 
   const electron = {
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
@@ -256,6 +258,7 @@ test('QQ 已登录但带会话搜索遭上游 2001 拒绝时，自动回退匿�
       if (url.pathname === '/search') {
         const session = req.headers.get('X-QQ-Session') || '';
         seenSessions.push(session);
+        seenPages.push(url.searchParams.get('page'));
         // 模拟真实场景：带会话搜索返回 502 upstreamCode 2001，匿名搜索返回 200
         if (session) return new Response(JSON.stringify({ code: 502, upstreamCode: 2001 }), { status: 502 });
         return new Response(JSON.stringify({ code: 200, items: [{ mid: '003TQ3mA06OqmM', name: '春泥棒', singer: [{ name: 'ヨルシカ' }] }] }));
@@ -291,6 +294,13 @@ test('QQ 已登录但带会话搜索遭上游 2001 拒绝时，自动回退匿�
     // 相同关键词直接命中内存搜索缓存，不重复发请求
     await handlers.get('platform:search')(event, 'qq', '春泥棒');
     assert.deepEqual(seenSessions, ['s1', '', '']);
+    const search = handlers.get('platform:search');
+    await search(event, 'qq', '春泥棒', undefined, 2);
+    await search(event, 'qq', '春泥棒', undefined, 2);
+    for (const invalid of [-1, 0, 1.5, '2', 10001]) {
+      await assert.rejects(search(event, 'qq', '春泥棒', undefined, invalid), /页码/);
+    }
+    assert.deepEqual(seenPages, ['1', '1', '1', '2']);
   } finally {
     Module._load = originalLoad;
     rmSync(root, { recursive: true, force: true });

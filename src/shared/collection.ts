@@ -29,7 +29,7 @@ export interface CollectionApi {
  unlinkVideo(audioId:string,videoId:string):Promise<void>;
  cover(mediaId:string):Promise<string>;
  setCover(mediaId:string,url:string):Promise<void>;
- searchPlatformLyrics(provider:LyricProvider,title:string,artist:string):Promise<PlatformCandidate[]>;
+ searchPlatformLyrics(provider:LyricProvider,title:string,artist:string,page?:number):Promise<PlatformCandidate[]>;
  applyPlatformLyrics(provider:LyricProvider,mediaId:string,remoteId:string):Promise<Lyrics>;
  searchLyrics(title:string,artist:string):Promise<LyricCandidate[]>;
  applyOnlineLyrics(mediaId:string,candidateId:number):Promise<Lyrics>;

@@ -32,7 +32,13 @@ export interface PlatformTrack {
   cover?: string;
 }
 
+export interface QqArtistRelease {id:string;title:string;artist:string;date:string;cover:string}
+export interface ArtistCatalogChoice {id:string;name:string;description?:string;releaseCount?:number}
+export interface QqArtistReleases {artist:{id:string;name:string};items:QqArtistRelease[];total:number|null;next:number|null;choices?:ArtistCatalogChoice[]}
+export interface QqReleaseTracks {items:PlatformTrack[];total:number|null;complete:boolean}
 export interface PlatformAccountsApi {
+  artistReleases?(query:string,offset:number,provider?:'qq'|'netease'|'kugou',selectedId?:string):Promise<QqArtistReleases|null>;
+  releaseTracks?(id:string,provider?:'qq'|'netease'|'kugou'):Promise<QqReleaseTracks>;
   songMv(platform:PlatformId,id:string,query:string):Promise<string|null>;
   mvError(platform:PlatformId,id:string):Promise<string>;
   hasSession(platform:PlatformId, intent?: 'background'):Promise<boolean>;
@@ -44,7 +50,7 @@ export interface PlatformAccountsApi {
   tracks(platform: PlatformId, id: string): Promise<PlatformTrack[]>;
   logout(platform: PlatformId): Promise<void>;
   /** 多平台在线搜索接口（QQ/酷狗按用户顺位调用）。 */
-  search(platform: PlatformId, query: string, intent?: 'background'): Promise<PlatformTrack[]>;
+  search(platform: PlatformId, query: string, intent?: 'background', page?: number): Promise<PlatformTrack[]>;
   /** 多平台在线歌词读取接口（带主进程磁盘轻缓存）。 */
   lyrics(platform: PlatformId, id: string, title?: string, artist?: string): Promise<Lyrics>;
   playbackError(platform: PlatformId, id: string): Promise<string>;

@@ -170,6 +170,10 @@ function createNetease(root, entryUrl) {
   const auth = e => {
     if (e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== entryUrl) throw Error('不允许的调用来源');
   };
+  let artistCatalog;
+  const catalog=()=>artistCatalog??=require('./netease-artist-catalog.cjs').createNeteaseArtistCatalog(invokeNetease);
+  ipcMain.handle('netease:artist-releases',(e,query,offset=0,selectedId)=>{auth(e);return catalog().releases(query,offset,selectedId);});
+  ipcMain.handle('netease:release-tracks',(e,id)=>{auth(e);return catalog().tracks(id);});
   // 不暴露Cookie；有会话只表示可以尝试，正式流接口仍负责登录/权限校验。
   ipcMain.handle('netease:has-session', (e, intent) => {
     auth(e);
