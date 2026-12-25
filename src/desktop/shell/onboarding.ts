@@ -28,6 +28,12 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     placement: 'bottom',
   },
   {
+    selector: '#settings',
+    title: ["专属主题与个性化设置", "テーマと表示設定", "Themes and appearance"],
+    body: ["先来认识设置入口：这里可切换「春泥棒」「雨与卡布奇诺」「蓝调夜色」「負け犬にアンコールはいらない」「原稿墨流」等氛围主题，并自定义歌词字号与语言。", "まずは設定の入口です。「春泥棒」「雨とカプチーノ」「ブルーナイト」「負け犬にアンコールはいらない」「原稿インクフロー」などのテーマ切り替えや、歌詞サイズ・言語の調整ができます。", "Here is Settings: switch between themes such as Spring Thief, Rain and Cappuccino, Blue Night, No Encore for the Losers, and Manuscript Inkflow, and adjust lyric size and language."],
+    placement: 'bottom',
+  },
+  {
     selector: '#navigation button[data-route="home"]',
     title: ["首页与「留住那一句」", "ホームと歌詞ブックマーク", "Home and lyric bookmarks"],
     body: ["集中展示最近常听、音源状态与你收藏的歌词书签；点击书签可直接跳到那一句继续聆听。", "よく聴く曲、音源の状態、保存した歌詞をまとめて確認できます。ブックマークを選ぶと、その一節から聴けます。", "See frequently played tracks, source availability, and saved lyrics in one place. Select a lyric bookmark to jump to that line."],
@@ -73,12 +79,6 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     selector: '#listen-together-toggle',
     title: ["一起听与精简小窗", "一緒に聴く・ミニプレーヤー", "Listen Together and Mini Player"],
     body: ["可创建或加入房间与好友实时同步切歌；右侧「精简」按钮可切换为轻量悬浮播放窗。", "ルームを作成または参加して、友達と曲の切り替えを同期できます。右側のミニプレーヤーボタンで、小さなフローティングウィンドウに切り替えられます。", "Create or join a room to keep track changes in sync with friends. Use the Mini Player button on the right to switch to a compact floating window."],
-    placement: 'bottom',
-  },
-  {
-    selector: '#settings',
-    title: ["专属主题与个性化设置", "テーマと表示設定", "Themes and appearance"],
-    body: ["切换「春泥棒」「雨与卡布奇诺」「蓝调夜色」「負け犬にアンコールはいらない」「原稿墨流」等氛围主题，并自定义歌词字号与颜色。", "「春泥棒」「雨とカプチーノ」「ブルーナイト」「負け犬にアンコールはいらない」「原稿インクフロー」などのテーマを切り替え、歌詞の文字サイズや色を調整できます。", "Switch between themes such as Spring Thief, Rain and Cappuccino, Blue Night, No Encore for the Losers, and Manuscript Inkflow. You can also adjust lyric size and color."],
     placement: 'bottom',
   },
   {
@@ -143,10 +143,45 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
   nextBtn.type = 'button';
   nextBtn.className = 'primary';
 
+  // 提前取消引导时的轻量软提示条：避免误点跳过或 Esc 直接关闭
+  const exitPrompt = document.createElement('div');
+  exitPrompt.className = 'tour-exit-prompt';
+  exitPrompt.hidden = true;
+  const exitText = document.createElement('p');
+  exitText.className = 'tour-exit-text';
+  exitText.textContent = guideText([
+    '还没看完引导，确定先跳过吗？稍后可在「设置 → 界面引导」随时重看。',
+    'ガイドがまだ途中ですが、スキップしますか？あとで「設定 → 操作ガイド」からいつでも見直せます。',
+    'Leave the guide early? You can reopen it anytime from Settings → Interface Guide.',
+  ]);
+  const exitActions = document.createElement('div');
+  exitActions.className = 'tour-exit-actions';
+  const keepBtn = document.createElement('button');
+  keepBtn.type = 'button';
+  keepBtn.className = 'primary';
+  keepBtn.textContent = guideText(['继续看看', '続ける', 'Keep viewing']);
+  const confirmSkipBtn = document.createElement('button');
+  confirmSkipBtn.type = 'button';
+  confirmSkipBtn.className = 'quiet';
+  confirmSkipBtn.textContent = guideText(['仍要跳过', 'スキップする', 'Skip anyway']);
+  exitActions.append(keepBtn, confirmSkipBtn);
+  exitPrompt.append(exitText, exitActions);
+
   footer.append(skipBtn, prevBtn, nextBtn);
-  card.append(kicker, title, body, footer);
+  card.append(kicker, title, body, exitPrompt, footer);
   root.append(spotlight, card);
   document.body.append(root);
+
+  const showExitPrompt = () => {
+    exitPrompt.hidden = false;
+    requestAnimationFrame(position);
+    keepBtn.focus();
+  };
+  const hideExitPrompt = () => {
+    exitPrompt.hidden = true;
+    requestAnimationFrame(position);
+    nextBtn.focus();
+  };
 
   const cleanup = (skipped = false) => {
     if (persist) {
@@ -214,6 +249,7 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
   };
 
   const render = () => {
+    exitPrompt.hidden = true;
     const step = activeSteps[index];
     kicker.textContent = `${guideText(['引导', 'ガイド', 'Guide'])} · ${String(index + 1).padStart(2, '0')} / ${String(activeSteps.length).padStart(2, '0')}`;
     title.textContent = guideText(step.title);
@@ -227,23 +263,26 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      cleanup();
-    } else if (event.key === 'ArrowRight') {
+      if (!exitPrompt.hidden) hideExitPrompt();
+      else showExitPrompt();
+    } else if (event.key === 'ArrowRight' && exitPrompt.hidden) {
       event.preventDefault();
       if (index < activeSteps.length - 1) {
         index++;
         render();
       } else {
-        cleanup();
+        cleanup(false);
       }
-    } else if (event.key === 'ArrowLeft' && index > 0) {
+    } else if (event.key === 'ArrowLeft' && index > 0 && exitPrompt.hidden) {
       event.preventDefault();
       index--;
       render();
     }
   };
 
-  skipBtn.onclick = () => cleanup(true);
+  keepBtn.onclick = hideExitPrompt;
+  confirmSkipBtn.onclick = () => cleanup(true);
+  skipBtn.onclick = showExitPrompt;
   prevBtn.onclick = () => {
     if (index > 0) {
       index--;
@@ -255,11 +294,11 @@ export function showOnboarding(persist = true, onComplete?: () => void): void {
       index++;
       render();
     } else {
-      cleanup();
+      cleanup(false);
     }
   };
   root.onclick = event => {
-    if (event.target === root) cleanup();
+    if (event.target === root) showExitPrompt();
   };
 
   window.addEventListener('resize', position);

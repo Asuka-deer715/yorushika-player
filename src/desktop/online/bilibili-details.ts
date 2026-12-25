@@ -367,6 +367,8 @@ export function mountBilibiliDetails(
   offsetLabel.append(t('歌词延后（秒）'), offsetInput);
 
   let disposed = false, data = empty(), position = 0, entry: BilibiliLibraryEntry | undefined, formTitle = '', revision = 0;
+  let lyricsLoaded = false, autoFetching = false;
+  const autoTriedKeys = new Set<string>();
   const alive = () => !disposed;
   async function task(f: () => Promise<void>) {
     try { await f(); if (alive()) status.textContent = ''; }
@@ -385,8 +387,60 @@ export function mountBilibiliDetails(
       apply({ ...data, offset: clamped });
     });
   }
+  /** 仅针对非 LIVE 现场（MV/未分类）且当前无视频歌词时，根据已匹配歌曲自动尝试复制或在线拉取歌词。 */
+  async function maybeAutoFetchLyrics() {
+    if (!alive() || !lyricsLoaded || autoFetching) return;
+    if (data.tracks.original.length > 0) return;
+    const match = entry?.match;
+    if (!match || entry?.category === 'live') return;
+    const attemptKey = `${entry?.category}:${match.audioId ?? ''}:${match.artist}:${match.title}`;
+    if (autoTriedKeys.has(attemptKey)) return;
+    autoTriedKeys.add(attemptKey);
+    autoFetching = true;
+    status.textContent = formatText('正在为「{1}」自动匹配视频歌词…', match.title);
+    try {
+      // 1. 优先复用已关联本地音频的歌词
+      if (match.audioId) {
+        const copied = await api.bilibiliCopyLyrics(source.key, match.audioId).catch(() => null);
+        if (copied && copied.tracks.original.length > 0) {
+          apply(copied);
+          status.textContent = t('已自动套用关联歌曲歌词');
+          return;
+        }
+      }
+      // 2. 在线匹配歌曲无 audioId 或本地无歌词时，依次从网易云与 QQ 音乐检索并自动保存
+      if (typeof collection.searchPlatformLyrics === 'function' && typeof collection.applyPlatformLyrics === 'function') {
+        const targetTitle = norm(match.title);
+        const targetArtist = norm(match.artist);
+        for (const provider of ['netease', 'qq'] as const) {
+          const candidates = await collection.searchPlatformLyrics(provider, match.title, match.artist).catch(() => []);
+          if (!alive() || data.tracks.original.length > 0) return;
+          if (!candidates.length) continue;
+          const best =
+            candidates.find(c => norm(c.title) === targetTitle && (!targetArtist || norm(c.artist).includes(targetArtist) || targetArtist.includes(norm(c.artist)))) ??
+            candidates.find(c => norm(c.title).includes(targetTitle) || targetTitle.includes(norm(c.title))) ??
+            candidates[0];
+          const fetched = await collection.applyPlatformLyrics(provider, source.key, best.id).catch(() => null);
+          if (fetched && fetched.tracks.original.length > 0) {
+            apply(fetched);
+            status.textContent = formatText('已自动匹配歌词：{1} - {2}', best.artist, best.title);
+            return;
+          }
+        }
+      }
+      if (alive() && data.tracks.original.length === 0) {
+        status.textContent = t('未自动找到歌词，可展开下方「在线查找歌词」手动选择。');
+        tools.open = true;
+        const innerDetails = searchHost.querySelector('details');
+        if (innerDetails) innerDetails.open = true;
+      }
+    } finally {
+      autoFetching = false;
+    }
+  }
   function apply(lyrics: Lyrics) {
     if (!alive()) return;
+    lyricsLoaded = true;
     data = lyrics;
     const sec = data.offset / 1000;
     offsetInput.value = String(sec);
@@ -412,6 +466,7 @@ export function mountBilibiliDetails(
       formTitle = name;
       searchHost.replaceChildren(onlineLyricsForm(collection, source.key, name, apply, false, ''));
     }
+    void maybeAutoFetchLyrics();
   }
 
   const copy = button('复制关联歌曲歌词', () => void task(async () => {
@@ -471,7 +526,13 @@ export function mountBilibiliDetails(
 
   window.addEventListener('bilibili-library-changed', refresh);
   refresh();
-  void collection.lyrics(source.key).then(apply).catch(() => {});
+  void collection.lyrics(source.key).then(lyrics => {
+    apply(lyrics);
+    void maybeAutoFetchLyrics();
+  }).catch(() => {
+    lyricsLoaded = true;
+    void maybeAutoFetchLyrics();
+  });
   display();
   return {
     element: root,
