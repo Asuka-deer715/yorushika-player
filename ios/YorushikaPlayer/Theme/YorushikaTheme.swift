@@ -208,12 +208,16 @@ private actor RemoteImageCache {
         return dir.appendingPathComponent("\(digest)_\(maxSizePx).thumb.jpg")
     }
 
-    private func proxyURL(for raw: URL, maxSizePx: Int) -> URL? {
-        guard maxSizePx <= 600, let host = raw.host?.lowercased(),
-              host == "s3-aop.plusmember.jp" || host == "aop-emtg-jp.s3-ap-northeast-1.amazonaws.com",
-              let encoded = raw.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
-        else { return nil }
-        return URL(string: "https://wsrv.nl/?url=\(encoded)&w=\(maxSizePx)&q=80")
+    private func optimizedThumbnailURL(for raw: URL, maxSizePx: Int) -> URL? {
+        guard maxSizePx <= 600, let host = raw.host?.lowercased() else { return nil }
+        if host.hasSuffix(".music.126.net"), raw.query == nil {
+            return URL(string: "\(raw.absoluteString)?param=\(maxSizePx)y\(maxSizePx)")
+        }
+        if host == "s3-aop.plusmember.jp" || host == "aop-emtg-jp.s3-ap-northeast-1.amazonaws.com",
+           let encoded = raw.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            return URL(string: "https://wsrv.nl/?url=\(encoded)&w=\(maxSizePx)&q=80")
+        }
+        return nil
     }
 
     private func downsample(_ data: Data, maxSizePx: Int) -> UIImage? {
@@ -244,9 +248,9 @@ private actor RemoteImageCache {
             memory.setObject(img, forKey: key as NSString)
             return img
         }
-        // 缩略图优先尝试 wsrv.nl 高速缩放代理（4.5s 超时），失败自动回退直连原图
-        if let proxy = proxyURL(for: url, maxSizePx: maxSizePx) {
-            var req = URLRequest(url: proxy, timeoutInterval: 4.5)
+        // 缩略图优先请求网易云原生缩图或代理（4.5s 超时），失败自动回退直连原图
+        if let optimized = optimizedThumbnailURL(for: url, maxSizePx: maxSizePx) {
+            var req = URLRequest(url: optimized, timeoutInterval: 4.5)
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
             if let (data, resp) = try? await URLSession.shared.data(for: req),
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),

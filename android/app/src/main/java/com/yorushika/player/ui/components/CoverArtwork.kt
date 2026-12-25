@@ -64,16 +64,21 @@ object RemoteCoverCache {
     }
 
     /**
-     * 对日本 S3 原图（单张常达 1.6~4.7 MB 且无 Cache-Control 头）在列表缩略图场景优先走 wsrv.nl 压缩代理；
-     * 实测热缓存体积缩小 ~45~50 倍（35~93 KB），耗时从 ~1.6~2.4s 降至 ~185ms；失败会自动回退直连原图。
+     * 针对国内网易云 CDN（p1~p4.music.126.net）直接附加原生 ?param=WxW 服务端缩图参数，
+     * 避免下载原图节省流量且秒开；仅当遇到尚未替换的少数日本 S3 历史链接时，才在缩略图场景走 wsrv.nl 代理兜底。
      */
-    private fun thumbnailProxyUrl(url: String, maxSizePx: Int): String? {
+    private fun optimizedThumbnailUrl(url: String, maxSizePx: Int): String? {
         if (maxSizePx > 600) return null
         val host = runCatching { URL(url).host.lowercase() }.getOrNull() ?: return null
+        if (host.endsWith(".music.126.net") && !url.contains("?")) {
+            return "$url?param=${maxSizePx}y${maxSizePx}"
+        }
         val isSlowS3 = host == "s3-aop.plusmember.jp" || host == "aop-emtg-jp.s3-ap-northeast-1.amazonaws.com"
-        if (!isSlowS3) return null
-        val encoded = URLEncoder.encode(url, "UTF-8")
-        return "https://wsrv.nl/?url=$encoded&w=$maxSizePx&q=80"
+        if (isSlowS3) {
+            val encoded = URLEncoder.encode(url, "UTF-8")
+            return "https://wsrv.nl/?url=$encoded&w=$maxSizePx&q=80"
+        }
+        return null
     }
 
     private fun downloadBytes(url: String, connectTimeoutMs: Int, readTimeoutMs: Int): ByteArray? = runCatching {
@@ -137,11 +142,11 @@ object RemoteCoverCache {
             }
         }
 
-        // 4. 列表缩略图优先尝试高速缩放代理，失败或超时自动回退直连原图（并仅在原图模式下写 covers/ 缓存）
-        val proxyUrl = thumbnailProxyUrl(url, maxSizePx)
-        val proxyBytes = proxyUrl?.let { downloadBytes(it, connectTimeoutMs = 4_000, readTimeoutMs = 4_500) }
-        if (proxyBytes != null) {
-            decodeSampled(proxyBytes, maxSizePx)?.let { bmp ->
+        // 4. 列表缩略图优先请求网易云原生缩图或代理（失败/超时自动回退直连原图）
+        val optimizedUrl = optimizedThumbnailUrl(url, maxSizePx)
+        val optimizedBytes = optimizedUrl?.let { downloadBytes(it, connectTimeoutMs = 4_000, readTimeoutMs = 4_500) }
+        if (optimizedBytes != null) {
+            decodeSampled(optimizedBytes, maxSizePx)?.let { bmp ->
                 saveThumb(thumb, bmp)
                 memoryCache.put(cacheKey, bmp)
                 return bmp
