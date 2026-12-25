@@ -49,6 +49,11 @@
     </array>
     <key>UIFileSharingEnabled</key>
     <true/>
+    <key>UIAppFonts</key>
+    <array>
+        <string>Resources/fonts/gen_ryu_min_bold.otf</string>
+        <string>Resources/fonts/gen_wan_min_regular.otf</string>
+    </array>
     <key>UILaunchScreen</key>
     <dict/>
     <key>UISupportedInterfaceOrientations</key>

@@ -6,7 +6,25 @@
   <title>Yorushika Inkflow</title>
   <link rel="stylesheet" href="./inkflow-theme.css" />
   <style>
-    /* iOS 直接调用系统内置日文/中文明朝体，避免加载 Android 专属 file:///android_res 路径 */
+    /* iOS 复用 Resources/fonts 下内嵌的源流明朝 / 源云明朝 .otf，与 Android / PC 字体 100% 一致 */
+    @font-face {
+      font-family: 'GenWan';
+      src: url('../fonts/gen_wan_min_regular.otf') format('opentype');
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'GenRyu';
+      src: url('../fonts/gen_ryu_min_bold.otf') format('opentype');
+      font-weight: 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'SourceJP';
+      src: url('../fonts/gen_wan_min_regular.otf') format('opentype');
+      font-weight: 400;
+      font-display: swap;
+    }
     :root {
       --bg: #DFD7D2;
       --surface: #EBE4E0;

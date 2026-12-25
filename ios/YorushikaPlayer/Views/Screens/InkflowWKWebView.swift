@@ -55,7 +55,9 @@ struct InkflowWKWebView: UIViewRepresentable {
         webView.scrollView.bounces = false
 
         if let htmlURL = Self.locateHtmlURL() {
-            webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
+            // 授权读取上层 Resources 目录，以便加载 ../fonts/*.otf 共享字体
+            let resourcesDir = htmlURL.deletingLastPathComponent().deletingLastPathComponent()
+            webView.loadFileURL(htmlURL, allowingReadAccessTo: resourcesDir)
         }
         return webView
     }
