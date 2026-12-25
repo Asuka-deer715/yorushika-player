@@ -35,7 +35,7 @@ for(const line of dependencies.stdout.split(/\r?\n/).slice(1).filter(Boolean)){
 }
 if (!copyWindowsFfmpeg(ffmpeg, destination)) console.log('Windows 发行包未内置 FFmpeg；普通播放不依赖此组件。');
 fs.copyFileSync(path.join(root, 'dist/package.json'), path.join(app, 'dist/package.json'));
-fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: metadata.name, productName: 'Yorushika', version: metadata.version, main: metadata.main, type: 'module' }));
+fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: metadata.name, productName: 'Yorushika', version: metadata.version, main: metadata.main, type: 'module', license: metadata.license }));
 // Keep the approved visual assets in the application bundle.
 const assets = path.join(app, 'src/renderer');
 fs.mkdirSync(assets, { recursive: true });
@@ -44,5 +44,9 @@ for (const name of ['yorushika-official-mark.svg', 'yorushika-official-album.jpe
 }
 copyFonts(root, app);
 fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'));
-for(const name of ['README.en.md','LICENSE','CHANGELOG.md'])fs.copyFileSync(path.join(root,name),path.join(destination,name));
+for(const name of ['README.en.md','CHANGELOG.md'])fs.copyFileSync(path.join(root,name),path.join(destination,name));
+// Project notices are separate from the Electron runtime's own LICENSE.
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE'));
+fs.mkdirSync(path.join(app, 'docs/licenses'), { recursive: true });
+for (const file of ['historical-mit.txt', 'notice.md']) fs.copyFileSync(path.join(root, 'docs/licenses', file), path.join(app, 'docs/licenses', file));
 console.log(destination);

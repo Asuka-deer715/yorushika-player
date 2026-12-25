@@ -84,8 +84,10 @@ function stageApplication(temp, app, reviewBuild) {
   }
   if (process.env.YORUSHIKA_REQUIRE_FONTS === '1' || fs.existsSync(path.join(root, 'font-candidates'))) copyFonts(root, app);
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE'));
+  fs.mkdirSync(path.join(app, 'docs/licenses'), { recursive: true });
+  for (const file of ['historical-mit.txt', 'notice.md']) fs.copyFileSync(path.join(root, 'docs/licenses', file), path.join(app, 'docs/licenses', file));
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({
-    name: metadata.name, productName: name, version: metadata.version, main: metadata.main, type: metadata.type, reviewBuild,
+    name: metadata.name, productName: name, version: metadata.version, main: metadata.main, type: metadata.type, license: metadata.license, reviewBuild,
   }));
 
   for (const [folder, pkg] of Object.entries(require('../package-lock.json').packages)) {
