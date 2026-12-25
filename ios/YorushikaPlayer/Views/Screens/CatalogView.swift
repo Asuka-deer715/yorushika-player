@@ -7,6 +7,7 @@ struct CatalogView: View {
     @Bindable var store: YorushikaAppStore
     @Binding var selectedRelease: YorushikaRelease?
     @State private var assigningTrack: MediaTrack?
+    @State private var syncingCatalog = false
 
     var body: some View {
         if let release = selectedRelease {
@@ -16,6 +17,7 @@ struct CatalogView: View {
                 onBack: { selectedRelease = nil }
             )
         } else {
+            let _ = store.catalogSyncVersion
             let baseReleases = CatalogData.releases(for: store.catalogCategory)
             let visible = store.catalogFavoritesOnly
                 ? baseReleases.filter { store.favoriteReleaseIds.contains($0.id) }
@@ -45,7 +47,38 @@ struct CatalogView: View {
                             Text(strings.viewTimeline).tag(CatalogViewMode.timeline)
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 186)
+                        .frame(width: 170)
+
+                        // 作品页右上角紧凑的在线目录同步按钮
+                        Button {
+                            guard !syncingCatalog else { return }
+                            syncingCatalog = true
+                            Task {
+                                let changed = await CatalogUpdatesSync.syncRemote()
+                                if changed > 0 {
+                                    store.catalogSyncVersion = CatalogData.remoteVersion
+                                    store.statusMessage = "已同步 \(changed) 项新作品（共 \(CatalogData.releases.count) 部）"
+                                } else {
+                                    store.statusMessage = "作品目录已是最新（共 \(CatalogData.releases.count) 部）"
+                                }
+                                syncingCatalog = false
+                            }
+                        } label: {
+                            Group {
+                                if syncingCatalog {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(palette.muted)
+                                }
+                            }
+                            .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("同步在线作品目录")
+                        .disabled(syncingCatalog)
                     }
 
                     // 仅在具体子分类下展示简洁导语，默认「全部」目录页保持纯净留白
