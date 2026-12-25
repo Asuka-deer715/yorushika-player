@@ -114,6 +114,7 @@ struct ImmersiveView: View {
                                 durationMs: Int64(store.durationSeconds * 1000.0),
                                 positionMs: Int64(store.positionSeconds * 1000.0),
                                 isPlaying: store.isPlaying,
+                                showTranslation: store.showTranslation,
                                 lyrics: store.currentLyrics,
                                 accentHex: "#8E4C5C",
                                 onSeekTo: { ms in store.seek(to: Double(ms) / 1000.0) },

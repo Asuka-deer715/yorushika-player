@@ -1216,6 +1216,12 @@ object CatalogData {
     var remoteVersion: Int = 0
         private set
 
+    // Match localized Apple listings against the actual edition, including its ordered track list.
+    internal fun YorushikaRelease.matchesAppleEdition(item: YorushikaRelease): Boolean =
+        category == item.category && artist == item.artist && releaseDate == item.releaseDate &&
+            normalizeKey(item.title) in titleKeys(title) && tracks.isNotEmpty() &&
+            tracks.size == item.tracks.size && tracks.indices.all { sameSongTitle(tracks[it], item.tracks[it]) }
+
     /** 将远程同步到的新作品与简介合并进内存目录，返回新增或更新的条数。 */
     @Synchronized
     fun applyRemoteReleases(
@@ -1226,6 +1232,7 @@ object CatalogData {
         val currentMap = releases.associateBy { it.id }.toMutableMap()
         var changed = 0
         for (item in remoteReleases) {
+            if (item.id.startsWith("itunes-") && builtInReleases.any { it.matchesAppleEdition(item) }) continue
             val desc = descriptions[item.id] ?: item.description
             val merged = if (desc != item.description) item.copy(description = desc) else item
             val prev = currentMap[item.id]
@@ -1298,6 +1305,8 @@ object CatalogData {
         listOf("啄木鳥", "Woodpecker"),
         listOf("月光浴", "Moonbath"),
         listOf("千鳥", "Plover"),
+        listOf("あぶく", "Bubble"),
+        listOf("雲を抜け風下へ私だけ", "Beyond the Clouds, Only Me Downwind"),
         listOf("海へ", "To the Sea"),
         listOf("夏の肖像", "Portrait of Summer"),
         listOf("都落ち", "Miyakoochi"),

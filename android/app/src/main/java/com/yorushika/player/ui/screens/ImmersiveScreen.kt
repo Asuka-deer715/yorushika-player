@@ -360,6 +360,8 @@ fun ImmersiveScreen(state: PlayerUiState, controller: PlayerController) {
             )
             // 按用户要求沿用 updated.zip 的 WebView 墨流实现（加载 assets/scenes/inkflow.html）
             2 -> InkflowWebViewSceneContent(
+                showTranslation = state.showTranslation,
+                activeTranslation = activeTranslation,
                 phase = phase,
                 motion = motion,
                 trackId = state.currentTrackId.orEmpty(),

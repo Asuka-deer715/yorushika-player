@@ -1234,6 +1234,8 @@ public enum CatalogData {
     ]
 
     private static let songAliasGroups: [[String]] = [
+        ["雲を抜け風下へ私だけ", "Beyond the Clouds, Only Me Downwind"],
+        ["あぶく", "Bubble"],
         ["早朝、郵便受け", "Early Morning, Mailbox"],
         ["雲になる", "Become a Cloud"],
         ["花も騒めく", "The Flowers Are Also Noisy"],
@@ -1510,6 +1512,12 @@ public enum CatalogData {
         var map = Dictionary(uniqueKeysWithValues: releases.map { ($0.id, $0) })
         var changed = 0
         for item in remoteReleases {
+            if item.id.hasPrefix("itunes-"), builtInReleases.contains(where: { official in
+                official.category == item.category && official.artist == item.artist &&
+                official.releaseDate == item.releaseDate && titleKeys(official.title).contains(normalizeKey(item.title)) &&
+                !official.tracks.isEmpty && official.tracks.count == item.tracks.count &&
+                zip(official.tracks, item.tracks).allSatisfy { sameSongTitle($0.0, $0.1) }
+            }) { continue }
             let mergedDesc = descriptions[item.id] ?? item.description
             let merged = YorushikaRelease(
                 id: item.id,
