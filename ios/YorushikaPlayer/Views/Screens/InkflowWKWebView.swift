@@ -17,7 +17,7 @@ struct InkflowWKWebView: UIViewRepresentable {
     let onToggleHud: () -> Void
 
     static func locateHtmlURL() -> URL? {
-        if let u = Bundle.main.url(forResource: "inkflow", withExtension: "html", subdirectory: "Resources/scenes") {
+        if let u = Bundle.main.url(forResource: "inkflow", withExtension: "html", subdirectory: "YorushikaAssets/scenes") {
             return u
         }
         return Bundle.main.url(forResource: "inkflow", withExtension: "html", subdirectory: "scenes")

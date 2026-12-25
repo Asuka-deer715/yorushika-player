@@ -32,6 +32,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          # Cache verified dependencies for this project's own pull requests.
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4.0.4
       - name: Install Android SDK and emulator image
@@ -140,6 +142,15 @@ jobs:
           xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/yorushika-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           APP="$RUNNER_TEMP/yorushika-device/Build/Products/Release-iphoneos/YorushikaPlayer.app"
           test -d "$APP"
+          test ! -e "$APP/Resources" # Reserved directory in flat iOS app bundles.
+          test -f "$APP/YorushikaAssets/card-generator/index.html"
+          test -f "$APP/YorushikaAssets/scenes/inkflow.html"
+          test -f "$APP/YorushikaAssets/fonts/gen_ryu_min_bold.otf"
+          test -f "$APP/YorushikaAssets/fonts/gen_wan_min_regular.otf"
+          test -f "$APP/YorushikaAssets/hanabi/hanabi-cyan.webp"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE-MIT"
+          plutil -lint "$APP/Info.plist"
           EXEC=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
           xcrun lipo "$APP/$EXEC" -verify_arch arm64
           xcrun vtool -show-build "$APP/$EXEC" | grep -E '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$'
@@ -162,10 +173,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project YorushikaPlayer.xcodeproj -scheme YorushikaPlayer -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/yorushika-sim" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
           APP="$RUNNER_TEMP/yorushika-sim/Build/Products/Debug-iphonesimulator/YorushikaPlayer.app"
           test -d "$APP"
+          test ! -e "$APP/Resources" # Reserved directory in flat iOS app bundles.
+          test -f "$APP/YorushikaAssets/card-generator/index.html"
+          test -f "$APP/YorushikaAssets/scenes/inkflow.html"
+          test -f "$APP/YorushikaAssets/fonts/gen_ryu_min_bold.otf"
+          test -f "$APP/YorushikaAssets/fonts/gen_wan_min_regular.otf"
+          test -f "$APP/YorushikaAssets/hanabi/hanabi-cyan.webp"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE"
+          test -f "$APP/YorushikaAssets/licenses/LICENSE-MIT"
+          plutil -lint "$APP/Info.plist"
           ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          test "$ID" = com.yorushika.player
+          codesign --verify --strict "$APP"
           xcrun simctl list devices available -j > "$RUNNER_TEMP/yorushika-devices.json"
           for FAMILY in iPhone iPad; do
             UDID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; family=sys.argv[2]; print(next(x["udid"] for runtime,items in reversed(list(d.items())) if "iOS" in runtime for x in items if x["name"].startswith(family) and x.get("isAvailable", False)))' "$RUNNER_TEMP/yorushika-devices.json" "$FAMILY")

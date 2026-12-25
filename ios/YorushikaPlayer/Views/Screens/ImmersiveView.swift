@@ -283,7 +283,7 @@ private struct HanabiBundleAssets {
     let cloudNear: UIImage?
 
     static func locate(_ name: String) -> URL? {
-        if let u = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "Resources/hanabi") {
+        if let u = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "YorushikaAssets/hanabi") {
             return u
         }
         return Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "hanabi")
