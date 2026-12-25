@@ -1,3 +1,5 @@
+import CryptoKit
+import ImageIO
 import SwiftUI
 import UIKit
 import YorushikaCore
@@ -187,6 +189,91 @@ public extension Color {
     }
 }
 
+/// iOS 轻量化双层封面缓存（NSCache 内存 + Caches/thumbs 磁盘降采样），对齐 Android；
+/// 针对日本 S3 原图（单张 1.6~4.7 MB）在缩略图场景优先走 wsrv.nl 缩放代理，失败回退直连原图。
+private actor RemoteImageCache {
+    static let shared = RemoteImageCache()
+    private let memory = NSCache<NSString, UIImage>()
+
+    private init() {
+        memory.totalCostLimit = 48 * 1024 * 1024
+    }
+
+    private func thumbURL(for key: String, maxSizePx: Int) -> URL? {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("thumbs", isDirectory: true)
+        guard let dir else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let digest = Insecure.MD5.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return dir.appendingPathComponent("\(digest)_\(maxSizePx).thumb.jpg")
+    }
+
+    private func proxyURL(for raw: URL, maxSizePx: Int) -> URL? {
+        guard maxSizePx <= 600, let host = raw.host?.lowercased(),
+              host == "s3-aop.plusmember.jp" || host == "aop-emtg-jp.s3-ap-northeast-1.amazonaws.com",
+              let encoded = raw.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        else { return nil }
+        return URL(string: "https://wsrv.nl/?url=\(encoded)&w=\(maxSizePx)&q=80")
+    }
+
+    private func downsample(_ data: Data, maxSizePx: Int) -> UIImage? {
+        let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithData(data as CFData, srcOpts as CFDictionary) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSizePx,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cg)
+    }
+
+    func peek(_ key: String) -> UIImage? {
+        memory.object(forKey: key as NSString)
+    }
+
+    func load(url: URL, maxSizePx: Int) async -> UIImage? {
+        let key = "\(url.absoluteString)#\(maxSizePx)"
+        if let hit = memory.object(forKey: key as NSString) { return hit }
+        if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+           let data = try? Data(contentsOf: file),
+           let img = UIImage(data: data) {
+            memory.setObject(img, forKey: key as NSString)
+            return img
+        }
+        // 缩略图优先尝试 wsrv.nl 高速缩放代理（4.5s 超时），失败自动回退直连原图
+        if let proxy = proxyURL(for: url, maxSizePx: maxSizePx) {
+            var req = URLRequest(url: proxy, timeoutInterval: 4.5)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let img = downsample(data, maxSizePx: maxSizePx) {
+                memory.setObject(img, forKey: key as NSString)
+                if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+                   let jpg = img.jpegData(compressionQuality: 0.82) {
+                    try? jpg.write(to: file, options: .atomic)
+                }
+                return img
+            }
+        }
+        var rawReq = URLRequest(url: url, timeoutInterval: 10)
+        rawReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: rawReq),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let img = downsample(data, maxSizePx: maxSizePx)
+        else { return nil }
+        memory.setObject(img, forKey: key as NSString)
+        if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+           let jpg = img.jpegData(compressionQuality: 0.82) {
+            try? jpg.write(to: file, options: .atomic)
+        }
+        return img
+    }
+}
+
 public struct SquareCoverImage: View {
     let assetName: String?
     let coverUrl: String?
@@ -228,6 +315,10 @@ public struct SquareCoverImage: View {
 
     @Environment(\.yorushikaPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
+    @State private var loadedRemote: UIImage?
+    @State private var loadedUrlKey = ""
+
+    private var maxSizePx: Int { size > 0 ? min(512, max(256, Int(size * 3))) : 1200 }
 
     /// 无封面或远程封面加载失败时统一回退为夜鹿 LOGO（替代默认 Elma 图标）
     @ViewBuilder
@@ -253,13 +344,21 @@ public struct SquareCoverImage: View {
             if let uiImg = localImage {
                 renderImage(Image(uiImage: uiImg))
             } else if let url = remoteURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        renderImage(image)
-                    default:
+                let targetKey = "\(url.absoluteString)#\(maxSizePx)"
+                Group {
+                    if let loadedRemote, loadedUrlKey == targetKey {
+                        renderImage(Image(uiImage: loadedRemote))
+                    } else if loadedUrlKey != targetKey {
+                        palette.surfaceVariant.opacity(0.55)
+                    } else {
                         fallbackArtwork()
                     }
+                }
+                .task(id: targetKey) {
+                    let img = await RemoteImageCache.shared.load(url: url, maxSizePx: maxSizePx)
+                    guard !Task.isCancelled else { return }
+                    loadedRemote = img
+                    loadedUrlKey = targetKey
                 }
             } else {
                 fallbackArtwork()

@@ -373,9 +373,25 @@ class MultiPlatformOnlineMusicService(
         val headers=mapOf("Cookie" to cookie,"User-Agent" to DESKTOP_UA)
         return when(video.platform){
             OnlinePlatform.NETEASE -> {
-                val raw=if(base.isNotBlank())httpGet("$base/mv/url?id=$id&r=720",headers)
-                    else eapiPost("/api/song/enhance/play/mv/url",JSONObject().put("id",id).put("r",720),cookie)
-                VideoWire.stream(video.platform,raw,id)
+                if (base.isNotBlank()) {
+                    VideoWire.stream(video.platform, httpGet("$base/mv/url?id=$id&r=720", headers), id)
+                } else {
+                    // 依次尝试 720 / 480 / 240 清晰度；若明确返回版权限制（code=-125）则立即停止
+                    var resolved: String? = null
+                    for (res in listOf(720, 480, 240)) {
+                        val raw = eapiPost("/api/song/enhance/play/mv/url", JSONObject().put("id", id).put("r", res), cookie)
+                        val streamUrl = VideoWire.stream(video.platform, raw, id)
+                        if (streamUrl != null) {
+                            resolved = streamUrl
+                            break
+                        }
+                        val blocked = runCatching {
+                            JSONObject(raw ?: return@runCatching false).optJSONObject("data")?.optInt("code", 0) == -125
+                        }.getOrDefault(false)
+                        if (blocked) break
+                    }
+                    resolved
+                }
             }
             OnlinePlatform.QQ -> if(base.isNotBlank())VideoWire.stream(video.platform,httpGet("$base/mv/url?vid=$id",headers),id)else{
                 val req=JSONObject().put("comm",JSONObject().put("ct",19).put("cv",1859).put("uin",extractCookieValue(cookie,"uin").removePrefix("o")))

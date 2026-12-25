@@ -15,6 +15,7 @@ struct MvView: View {
     @State private var remote:MvItem?
     @State private var online=false
     @State private var bili=false
+    @State private var biliInitialQuery=""
     @State private var coverOnly=false
     @State private var editing:MvItem?
     @State private var rename=""
@@ -225,15 +226,30 @@ struct MvView: View {
                 if player.timeControlStatus == .playing{player.pause()}else{store.pauseForVideo();player.play()}
             }
         }
-        .sheet(isPresented:$online){OnlineVideoView(store:store){video,url in remote=MvItem(title:video.title,filePath:url);online=false}}
+        .sheet(isPresented:$online){
+            OnlineVideoView(
+                store: store,
+                onOpenBilibiliSearch: { keyword in
+                    biliInitialQuery = keyword
+                    online = false
+                    bili = true
+                },
+                selected: { video, url in
+                    remote = MvItem(title: video.title, filePath: url)
+                    online = false
+                }
+            )
+        }
         .onChange(of: bili) { if bili { avPlayer?.pause(); store.videoNowPlaying = nil } }
-        .sheet(isPresented:$bili){BilibiliView(store:store)}
+        .sheet(isPresented:$bili){BilibiliView(store:store, initialQuery: biliInitialQuery)}
         .fullScreenCover(isPresented:$fullscreen){
             ZStack(alignment:.topTrailing){
                 Color.black.ignoresSafeArea()
                 VideoPlayer(player:avPlayer).ignoresSafeArea()
                 Button(strings.cancel){fullscreen=false}.padding(20).foregroundStyle(.white)
             }
+            .onAppear { requestLandscapeOrientation(true) }
+            .onDisappear { requestLandscapeOrientation(false) }
         }
         .alert(strings.studio.rename,isPresented:Binding(get:{editing != nil},set:{if !$0{editing=nil}}),presenting:editing){mv in
             TextField(strings.studio.rename,text:$rename)
@@ -260,8 +276,31 @@ struct MvView: View {
         } ?? URL(string: mv.filePath)
         guard let url = resolvedURL else { return }
         _ = url.startAccessingSecurityScopedResource()
-        let player = AVPlayer(url: url)
+        let isRemote = ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        let player: AVPlayer
+        if isRemote {
+            // 按视频域名注入 Referer，避免网易云 vod.126.net 等 CDN 返回 HTTP 403
+            let host = (url.host ?? "").lowercased()
+            let referer: String = {
+                if host.hasSuffix("126.net") || host.hasSuffix("163.com") { return "https://music.163.com/" }
+                if host.hasSuffix("qq.com") || host.hasSuffix("tencentmusic.com") { return "https://y.qq.com/" }
+                if host.hasSuffix("kugou.com") { return "https://www.kugou.com/" }
+                return ""
+            }()
+            var headers: [String: String] = [
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15"
+            ]
+            if !referer.isEmpty { headers["Referer"] = referer }
+            let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+            player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        } else {
+            player = AVPlayer(url: url)
+        }
         player.volume = store.effectiveVolume
+        if isRemote {
+            store.pauseForVideo()
+            player.play()
+        }
         let interval = CMTime(seconds: 0.25, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             MainActor.assumeIsolated {
@@ -279,39 +318,63 @@ struct MvView: View {
         }
         avPlayer = player
     }
+    private func requestLandscapeOrientation(_ landscape: Bool) {
+        #if os(iOS)
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else { return }
+        if #available(iOS 16.0, *) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: landscape ? .landscape : .portrait)) { _ in }
+        }
+        #endif
+    }
 }
 
 private struct OnlineVideoView:View{
     @Environment(\.yorushikaStrings) private var strings
     @Environment(\.dismiss) private var dismiss
     let store:YorushikaAppStore
+    var onOpenBilibiliSearch: (String) -> Void = { _ in }
     let selected:(OnlineVideo,String)->Void
     @State private var platform=OnlinePlatform.netease
     @State private var query=""
     @State private var results:[OnlineVideo]=[]
     @State private var busy=false
     @State private var failed=false
+    @State private var resolveError: String?
+    @State private var lastBiliKeyword = ""
     var body:some View{
-        VStack(alignment:.leading){
+        VStack(alignment:.leading, spacing: 10){
             CreativeHeader(title:strings.studio.onlineMv){dismiss()}
             Picker("",selection:$platform){ForEach(OnlinePlatform.allCases){p in Text(strings.shortLabel(for:p)).tag(p)}}.pickerStyle(.segmented)
             TextField(strings.searchPlaceholder,text:$query).textFieldStyle(.roundedBorder)
-            Button(strings.searchTitle){
-                busy=true;failed=false
-                Task{results=await store.searchVideos(platform,query:query);busy=false;failed=results.isEmpty}
-            }.disabled(query.isEmpty||busy)
+            HStack {
+                Button(strings.searchTitle){
+                    busy=true;failed=false;resolveError=nil
+                    Task{results=await store.searchVideos(platform,query:query);busy=false;failed=results.isEmpty}
+                }.disabled(query.isEmpty||busy)
+                Button("去 B 站搜索") {
+                    onOpenBilibiliSearch(query.isEmpty ? "ヨルシカ MV" : query)
+                }
+            }
             List(results){video in
                 Button {
-                    busy=true
+                    busy=true;resolveError=nil
                     Task {
                         if let url=await store.resolveVideo(video){store.pauseForVideo();selected(video,url)}
-                        else{failed=true}
+                        else{
+                            lastBiliKeyword = "\(video.artist) \(video.title)".trimmingCharacters(in: .whitespaces)
+                            resolveError = "「\(video.title)」暂无可用直链（受版权限制或需登录），可改用 B 站观看。"
+                        }
                         busy=false
                     }
                 } label:{VStack(alignment:.leading){Text(video.title);Text(video.artist).font(.caption)}}
                 .disabled(busy)
             }
             if busy{ProgressView()}
+            if let resolveError {
+                Text(resolveError).font(.caption).foregroundStyle(.red)
+                Button("在 B 站搜索此 MV") { onOpenBilibiliSearch(lastBiliKeyword) }
+                    .buttonStyle(.borderedProminent)
+            }
             if failed{Text(strings.searchNoResult)}
         }.padding(16)
     }
