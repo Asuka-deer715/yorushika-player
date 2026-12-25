@@ -34,9 +34,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +80,9 @@ import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.online.OnlineVideo
 import com.yorushika.player.core.OnlinePlatform
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.DisposableEffect
@@ -123,12 +128,11 @@ fun MvScreen(
     controller: PlayerController? = null,
 ) {
     val strings = LocalAppStrings.current
-    val scope=rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var online by remember { mutableStateOf(false) }
-    var bili by remember { mutableStateOf(false) }
-    var biliQuery by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var platform by remember { mutableStateOf(OnlinePlatform.NETEASE) }
+    // 0 = 全平台并发检索，1..3 对应网易云 / QQ / 酷狗
+    var platformTab by remember { mutableStateOf(0) }
     var results by remember { mutableStateOf(emptyList<OnlineVideo>()) }
     var busy by remember { mutableStateOf(false) }
     var videoError by remember { mutableStateOf(false) }
@@ -189,58 +193,131 @@ fun MvScreen(
         }
     }
 
-    if(bili) BilibiliViewer(state,onPauseAudioForVideo,{controller?.updateVideoNowPlaying(it)},initialQuery=biliQuery){bili=false}
-    if(online&&controller!=null) Dialog(onDismissRequest={online=false}){
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)){
-            Column(Modifier.padding(14.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)){
-                Text(s.onlineMv,style=MaterialTheme.typography.titleMedium)
-                CardChoices("",OnlinePlatform.entries.map{strings.platformShortLabel(it)},platform.ordinal){
-                    platform=OnlinePlatform.entries[it];results=emptyList();videoError=false;resolveErrorMessage=null
+    val cleanCurrentTitle = remember(state.currentTrack?.title) {
+        cleanTrackTitleForMvSearch(state.currentTrack?.title.orEmpty())
+    }
+    LaunchedEffect(online) {
+        if (online && query.isBlank() && cleanCurrentTitle.isNotBlank()) {
+            query = cleanCurrentTitle
+        }
+    }
+    if (online && controller != null) Dialog(onDismissRequest = { online = false }) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(
+                Modifier.padding(14.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(s.onlineMv, style = MaterialTheme.typography.titleMedium)
+                CardChoices(
+                    "",
+                    listOf(s.allPlatforms) + OnlinePlatform.entries.map { strings.platformShortLabel(it) },
+                    platformTab,
+                ) {
+                    platformTab = it
+                    results = emptyList()
+                    videoError = false
+                    resolveErrorMessage = null
                 }
-                OutlinedTextField(query,{query=it},singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={Text("搜索歌名或 ヨルシカ")})
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("搜索歌名或 ヨルシカ") },
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({
-                        busy=true;videoError=false;resolveErrorMessage=null
-                        scope.launch{results=withContext(Dispatchers.IO){controller.searchVideos(platform,query)};busy=false;videoError=results.isEmpty()}
-                    },enabled=query.isNotBlank()&&!busy){Text(strings.search)}
-                    TextButton({
-                        biliQuery = query.ifBlank { "ヨルシカ MV" }
-                        online = false
-                        bili = true
-                    }){Text("去 B 站搜索")}
+                    Button(
+                        onClick = {
+                            val cleanQuery = query.trim()
+                            busy = true
+                            videoError = false
+                            resolveErrorMessage = null
+                            scope.launch {
+                                val loaded = withContext(Dispatchers.IO) {
+                                    if (platformTab == 0) {
+                                        // 全平台并发检索，避免某个平台版权/地区受限时只能手动逐个切换
+                                        coroutineScope {
+                                            OnlinePlatform.entries.map { p ->
+                                                async { runCatching { controller.searchVideos(p, cleanQuery) }.getOrDefault(emptyList()) }
+                                            }.awaitAll().flatten()
+                                        }
+                                    } else {
+                                        controller.searchVideos(OnlinePlatform.entries[platformTab - 1], cleanQuery)
+                                    }
+                                }
+                                results = loaded
+                                busy = false
+                                videoError = loaded.isEmpty()
+                            }
+                        },
+                        enabled = query.isNotBlank() && !busy,
+                    ) { Text(strings.search) }
+                    cleanCurrentTitle.takeIf { it.isNotBlank() && it != query.trim() }?.let { trackTitle ->
+                        TextButton(onClick = { query = trackTitle }) {
+                            Text("当前曲目", maxLines = 1)
+                        }
+                    }
                 }
                 if (busy) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("正在检索/解析 MV…", style = MaterialTheme.typography.labelMedium)
+                        Text(s.searchingMv, style = MaterialTheme.typography.labelMedium)
                     }
                 }
-                results.forEach{candidate->TextButton({
-                    busy=true;resolveErrorMessage=null
-                    scope.launch{
-                        val url=withContext(Dispatchers.IO){controller.resolveVideo(candidate)}
-                        if(url!=null){
-                            remote=MvItem(candidate.platform.name+":"+candidate.remoteId,candidate.title,url)
-                            online=false
-                            onPauseAudioForVideo()
-                        } else {
-                            resolveErrorMessage="「${candidate.title}」暂无可用直链（受版权限制或需登录），可改用 B 站搜索观看。"
-                            biliQuery = "${candidate.artist} ${candidate.title}".trim()
+                results.forEach { candidate ->
+                    val durText = if (candidate.durationSeconds > 0) {
+                        " · %d:%02d".format(candidate.durationSeconds / 60, candidate.durationSeconds % 60)
+                    } else ""
+                    TextButton(
+                        onClick = {
+                            busy = true
+                            resolveErrorMessage = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) { controller.resolveVideoDetailed(candidate) }
+                                if (res.url != null) {
+                                    remote = MvItem(candidate.platform.name + ":" + candidate.remoteId, candidate.title, res.url)
+                                    online = false
+                                    onPauseAudioForVideo()
+                                } else {
+                                    resolveErrorMessage = "「${candidate.title}」(${strings.platformShortLabel(candidate.platform)})：" +
+                                        (res.errorMessage ?: s.mvCopyrightBlocked)
+                                }
+                                busy = false
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "[${strings.platformShortLabel(candidate.platform)}] ${candidate.title}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${candidate.artist}$durText",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            candidate.unavailableReason?.let { reason ->
+                                Text(
+                                    reason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        busy=false
                     }
-                },enabled=!busy,modifier=Modifier.fillMaxWidth()){
-                    Text(candidate.title+" · "+candidate.artist, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.fillMaxWidth())
-                }}
+                }
                 resolveErrorMessage?.let { msg ->
                     Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton({
-                        online = false
-                        bili = true
-                    }) { Text("在 B 站搜索此 MV") }
                 }
-                if(videoError)Text(strings.searchNoResult, style = MaterialTheme.typography.bodySmall)
-                TextButton({online=false}){Text(strings.close)}
+                if (videoError) Text(strings.searchNoResult, style = MaterialTheme.typography.bodySmall)
+                TextButton({ online = false }) { Text(strings.close) }
             }
         }
     }
@@ -283,41 +360,50 @@ fun MvScreen(
 
         if (!isFullscreen && controller != null) {
             Row {
-                TextButton({online=true}){Text(s.onlineMv)}
-                TextButton({bili=true}){Text(s.bilibili)}
+                TextButton({ online = true }) { Text(s.onlineMv) }
             }
             CardChoices("",listOf(strings.all,s.officialMv,s.live,s.unclassified),category+1){category=it-1}
             OutlinedTextField(filter,{filter=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(strings.search)})
         }
-        if (activeMv != null && !bili) {
-            MvVideoStage(
-                mv = activeMv,
-                linkedLyrics = linkedLyrics,
-                showTranslation = state.showTranslation,
-                effectiveVolume = state.effectiveVolume,
-                audioPlayGeneration = state.audioPlayGeneration,
-                isFullscreen = isFullscreen,
-                onToggleFullscreen = { isFullscreen = !isFullscreen },
-                onPauseAudioForVideo = onPauseAudioForVideo,
-                onSearchInBilibili = {
-                    isFullscreen = false
-                    biliQuery = activeMv.title
-                    bili = true
-                },
-                onVideoUpdate = {controller?.updateVideoNowPlaying(it)},
-                videoCommand=state.videoCommand,
-                onAdjustOffset = { delta -> onAdjustMvLyricsOffset(activeMv.id, delta) },
-                onResetOffset = { onResetMvLyricsOffset(activeMv.id) },
-                onImportMvLyrics = { onRequestImportMvLyrics(activeMv.id, LyricTrackType.ORIGINAL) },
+        if (activeMv != null) {
+            val maxStageHeight = (LocalConfiguration.current.screenHeightDp * 0.44f).dp.coerceIn(180.dp, 340.dp)
+            Box(
                 modifier = if (isFullscreen) {
                     Modifier.fillMaxSize()
                 } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .aspectRatio(16f / 9f)
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                MvVideoStage(
+                    mv = activeMv,
+                    linkedLyrics = linkedLyrics,
+                    showTranslation = state.showTranslation,
+                    effectiveVolume = state.effectiveVolume,
+                    audioPlayGeneration = state.audioPlayGeneration,
+                    isFullscreen = isFullscreen,
+                    onToggleFullscreen = { isFullscreen = !isFullscreen },
+                    onPauseAudioForVideo = onPauseAudioForVideo,
+                    onSwitchPlatform = {
+                        isFullscreen = false
+                        if (query.isBlank()) query = cleanTrackTitleForMvSearch(activeMv.title)
+                        online = true
+                    },
+                    onVideoUpdate = { controller?.updateVideoNowPlaying(it) },
+                    videoCommand = state.videoCommand,
+                    onAdjustOffset = { delta -> onAdjustMvLyricsOffset(activeMv.id, delta) },
+                    onResetOffset = { onResetMvLyricsOffset(activeMv.id) },
+                    onImportMvLyrics = { onRequestImportMvLyrics(activeMv.id, LyricTrackType.ORIGINAL) },
+                    modifier = if (isFullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        // 横屏窗口下限制非全屏舞台最大高度，避免 16:9 画面挤没顶栏与底部迷你播放条
+                        Modifier
+                            .heightIn(max = maxStageHeight)
+                            .aspectRatio(16f / 9f)
+                    },
+                )
+            }
             if (isFullscreen) return
             Spacer(Modifier.height(12.dp))
         }
@@ -465,7 +551,7 @@ private fun MvVideoStage(
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     onPauseAudioForVideo: () -> Unit,
-    onSearchInBilibili: () -> Unit = {},
+    onSwitchPlatform: () -> Unit = {},
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onImportMvLyrics: () -> Unit,
@@ -533,7 +619,7 @@ private fun MvVideoStage(
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
                 isPlaying = false
-                playbackError = "视频加载失败（${error.errorCodeName}），可改用 B 站搜索观看。"
+                playbackError = "视频加载失败（${error.errorCodeName}），可重试或切换其他音乐平台。"
             }
         }
         exoPlayer?.addListener(listener)
@@ -572,7 +658,7 @@ private fun MvVideoStage(
                 }
             }.onFailure {
                 isBuffering = false
-                playbackError = "无法解析视频地址，请重试或改用 B 站观看。"
+                playbackError = "无法解析视频地址，请重试或切换其他音乐平台。"
             }
         }
     }
@@ -653,8 +739,8 @@ private fun MvVideoStage(
                         isBuffering = true
                         exoPlayer?.prepare()
                         exoPlayer?.play()
-                    }) { Text("重试", color = Color.White) }
-                    Button(onClick = onSearchInBilibili) { Text("去 B 站搜索") }
+                    }) { Text(strings.studio.retry, color = Color.White) }
+                    Button(onClick = onSwitchPlatform) { Text("切换平台搜索") }
                 }
             }
         }
@@ -788,11 +874,17 @@ private fun Context.findMvActivity(): Activity? {
     return null
 }
 
+private fun cleanTrackTitleForMvSearch(raw: String): String =
+    raw.trim()
+        .replace(Regex("""\s*[（(【\[][^）)】\]]*[）)】\]]\s*$"""), "")
+        .trim()
+        .ifBlank { raw.trim() }
+
 private fun videoRefererForUrl(url: String): String {
     val host = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
     return when {
         host.endsWith("126.net") || host.endsWith("163.com") -> "https://music.163.com/"
-        host.endsWith("qq.com") || host.endsWith("tencentmusic.com") -> "https://y.qq.com/"
+        host.endsWith("qq.com") || host.endsWith("tencentmusic.com") || host.endsWith("gtimg.cn") -> "https://y.qq.com/"
         host.endsWith("kugou.com") -> "https://www.kugou.com/"
         else -> ""
     }

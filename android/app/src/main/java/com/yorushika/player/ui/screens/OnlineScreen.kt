@@ -121,8 +121,6 @@ fun OnlineScreen(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     var playlistIdInput by remember { mutableStateOf("") }
-    var biliLink by remember { mutableStateOf<SavedOnlineLink?>(null) }
-    biliLink?.let{link->BilibiliViewer(state,onPauseForVideo,onVideoUpdate,link.url){biliLink=null}}
     var onlineLinkInput by remember { mutableStateOf("") }
     var onlineLinkTitleInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
@@ -644,7 +642,10 @@ fun OnlineScreen(
                                     if (link.platform == OnlineLinkPlatform.BILIBILI) {
                                         IconButton(
                                             onClick = {
-                                                biliLink=link
+                                                // B 站内嵌播放已取消，保留的历史 B 站链接直接交由系统浏览器或 B 站 App 打开
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                                                }
                                             },
                                         ) {
                                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = strings.studio.openVideo, modifier = Modifier.size(18.dp))
