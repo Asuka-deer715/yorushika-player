@@ -109,7 +109,7 @@ struct NowPlayingView: View {
                 if showOnlineLyricPanel {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text(store.onlineLyricLoading ? "正在在线搜索歌词…" : strings.searchOnlineLyrics)
+                            Text(store.onlineLyricLoading ? "正在在线搜索歌词…" : "搜索在线歌词")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(palette.muted)
                             Spacer()
