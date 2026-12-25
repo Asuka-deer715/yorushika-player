@@ -1,0 +1,65 @@
+name: Publish macOS release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'Asuka-deer715/yorushika-player' && !github.event.release.prerelease
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      filename: ${{ steps.package.outputs.filename }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Check release tag matches package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/check-mac-release-tag.cjs
+      - run: npm ci
+      - run: npm run verify:electron
+      - run: npm run check
+      - run: npm test
+      - name: Build and verify release DMG
+        id: package
+        run: bash scripts/verify-mac.sh --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release-assets
+          path: |
+            ${{ steps.package.outputs.dmg }}
+            ${{ steps.package.outputs.dmg }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release-assets
+      - name: Attach verified assets to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          DMG: ${{ needs.build.outputs.filename }}
+        run: |
+          sha256sum -c "$DMG.sha256"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$DMG" "$DMG.sha256"
