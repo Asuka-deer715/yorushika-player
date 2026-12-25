@@ -211,6 +211,7 @@ class Wave2ParityTest {
         composeRule.setContent {
             YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
         }
+        composeRule.dismissStartupIntro()
 
         // Story -> Bookshelf tab -> Book spread dialog -> Listen to song
         composeRule.onNodeWithTag("home_open_story").performClick()

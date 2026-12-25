@@ -151,6 +151,7 @@ class Batch1FeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // Open Story from Home
         composeRule.onNodeWithTag("home_open_story").performClick()
@@ -196,6 +197,7 @@ class Batch1FeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // 2. Settings has no top-left back arrow
         composeRule.onNodeWithTag("nav_settings").performClick()

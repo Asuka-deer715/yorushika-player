@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -78,9 +79,11 @@ class EveryScreenComposeUiTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         composeRule.onNodeWithTag("screen_home").assertIsDisplayed()
-        composeRule.onNodeWithText("让故事，在旋律里继续").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("全局搜索").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen_home").performScrollToNode(hasTestTag("home_import_button"))
         composeRule.onNodeWithTag("home_import_button").performClick()
         assertEquals(1, importCalls)
 
@@ -101,6 +104,7 @@ class EveryScreenComposeUiTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.onNodeWithTag("screen_library").assertIsDisplayed()
@@ -130,6 +134,7 @@ class EveryScreenComposeUiTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         composeRule.onNodeWithTag("nav_catalog").performClick()
         composeRule.onNodeWithTag("screen_catalog").assertIsDisplayed()
@@ -153,6 +158,7 @@ class EveryScreenComposeUiTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         composeRule.onNodeWithTag("nav_playlists").performClick()
         composeRule.onNodeWithTag("screen_playlists").assertIsDisplayed()
@@ -186,6 +192,7 @@ class EveryScreenComposeUiTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.onNodeWithTag("screen_settings").assertIsDisplayed()
@@ -215,6 +222,7 @@ class EveryScreenComposeUiTest {
                 onRequestImportLyrics = { lyricsImportCalls++ },
             )
         }
+        composeRule.dismissStartupIntro()
 
         composeRule.onNodeWithTag("mini_player_bar").performClick()
         composeRule.onNodeWithTag("screen_now_playing").assertIsDisplayed()

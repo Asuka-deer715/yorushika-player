@@ -226,6 +226,7 @@ class Wave1ParityTest {
         composeRule.setContent {
             YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
         }
+        composeRule.dismissStartupIntro()
         composeRule.onNodeWithTag("mini_player_bar").performClick()
         composeRule.onNodeWithTag("now_playing_queue_button").performClick()
         composeRule.onNodeWithTag("now_playing_queue_sheet").assertIsDisplayed()

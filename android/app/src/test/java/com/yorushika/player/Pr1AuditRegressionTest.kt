@@ -26,6 +26,7 @@ class Pr1AuditRegressionTest {
         compose.setContent {
             YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
         }
+        compose.dismissStartupIntro()
         compose.onNodeWithTag("nav_settings").performClick()
         compose.onNodeWithTag("screen_settings").assertIsDisplayed()
         compose.onNodeWithText("网易云一起听").performClick()

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -92,6 +93,7 @@ class Batch2FeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // 1. Catalog Bookshelf view toggle + open album from shelf
         composeRule.onNodeWithTag("nav_catalog").performClick()
@@ -137,10 +139,11 @@ class Batch2FeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // Switch to English and verify Home, Library, Playlists, Online, MV, Story, Gallery, Bookmarks
         controller.setAppLanguage(AppLanguage.EN)
-        composeRule.onNodeWithText("Let the story live in melody").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Search").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.onNodeWithText("Local Library").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_playlists").performClick()
@@ -154,7 +157,7 @@ class Batch2FeaturesTest {
         controller.setAppLanguage(AppLanguage.JA)
         controller.openSecondary(null)
         composeRule.onNodeWithTag("nav_home").performClick()
-        composeRule.onNodeWithText("物語は、旋律の中で続く").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("全体検索").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.onNodeWithText("再生位置を記憶").assertIsDisplayed()
 

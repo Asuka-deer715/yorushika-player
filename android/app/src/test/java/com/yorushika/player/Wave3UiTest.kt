@@ -38,6 +38,7 @@ class Wave3UiTest {
         controller.setThemePreset(ThemePreset.CHARCOAL_DARK)
         controller.recheckMissingFiles { it.id != "b" }
         ui.setContent { YorushikaApp(controller, {}, {}) }
+        ui.dismissStartupIntro()
         ui.onNodeWithTag("home_search").performClick()
         ui.onNodeWithTag("global_query").performTextInput("piano")
         ui.waitUntil(5000) { ui.onAllNodesWithText("Piano B").fetchSemanticsNodes().isNotEmpty() }
@@ -50,6 +51,7 @@ class Wave3UiTest {
     @Test
     fun defaultQuoteOpensCreationAndLongPressPreviewsWithoutNavigating() {
         ui.setContent { YorushikaApp(controller, {}, {}) }
+        ui.dismissStartupIntro()
         val home = ui.onNodeWithTag("screen_home")
         home.performScrollToNode(hasTestTag("home_release_second-person"))
         ui.onNodeWithTag("home_release_second-person").performTouchInput { longClick() }
@@ -67,6 +69,7 @@ class Wave3UiTest {
         controller.selectTab(AppTab.LIBRARY)
         controller.setThemePreset(ThemePreset.PAPER_LIGHT)
         ui.setContent { YorushikaApp(controller, {}, {}) }
+        ui.dismissStartupIntro()
         ui.onNodeWithTag("library_search_input").performTextInput("Piano")
         ui.onNodeWithTag("library_manage").performClick()
         ui.onNodeWithText("全选").performClick()
