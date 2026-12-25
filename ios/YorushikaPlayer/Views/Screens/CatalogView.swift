@@ -32,24 +32,18 @@ struct CatalogView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 8) {
-                        Text(strings.catalogTitle)
-                            .font(.system(.title3).weight(.bold))
-                            .foregroundStyle(palette.text)
-                            .lineLimit(1)
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { store.catalogViewMode },
-                            set: { store.setCatalogViewMode($0) }
-                        )) {
-                            Text(strings.viewList).tag(CatalogViewMode.list)
-                            Text(strings.viewBookshelf).tag(CatalogViewMode.bookshelf)
-                            Text(strings.viewTimeline).tag(CatalogViewMode.timeline)
+                    // 第一行：大标题 + 数量小标，右侧紧凑「同步目录」小按钮（对齐 Android 极简顶栏）
+                    HStack(alignment: .center, spacing: 8) {
+                        HStack(alignment: .lastTextBaseline, spacing: 6) {
+                            Text(strings.catalogTitle)
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(palette.text)
+                                .lineLimit(1)
+                            Text("\(visible.count)")
+                                .font(.caption)
+                                .foregroundStyle(palette.muted.opacity(0.72))
                         }
-                        .pickerStyle(.segmented)
-                        .frame(width: 170)
-
-                        // 作品页右上角紧凑的在线目录同步按钮
+                        Spacer()
                         Button {
                             guard !syncingCatalog else { return }
                             syncingCatalog = true
@@ -70,11 +64,11 @@ struct CatalogView: View {
                                         .controlSize(.small)
                                 } else {
                                     Image(systemName: "arrow.triangle.2.circlepath")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(palette.muted)
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(palette.muted.opacity(0.85))
                                 }
                             }
-                            .frame(width: 28, height: 28)
+                            .frame(width: 32, height: 32)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("同步在线作品目录")
@@ -88,41 +82,55 @@ struct CatalogView: View {
                             .foregroundStyle(palette.muted.opacity(0.8))
                     }
 
-                    // Category chips (7 categories + Favorites filter)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(ReleaseCategory.allCases) { category in
-                                let selected = store.catalogCategory == category
-                                Button {
-                                    store.catalogCategory = category
-                                } label: {
-                                    Text(strings.label(for: category))
-                                        .font(.caption.weight(.medium))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(selected ? palette.primary : palette.surface)
-                                        .foregroundStyle(selected ? palette.onPrimary : palette.text)
-                                        .clipShape(Capsule())
+                    // 第二行：左侧无边框下划线分类 Tab，右侧轻量图标（视图切换与收藏筛选）
+                    VStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 18) {
+                                    ForEach(ReleaseCategory.allCases) { category in
+                                        let selected = store.catalogCategory == category
+                                        Button {
+                                            withAnimation(.easeInOut(duration: 0.16)) { store.catalogCategory = category }
+                                        } label: {
+                                            VStack(spacing: 0) {
+                                                Text(strings.label(for: category))
+                                                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                                                    .foregroundStyle(selected ? palette.text : palette.muted.opacity(0.8))
+                                                    .padding(.vertical, 8)
+                                                RoundedRectangle(cornerRadius: 1)
+                                                    .fill(selected ? palette.primary : .clear)
+                                                    .frame(width: selected ? 20 : 0, height: 2)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
-                                .buttonStyle(.plain)
                             }
                             Button {
                                 store.toggleCatalogFavoritesOnly()
                             } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: store.catalogFavoritesOnly ? "heart.fill" : "heart")
-                                        .font(.caption2)
-                                    Text("\(strings.favoriteReleasesOnly) (\(store.favoriteReleaseIds.count))")
-                                        .font(.caption.weight(.medium))
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(store.catalogFavoritesOnly ? palette.primary : palette.surface)
-                                .foregroundStyle(store.catalogFavoritesOnly ? palette.onPrimary : palette.text)
-                                .clipShape(Capsule())
+                                Image(systemName: store.catalogFavoritesOnly ? "heart.fill" : "heart")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(store.catalogFavoritesOnly ? palette.primary : palette.muted)
+                                    .frame(width: 30, height: 30)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(strings.favoriteReleasesOnly)
+
+                            Menu {
+                                Button(strings.viewList) { store.setCatalogViewMode(.list) }
+                                Button(strings.viewBookshelf) { store.setCatalogViewMode(.bookshelf) }
+                                Button(strings.viewTimeline) { store.setCatalogViewMode(.timeline) }
+                            } label: {
+                                Image(systemName: store.catalogViewMode == .bookshelf ? "books.vertical" : (store.catalogViewMode == .timeline ? "calendar" : "list.bullet"))
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(palette.muted)
+                                    .frame(width: 30, height: 30)
+                            }
+                            .accessibilityLabel("切换视图")
                         }
+                        Divider()
+                            .overlay(palette.outline.opacity(0.35))
                     }
 
                     if store.catalogCategory == .other {

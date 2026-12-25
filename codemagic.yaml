@@ -38,7 +38,7 @@ workflows:
           mkdir -p dist/Payload
           cp -R build/Build/Products/Release-iphoneos/YorushikaPlayer.app dist/Payload/
           cd dist
-          zip -r ../YorushikaPlayer-unsigned.ipa Payload
+          zip -ry ../YorushikaPlayer-unsigned.ipa Payload
           ls -lh ../YorushikaPlayer-unsigned.ipa
     artifacts:
       - ios/YorushikaPlayer-unsigned.ipa

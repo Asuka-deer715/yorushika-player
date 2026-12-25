@@ -1,24 +1,36 @@
 import CoreText
 import SwiftUI
+import UIKit
 
 @main
 struct YorushikaPlayerApp: App {
     @State private var store = YorushikaAppStore()
 
-    init() {
-        // 启动时显式注册内嵌源流明朝/源云明朝字体（兼容 folder reference 子目录结构）
-        for name in ["gen_ryu_min_bold", "gen_wan_min_regular"] {
-            let url = Bundle.main.url(forResource: name, withExtension: "otf", subdirectory: "Resources/fonts")
-                ?? Bundle.main.url(forResource: name, withExtension: "otf", subdirectory: "fonts")
-            if let url {
-                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-            }
-        }
-    }
-
     var body: some Scene {
         WindowGroup {
             RootShellView(store: store)
+                // 首帧呈现后再低优先级按需注册内嵌明朝字体，避免 LiveContainer 共享进程启动瞬间映射 39MB 字体触发 OOM/闪退
+                .task(priority: .utility) {
+                    await registerBundledFontsIfNeeded()
+                }
+        }
+    }
+
+    @MainActor
+    private func registerBundledFontsIfNeeded() async {
+        // 仅在宿主进程尚未注册对应字体时才执行，避免重复注册
+        let fontMap: [(resource: String, postScript: String)] = [
+            ("gen_ryu_min_bold", "GenRyuMin2TW-B"),
+            ("gen_wan_min_regular", "GenWanMin2TW-R"),
+        ]
+        for entry in fontMap where UIFont(name: entry.postScript, size: 12) == nil {
+            guard let url = Bundle.main.url(forResource: entry.resource, withExtension: "otf", subdirectory: "Resources/fonts")
+                ?? Bundle.main.url(forResource: entry.resource, withExtension: "otf", subdirectory: "fonts")
+            else { continue }
+            await Task.detached(priority: .background) {
+                var cfError: Unmanaged<CFError>?
+                _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &cfError)
+            }.value
         }
     }
 }

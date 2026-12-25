@@ -212,19 +212,20 @@ struct NowPlayingView: View {
                     volumeBarIfVisible()
                     transportBlock()
                 } else {
+                    if !store.showLyrics { Spacer(minLength: 0) }
                     SquareCoverImage(
                         assetName: release?.coverAssetName,
-                        size: store.showLyrics ? 176 : 280,
+                        size: store.showLyrics ? 176 : 292,
                         coverUrl: (track?.coverUrl.isEmpty == false) ? track?.coverUrl : release?.coverUrl
                     )
-                        .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .shadow(color: .black.opacity(0.14), radius: store.showLyrics ? 10 : 18, y: store.showLyrics ? 4 : 8)
 
+                    if !store.showLyrics { Spacer(minLength: 0) }
                     trackHeader(track: track)
 
                     if store.showLyrics {
                         centeredLyricsPanel(lyrics: lyrics, activeIndex: activeIndex, track: track, full: false)
-                    } else {
-                        Spacer(minLength: 0)
                     }
 
                     volumeBarIfVisible()
