@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.CatalogUpdatesSync
-import com.yorushika.player.core.ReleaseChecker
+import com.yorushika.player.online.ReleaseChecker
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
