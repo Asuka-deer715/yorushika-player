@@ -448,6 +448,7 @@ class PlayerController(
 
     fun searchVideos(platform:OnlinePlatform,query:String)=onlineMusicService.searchVideos(platform,query)
     fun resolveVideo(video:com.yorushika.player.online.OnlineVideo)=onlineMusicService.resolveVideo(video)
+    fun resolveVideoDetailed(video:com.yorushika.player.online.OnlineVideo)=onlineMusicService.resolveVideoDetailed(video)
     private val _room = MutableStateFlow(RoomState())
     val room = _room.asStateFlow()
     private val _roomTracks = MutableStateFlow<Map<String, OnlineTrack>>(emptyMap())

@@ -69,6 +69,7 @@ interface OnlineMusicService {
     fun fetchNeteaseTracks(ids: List<String>): List<OnlineTrack> = ids.mapNotNull { fetchSingleTrack(OnlinePlatform.NETEASE, it) }
     fun searchVideos(platform:OnlinePlatform,query:String):List<OnlineVideo> = emptyList()
     fun resolveVideo(video:OnlineVideo):String? = null
+    fun resolveVideoDetailed(video:OnlineVideo):VideoResolveResult = VideoResolveResult(resolveVideo(video))
     fun togetherRequest(action:String, data:JSONObject): JSONObject? = null
     fun verifyNeteaseAccount(): NeteaseAccountProfile? = null
     fun verifyAccountStatus(platform: OnlinePlatform): AccountVerificationResult? = null
@@ -347,61 +348,177 @@ class MultiPlatformOnlineMusicService(
         }
     }
 
-    override fun searchVideos(platform:OnlinePlatform,query:String):List<OnlineVideo> {
-        val cookie=credentialStore.loadCookie(platform)
-        val base=credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
-        val q=URLEncoder.encode(query,"UTF-8")
-        val headers=mapOf("Cookie" to cookie,"User-Agent" to DESKTOP_UA)
-        val body=when(platform){
-            OnlinePlatform.NETEASE -> if(base.isNotBlank())httpGet("$base/cloudsearch?keywords=$q&type=1004&limit=20",headers)
-                else eapiPost("/api/search/get",JSONObject().put("s",query).put("type",1004).put("limit",20).put("offset",0),cookie)
-            OnlinePlatform.QQ -> if(base.isNotBlank())httpGet("$base/search?key=$q&type=12&pageSize=20",headers)else {
-                val request=JSONObject().put("comm",JSONObject().put("ct",19).put("cv",1859)).put("req",
-                    JSONObject().put("module","music.search.SearchCgiService").put("method","DoSearchForQQMusicDesktop")
-                        .put("param",JSONObject().put("grp",1).put("num_per_page",20).put("page_num",1).put("query",query).put("search_type",4)))
-                httpGet("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+URLEncoder.encode(request.toString(),"UTF-8"),headers+("Referer" to "https://y.qq.com/"))
+    override fun searchVideos(platform: OnlinePlatform, query: String): List<OnlineVideo> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return emptyList()
+        val cookie = credentialStore.loadCookie(platform)
+        val base = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl.orEmpty()
+        val q = URLEncoder.encode(clean, "UTF-8")
+        val headers = mapOf("Cookie" to cookie, "User-Agent" to DESKTOP_UA)
+        val body = when (platform) {
+            OnlinePlatform.NETEASE -> if (base.isNotBlank()) {
+                httpGet("$base/cloudsearch?keywords=$q&type=1004&limit=20", headers)
+            } else {
+                eapiPost("/api/search/get", JSONObject().put("s", clean).put("type", 1004).put("limit", 20).put("offset", 0), cookie)
+                    ?: httpGet("https://music.163.com/api/search/get?type=1004&limit=20&s=$q", headers + ("Referer" to "https://music.163.com/"))
             }
-            OnlinePlatform.KUGOU -> if(base.isNotBlank())httpGet("$base/search?keywords=$q&type=mv&pagesize=20",headers)else null
+            OnlinePlatform.QQ -> if (base.isNotBlank()) {
+                httpGet("$base/search?key=$q&type=12&pageSize=20", headers)
+            } else {
+                val uin = extractCookieValue(cookie, "uin").removePrefix("o").ifBlank { "0" }
+                val request = JSONObject()
+                    .put("comm", JSONObject().put("ct", 19).put("cv", 1859).put("uin", uin.toLongOrNull() ?: 0))
+                    .put(
+                        "req",
+                        JSONObject()
+                            .put("module", "music.search.SearchCgiService")
+                            .put("method", "DoSearchForQQMusicDesktop")
+                            .put("param", JSONObject().put("grp", 1).put("num_per_page", 20).put("page_num", 1).put("query", clean).put("search_type", 4)),
+                    )
+                val qqHeaders = headers + ("Referer" to "https://y.qq.com/")
+                httpGet("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + URLEncoder.encode(request.toString(), "UTF-8"), qqHeaders)
+                    ?: httpPost("https://u.y.qq.com/cgi-bin/musicu.fcg", request.toString(), qqHeaders + ("Content-Type" to "application/json"))
+            }
+            OnlinePlatform.KUGOU -> if (base.isNotBlank()) {
+                httpGet("$base/search?keywords=$q&type=mv&pagesize=20", headers)
+            } else {
+                // 直连酷狗公开 MV 检索接口（mobilecdn 仅 HTTP 证书匹配，与项目现有用户信息/歌单接口保持一致）
+                httpGet(
+                    "http://mobilecdn.kugou.com/api/v3/search/mv?format=json&keyword=$q&page=1&pagesize=20",
+                    headers + ("Referer" to "https://www.kugou.com/"),
+                )
+            }
         } ?: return emptyList()
-        return VideoWire.parse(platform,body)
+        return VideoWire.parse(platform, body)
     }
-    override fun resolveVideo(video:OnlineVideo):String? {
-        val cookie=credentialStore.loadCookie(video.platform)
-        val base=credentialStore.loadAccountStates()[video.platform]?.customApiBaseUrl.orEmpty()
-        val id=video.remoteId
-        if(!VideoWire.validId(video.platform,id))return null
-        val headers=mapOf("Cookie" to cookie,"User-Agent" to DESKTOP_UA)
-        return when(video.platform){
+
+    override fun resolveVideo(video: OnlineVideo): String? = resolveVideoDetailed(video).url
+
+    override fun resolveVideoDetailed(video: OnlineVideo): VideoResolveResult {
+        val cookie = credentialStore.loadCookie(video.platform)
+        val base = credentialStore.loadAccountStates()[video.platform]?.customApiBaseUrl.orEmpty()
+        val id = video.remoteId
+        if (!VideoWire.validId(video.platform, id)) {
+            return VideoResolveResult(errorMessage = "无效的 MV 编号")
+        }
+        val headers = mapOf("Cookie" to cookie, "User-Agent" to DESKTOP_UA)
+        return when (video.platform) {
             OnlinePlatform.NETEASE -> {
                 if (base.isNotBlank()) {
-                    VideoWire.stream(video.platform, httpGet("$base/mv/url?id=$id&r=720", headers), id)
+                    var lastErr: String? = null
+                    for (res in listOf(720, 480, 240)) {
+                        val raw = httpGet("$base/mv/url?id=$id&r=$res", headers)
+                        val url = VideoWire.stream(video.platform, raw, id)
+                        if (url != null) return VideoResolveResult(url = url)
+                        lastErr = VideoWire.extractErrorReason(video.platform, raw, id) ?: lastErr
+                    }
+                    VideoResolveResult(errorMessage = lastErr ?: "网易云未返回可播放的 MV 地址")
                 } else {
-                    // 依次尝试 720 / 480 / 240 清晰度；若明确返回版权限制（code=-125）则立即停止
-                    var resolved: String? = null
+                    var lastErr: String? = null
+                    var copyrightBlocked = false
+                    // 优先 eapi 依次尝试 720/480/240，遇到版权限制 -125 立即停止并保留真实原因
                     for (res in listOf(720, 480, 240)) {
                         val raw = eapiPost("/api/song/enhance/play/mv/url", JSONObject().put("id", id).put("r", res), cookie)
                         val streamUrl = VideoWire.stream(video.platform, raw, id)
-                        if (streamUrl != null) {
-                            resolved = streamUrl
-                            break
-                        }
+                        if (streamUrl != null) return VideoResolveResult(url = streamUrl)
+                        lastErr = VideoWire.extractErrorReason(video.platform, raw, id) ?: lastErr
                         val blocked = runCatching {
                             JSONObject(raw ?: return@runCatching false).optJSONObject("data")?.optInt("code", 0) == -125
                         }.getOrDefault(false)
-                        if (blocked) break
+                        if (blocked) {
+                            copyrightBlocked = true
+                            break
+                        }
                     }
-                    resolved
+                    // 非版权封禁时回退到公开 /api/mv/detail?type=mp4 读取 brs 画质列表
+                    if (!copyrightBlocked) {
+                        val detailRaw = httpGet(
+                            "https://music.163.com/api/mv/detail?id=$id&type=mp4",
+                            headers + ("Referer" to "https://music.163.com/"),
+                        )
+                        val detailUrl = VideoWire.stream(video.platform, detailRaw, id)
+                        if (detailUrl != null) return VideoResolveResult(url = detailUrl)
+                        lastErr = VideoWire.extractErrorReason(video.platform, detailRaw, id) ?: lastErr
+                    }
+                    VideoResolveResult(errorMessage = lastErr ?: "网易云暂无可用 MV 直链（可能受版权或地区限制）")
                 }
             }
-            OnlinePlatform.QQ -> if(base.isNotBlank())VideoWire.stream(video.platform,httpGet("$base/mv/url?vid=$id",headers),id)else{
-                val req=JSONObject().put("comm",JSONObject().put("ct",19).put("cv",1859).put("uin",extractCookieValue(cookie,"uin").removePrefix("o")))
-                    .put("req",JSONObject().put("module","music.stream.MvUrlProxy").put("method","GetMvUrls")
-                        .put("param",JSONObject().put("vids",JSONArray().put(id)).put("request_type",10003).put("guid",System.currentTimeMillis().toString())))
-                VideoWire.stream(video.platform,httpGet("https://u.y.qq.com/cgi-bin/musicu.fcg?data="+URLEncoder.encode(req.toString(),"UTF-8"),headers+("Referer" to "https://y.qq.com/")),id)
+            OnlinePlatform.QQ -> {
+                if (base.isNotBlank()) {
+                    val raw = httpGet("$base/mv/url?vid=$id", headers)
+                    val url = VideoWire.stream(video.platform, raw, id)
+                    if (url != null) VideoResolveResult(url = url)
+                    else VideoResolveResult(errorMessage = VideoWire.extractErrorReason(video.platform, raw, id) ?: "QQ 音乐未返回有权限的完整 MV 地址")
+                } else {
+                    val uin = extractCookieValue(cookie, "uin").removePrefix("o").ifBlank { "0" }
+                    val qqHeaders = headers + ("Referer" to "https://y.qq.com/")
+                    val guid = System.currentTimeMillis().toString()
+                    val payloads = listOf(
+                        JSONObject()
+                            .put("comm", JSONObject().put("ct", 24).put("cv", 4747474).put("uin", uin).put("format", "json"))
+                            .put(
+                                "req",
+                                JSONObject()
+                                    .put("module", "music.stream.MvUrlProxy")
+                                    .put("method", "GetMvUrls")
+                                    .put("param", JSONObject().put("vids", JSONArray().put(id)).put("request_type", 10003).put("guid", guid)),
+                            ),
+                        JSONObject()
+                            .put("comm", JSONObject().put("ct", 24).put("cv", 4747474).put("uin", uin).put("format", "json"))
+                            .put(
+                                "mvUrl",
+                                JSONObject()
+                                    .put("module", "gosrf.Stream.MvUrlProxy")
+                                    .put("method", "GetMvUrls")
+                                    .put(
+                                        "param",
+                                        JSONObject()
+                                            .put("vids", JSONArray().put(id))
+                                            .put("request_type", 10003)
+                                            .put("addrtype", 3)
+                                            .put("format", 264)
+                                            .put("maxFiletype", 60)
+                                            .put("guid", guid),
+                                    ),
+                            ),
+                    )
+                    var lastErr: String? = video.unavailableReason
+                    for (req in payloads) {
+                        val raw = httpPost("https://u.y.qq.com/cgi-bin/musicu.fcg", req.toString(), qqHeaders + ("Content-Type" to "application/json"))
+                            ?: httpGet("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + URLEncoder.encode(req.toString(), "UTF-8"), qqHeaders)
+                        val url = VideoWire.stream(video.platform, raw, id)
+                        if (url != null) return VideoResolveResult(url = url)
+                        lastErr = VideoWire.extractErrorReason(video.platform, raw, id) ?: lastErr
+                    }
+                    VideoResolveResult(errorMessage = lastErr ?: "QQ 音乐暂无可用 MV 直链（可尝试登录后或切换平台重试）")
+                }
             }
             OnlinePlatform.KUGOU -> {
-                if(base.isBlank()||!VideoWire.kugouPermitted(httpGet("$base/video_privilege?hash=$id",headers),id))null
-                else VideoWire.stream(video.platform,httpGet("$base/video_url?hash=$id",headers),id)
+                if (base.isNotBlank()) {
+                    val permRaw = httpGet("$base/video_privilege?hash=$id", headers)
+                    if (!VideoWire.kugouPermitted(permRaw, id)) {
+                        return VideoResolveResult(errorMessage = VideoWire.extractErrorReason(video.platform, permRaw, id) ?: "酷狗未确认该 MV 的免费完整播放权限")
+                    }
+                    val urlRaw = httpGet("$base/video_url?hash=$id", headers)
+                    val url = VideoWire.stream(video.platform, urlRaw, id)
+                    if (url != null) VideoResolveResult(url = url)
+                    else VideoResolveResult(errorMessage = VideoWire.extractErrorReason(video.platform, urlRaw, id) ?: "酷狗未返回可播放的 MV 地址")
+                } else {
+                    val kgHeaders = headers + ("Referer" to "https://www.kugou.com/")
+                    val mvKey = md5Hex(id + "kugoumvcloud")
+                    val endpoints = listOf(
+                        "http://m.kugou.com/app/i/mv.php?cmd=100&hash=$id&ismp3=0&ext=mp4",
+                        "http://trackermv.kugou.com/interface/index/cmd=100&hash=$id&key=$mvKey&pid=6&ext=mp4&ismp3=0",
+                    )
+                    var lastErr: String? = null
+                    for (endpoint in endpoints) {
+                        val raw = httpGet(endpoint, kgHeaders)
+                        val url = VideoWire.stream(video.platform, raw, id)
+                        if (url != null) return VideoResolveResult(url = url)
+                        lastErr = VideoWire.extractErrorReason(video.platform, raw, id) ?: lastErr
+                    }
+                    VideoResolveResult(errorMessage = lastErr ?: "酷狗暂无可用 MV 直链（受权限限制或需配置自定义 API）")
+                }
             }
         }
     }

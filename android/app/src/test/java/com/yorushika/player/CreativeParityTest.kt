@@ -82,10 +82,24 @@ class CreativeParityTest {
         assertEquals(CreativeState(),CreativeState.decode("{}"))
     }
     @Test fun officialVideoPermissionAndUrl(){
-        val result=VideoWire.parse(OnlinePlatform.NETEASE,"""{"result":{"mvs":[{"id":123,"name":"MV","artistName":"Band"}]}}""")
+        val result=VideoWire.parse(OnlinePlatform.NETEASE,"""{"result":{"mvs":[{"id":123,"name":"MV","artistName":"Band","duration":199000}]}}""")
         assertEquals("123",result.single().remoteId)
-        assertEquals("https://v.music.126.net/a.mp4",VideoWire.stream(OnlinePlatform.NETEASE,"""{"code":200,"data":{"url":"https://v.music.126.net/a.mp4"}}""","123"))
+        assertEquals(199,result.single().durationSeconds)
+        assertEquals("https://v.music.126.net/a.mp4",VideoWire.stream(OnlinePlatform.NETEASE,"""{"code":200,"data":{"url":"http://v.music.126.net/a.mp4"}}""","123"))
+        assertEquals("https://vodkgeyttp8.vod.126.net/720.mp4",VideoWire.stream(OnlinePlatform.NETEASE,"""{"code":200,"data":{"brs":{"480":"http://vodkgeyttp8.vod.126.net/480.mp4","720":"http://vodkgeyttp8.vod.126.net/720.mp4"}}}""","123"))
+        assertEquals("版权方要求，当前资源暂时无法使用",VideoWire.extractErrorReason(OnlinePlatform.NETEASE,"""{"code":200,"data":{"code":-125,"msg":"版权方要求，当前资源暂时无法使用"}}""","123"))
         assertNull(VideoWire.stream(OnlinePlatform.NETEASE,"""{"code":200,"data":{"url":"https://music.126.net.evil.test/a.mp4"}}""","123"))
+        // QQ：url 为裸域名或空数组时必须跳过并回退到带完整路径的 freeflow_url（优先 https），兼容 mvUrl 节点与地区受限错误码
+        val qqList=VideoWire.parse(OnlinePlatform.QQ,"""{"req":{"data":{"body":{"mv":{"list":[{"v_id":"q001","mv_name":"晴る","singer_list":[{"name":"ヨルシカ"}],"uploader_uin":"0","notplay":1,"msg":"当前国家或地区暂不支持播放"}]}}}}}""")
+        assertEquals("当前国家或地区暂不支持播放",qqList.single().unavailableReason)
+        assertEquals("https://mv.music.tc.qq.com/mv.mp4",VideoWire.stream(OnlinePlatform.QQ,"""{"mvUrl":{"code":0,"data":{"q001":{"mp4":[{"code":0,"filetype":20,"url":["http://mv6.music.tc.qq.com/","https://mv.music.tc.qq.com/"],"freeflow_url":["http://mv6.music.tc.qq.com/mv.mp4","https://mv.music.tc.qq.com/mv.mp4"]}]}}}}""","q001"))
+        assertTrue(VideoWire.extractErrorReason(OnlinePlatform.QQ,"""{"req":{"code":0,"data":{"q001":{"mp4":[{"code":2000,"url":[]}]}}}}""","q001")!!.contains("版权"))
+        // 酷狗：支持 mobilecdn data.info 检索格式与 mv.php mvdata 直链格式
+        val kgHash="0123456789abcdef0123456789abcdef"
+        val kgList=VideoWire.parse(OnlinePlatform.KUGOU,"""{"status":1,"data":{"info":[{"hash":"$kgHash","filename":"晴る","singername":"ヨルシカ","duration":276}]}}""")
+        assertEquals(kgHash,kgList.single().remoteId)
+        assertEquals("https://mvcdn.kugou.com/sq.mp4",VideoWire.stream(OnlinePlatform.KUGOU,"""{"status":1,"mvdata":{"le":{"downurl":"https://mvcdn.kugou.com/le.mp4"},"sq":{"downurl":"https://mvcdn.kugou.com/sq.mp4"}}}""",kgHash))
+        assertTrue(VideoWire.extractErrorReason(OnlinePlatform.KUGOU,"""{"status":1,"privilege":5,"mvdata":{"sq":{}}}""",kgHash)!!.contains("privilege=5"))
         assertFalse(VideoWire.kugouPermitted("""{"status":1,"data":[{"hash":"a","status":1,"fail_process":0,"pay_type":1,"privilege":0}]}""","a"))
     }
     @Test fun roomProjectionAndInvitation(){
