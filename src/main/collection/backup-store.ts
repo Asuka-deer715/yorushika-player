@@ -122,6 +122,28 @@ export class BackupStore {
     const result:Mapping={selected:root,missing:0,files:[]};
     const lookup=this.db.prepare('SELECT id,kind,path FROM media WHERE path COLLATE NOCASE IN (?,?,?)');
     const old=this.db.prepare('SELECT path,kind FROM media WHERE id=?');
+    // Windows may return a long path from fs.promises.realpath even when the
+    // library already stores its 8.3 alias. A lexical SQL lookup cannot match
+    // those strings. Build a canonical index once, only on a direct miss; never
+    // probe UNC paths or equate different files based on a normalized name.
+    type ExistingFile = {id:string;kind:string;path:string};
+    let canonical:Map<string,ExistingFile[]>|undefined;
+    const canonicalCandidates=async(path:string)=>{
+      if(!canonical){
+        canonical=new Map();
+        const existing=this.db.prepare('SELECT id,kind,path FROM media').all() as ExistingFile[];
+        for(const entry of existing){
+          if(!isAbsolute(entry.path)||/^[/\\]{2}/.test(entry.path))continue;
+          try{
+            const resolved=await realpath(entry.path);
+            if(/^[/\\]{2}/.test(resolved))continue;
+            const matches=canonical.get(resolved)??[];
+            matches.push(entry);canonical.set(resolved,matches);
+          }catch{/* Offline paths are not evidence of identity. */}
+        }
+      }
+      return canonical.get(path)??[];
+    };
     for(const file of rows){
       const path=await localFile(root,file);
       if(!path){result.missing++;continue;}
@@ -129,6 +151,9 @@ export class BackupStore {
       let direct=candidates.find(entry=>entry.path===path);
       if(!direct)for(const entry of candidates){
         if(await sameFile(path,String(entry.path))){direct=entry;break;}
+      }
+      if(!direct)for(const entry of await canonicalCandidates(path)){
+        if(await sameFile(path,entry.path)){direct=entry;break;}
       }
       const previous=old.get(file.id);
       if(direct){

@@ -198,6 +198,23 @@ test('SQL abort rolls back media, lists, favorites, offsets and renderer writes'
   assert.deepEqual([...local.data],[['desktop-theme','charcoal']]);
 });
 
+test('existing media through an alternate directory spelling keeps its ID and references',async t=>{
+  const {dest,dir,root,raw,a}=fixture(t);
+  const alias=join(dir,'alternate-root');
+  symlinkSync(root,alias,process.platform==='win32'?'junction':'dir');
+  const path=join(alias,'夏草','カトレア.flac');
+  dest.library.add(path,'existing title','audio');
+  const [existing]=dest.library.list();
+  const preview=dest.backup.open(raw);
+  await dest.backup.map(preview.token,0,root);
+  const settings=await dest.backup.prepare(preview.token);
+  dest.backup.commit(preview.token);
+  assert.equal(dest.library.list().length,2);
+  assert.equal(dest.library.get(existing.id).path,path);
+  assert.equal(dest.library.list().some(row=>row.id===a.id),false);
+  assert.equal(JSON.parse(settings['lyric-bookmarks'])[0].id,existing.id);
+  assert.equal(dest.store.likedTracks().filter(x=>x.id===existing.id).length,1);
+});
 test('same library moves disconnected paths without overwriting playlist edits',async t=>{
   const {raw,source,dir,root,a,p,file}=fixture(t);
   source.db.prepare('UPDATE media SET path=?||id').run(join(dir,'nonexistent'));
@@ -206,7 +223,7 @@ test('same library moves disconnected paths without overwriting playlist edits',
   await source.backup.map(token,0,root);
   await source.backup.prepare(token);
   source.backup.commit(token);
-  assert.equal(source.library.get(a.id).path,realpathSync(file));
+  assert.equal(source.library.get(a.id).path,realpathSync.native(file));
   assert.equal(source.store.playlists()[0].name,'Kept');
   assert.deepEqual(source.store.playlists()[0].mediaIds,[p.mediaIds[2],p.mediaIds[1],p.mediaIds[0]]);
 });
