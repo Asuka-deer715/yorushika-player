@@ -13,6 +13,11 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: YorushikaPlayer
+        excludes:
+          - Resources
+      - path: YorushikaPlayer/Resources
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: YorushikaCore
     settings:

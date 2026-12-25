@@ -16,6 +16,8 @@ struct ImmersiveView: View {
     @State private var fireworks=0
     @State private var picks:[PhotosPickerItem]=[]
     @State private var showChapters=false
+    @State private var hanabiAssets: HanabiBundleAssets?
+    @State private var showHud = true
     private var chapter:String?{MoonChapters.titles.first{CatalogData.sameSongTitle(store.currentTrack?.title ?? "",$0)}}
     private var photos:[String]{store.creative.filmPhotos ?? []}
     private var walked:Set<String>{store.creative.moonWalked ?? []}
@@ -86,11 +88,38 @@ struct ImmersiveView: View {
                         }
                     }
                     if scene==0{
+                        // 深夜电车：叠加真实夜云滚动、8x6 烟花帧图集与轻微晃动的车厢/吊环（对齐 Android / PC）
+                        let swayX = (reduced || store.creative.reduceMotion) ? 0.0 : sin(phase * .pi * 4.0) * 3.5
+                        let swayY = (reduced || store.creative.reduceMotion) ? 0.0 : cos(phase * .pi * 6.0) * 2.2
+                        let gripSway = (reduced || store.creative.reduceMotion) ? 0.0 : sin(phase * .pi * 4.0 + 0.5) * 4.5
                         ZStack{
-                            if windowVideo,let linked{TrainWindowPlayer(item:linked,store:store)}
+                            if windowVideo,let linked{
+                                TrainWindowPlayer(item:linked,store:store)
+                            } else if let assets = hanabiAssets {
+                                HanabiWindowScene(assets: assets, phase: phase, extraBursts: fireworks)
+                            }
                             Image("scene_train").resizable().scaledToFill()
+                                .offset(x: swayX, y: swayY)
                             Image("scene_train_grips").resizable().scaledToFill()
+                                .offset(x: swayX + gripSway, y: swayY * 0.6)
                         }.aspectRatio(1.6,contentMode:.fit).clipped()
+                    }
+                    if scene==2{
+                        // 原稿墨流：1:1 复刻 PC / Android 离线 WKWebView 渗墨长卷
+                        if InkflowWKWebView.locateHtmlURL() != nil {
+                            InkflowWKWebView(
+                                trackId: store.currentTrackId ?? "",
+                                title: store.currentTrack?.title ?? "",
+                                artist: store.currentTrack?.artist ?? "",
+                                durationMs: Int64(store.durationSeconds * 1000.0),
+                                positionMs: Int64(store.positionSeconds * 1000.0),
+                                isPlaying: store.isPlaying,
+                                lyrics: store.currentLyrics,
+                                accentHex: "#8E4C5C",
+                                onSeekTo: { ms in store.seek(to: Double(ms) / 1000.0) },
+                                onToggleHud: { showHud.toggle() }
+                            )
+                        }
                     }
                     if scene==3{
                         Image("scene_moon_girl").resizable().scaledToFit().frame(maxWidth:150,maxHeight:180)
@@ -115,7 +144,7 @@ struct ImmersiveView: View {
                     }else if scene==4{
                         let reveal=reduced || store.creative.reduceMotion ? 1.0:min(1,phase*1.8)
                         Text(String(line.prefix(Int(Double(line.count)*reveal)))).font(.title2).foregroundStyle(Color(hex:0xFFCC99))
-                    }else if scene != 0{
+                    }else if scene != 0 && !(scene == 2 && InkflowWKWebView.locateHtmlURL() != nil){
                         Text(scene==2 ? line.map(String.init).joined(separator:"\n"):line)
                             .foregroundStyle(scene==2 ? Color.black:.white).font(.title3).multilineTextAlignment(.center).padding(20)
                     }
@@ -155,6 +184,9 @@ struct ImmersiveView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(hex: 0x0E131B).ignoresSafeArea())
         .onAppear{
+            if hanabiAssets == nil {
+                hanabiAssets = HanabiBundleAssets.load()
+            }
             switch store.themePreset{
             case .makeinu:scene=1
             case .manuscript:scene=2
@@ -241,5 +273,88 @@ private struct TrainWindowPlayer:View {
         let time=player.currentTime().seconds
         if !time.isFinite || abs(time-store.positionSeconds)>1 {player.seek(to:CMTime(seconds:store.positionSeconds,preferredTimescale:600))}
         if store.isPlaying{player.play()}else{player.pause()}
+    }
+}
+
+/// 从 Bundle 加载与 Android / PC 一致的烟花精灵图集（8x6 = 48 帧，每格 128x128）与远近夜云贴图。
+private struct HanabiBundleAssets {
+    let sprites: [CGImage]
+    let cloudFar: UIImage?
+    let cloudNear: UIImage?
+
+    static func locate(_ name: String) -> URL? {
+        if let u = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "Resources/hanabi") {
+            return u
+        }
+        return Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "hanabi")
+    }
+
+    static func load() -> HanabiBundleAssets {
+        let names = ["hanabi-kamuro", "hanabi-sakura", "hanabi-cyan", "hanabi-rainbow", "hanabi-emerald"]
+        var loadedSprites: [CGImage] = []
+        for name in names {
+            if let url = locate(name),
+               let img = UIImage(contentsOfFile: url.path),
+               let cg = img.cgImage {
+                loadedSprites.append(cg)
+            }
+        }
+        let farImg = locate("night-clouds-far").flatMap { UIImage(contentsOfFile: $0.path) }
+        let nearImg = locate("night-clouds-near").flatMap { UIImage(contentsOfFile: $0.path) }
+        return HanabiBundleAssets(sprites: loadedSprites, cloudFar: farImg, cloudNear: nearImg)
+    }
+}
+
+/// 深夜电车窗外真实夜云 + 8x6 烟花图集渲染层（与 Android ImmersiveScreen 保持一致）。
+private struct HanabiWindowScene: View {
+    let assets: HanabiBundleAssets
+    let phase: Double
+    let extraBursts: Int
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                if let far = assets.cloudFar {
+                    let farShift = -CGFloat((phase * 0.5).truncatingRemainder(dividingBy: 1.0)) * w
+                    Image(uiImage: far).resizable().scaledToFill()
+                        .frame(width: w, height: h).offset(x: farShift).opacity(0.45)
+                    Image(uiImage: far).resizable().scaledToFill()
+                        .frame(width: w, height: h).offset(x: farShift + w).opacity(0.45)
+                }
+                if let near = assets.cloudNear {
+                    let nearShift = -CGFloat((phase * 1.1).truncatingRemainder(dividingBy: 1.0)) * w
+                    Image(uiImage: near).resizable().scaledToFill()
+                        .frame(width: w, height: h).offset(x: nearShift).opacity(0.55)
+                    Image(uiImage: near).resizable().scaledToFill()
+                        .frame(width: w, height: h).offset(x: nearShift + w).opacity(0.55)
+                }
+                if !assets.sprites.isEmpty {
+                    let shotCount = min(3, 1 + (extraBursts % 3))
+                    ForEach(0..<shotCount, id: \.self) { idx in
+                        let offsetPhase = (phase * 4.0 + Double(idx) * 0.37).truncatingRemainder(dividingBy: 1.0)
+                        let spriteIdx = (idx + extraBursts) % assets.sprites.count
+                        let sprite = assets.sprites[spriteIdx]
+                        let frameIdx = min(47, max(0, Int(offsetPhase * 48.0)))
+                        let col = frameIdx % 8
+                        let row = frameIdx / 8
+                        let cellRect = CGRect(x: col * 128, y: row * 128, width: 128, height: 128)
+                        if let frameCG = sprite.cropping(to: cellRect) {
+                            let fx = CGFloat(0.24 + Double(idx) * 0.28) * w
+                            let fy = CGFloat(0.26 + Double(idx % 2) * 0.14) * h
+                            let drawSize = h * 0.42
+                            Image(decorative: frameCG, scale: 1.0)
+                                .resizable()
+                                .frame(width: drawSize, height: drawSize)
+                                .blendMode(.screen)
+                                .position(x: fx, y: fy)
+                        }
+                    }
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
     }
 }
