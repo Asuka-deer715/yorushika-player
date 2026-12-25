@@ -8,6 +8,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.yorushika.player.R
 import java.io.ByteArrayInputStream
 
 /**
@@ -30,7 +31,11 @@ internal enum class OfflineRenderer(val entry: String, val files: Set<String>) {
     companion object {
         const val ORIGIN = "https://appassets.androidplatform.net"
         private const val HOST = "appassets.androidplatform.net"
-        private val sharedFonts = setOf("fonts/gen_ryu_min_bold.woff2", "fonts/gen_wan_min_regular.woff2")
+        // 复用 res/font 中的源流明朝/源云明朝 .otf，避免在 assets/fonts 再存一份 22MB 的 .woff2 重复副本
+        private val sharedFontRes = mapOf(
+            "fonts/gen_ryu_min_bold.otf" to R.font.gen_ryu_min_bold,
+            "fonts/gen_wan_min_regular.otf" to R.font.gen_wan_min_regular,
+        )
     }
 
     fun assetFor(uri: Uri): String? {
@@ -39,8 +44,10 @@ internal enum class OfflineRenderer(val entry: String, val files: Set<String>) {
         val path = uri.encodedPath ?: return null
         if (!path.startsWith("/assets/")) return null
         val asset = path.removePrefix("/assets/")
-        return asset.takeIf { it in files || it in sharedFonts }
+        return asset.takeIf { it in files || it in sharedFontRes }
     }
+
+    fun fontResFor(asset: String): Int? = sharedFontRes[asset]
 }
 
 private const val OFFLINE_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; " +
@@ -75,10 +82,15 @@ internal class OfflineRendererClient(
             asset.endsWith(".html") -> "text/html"
             asset.endsWith(".css") -> "text/css"
             asset.endsWith(".js") -> "application/javascript"
+            asset.endsWith(".otf") -> "font/otf"
             asset.endsWith(".woff2") -> "font/woff2"
             else -> return denied()
         }
-        val input = runCatching { context.assets.open(asset) }.getOrNull() ?: return denied()
+        val fontResId = renderer.fontResFor(asset)
+        val input = runCatching {
+            if (fontResId != null) context.resources.openRawResource(fontResId)
+            else context.assets.open(asset)
+        }.getOrNull() ?: return denied()
         return WebResourceResponse(type, if (type.startsWith("font/")) null else "UTF-8", 200, "OK",
             mapOf("Content-Security-Policy" to OFFLINE_CSP, "X-Content-Type-Options" to "nosniff"), input)
     }
