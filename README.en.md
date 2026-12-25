@@ -79,7 +79,7 @@ See [developer documentation](docs/developer/README.md) and the [contribution gu
 
 ## Assets and licensing
 
-The project as a whole is licensed under [GNU GPL v3.0 only (GPL-3.0-only)](LICENSE). Distributing modified versions requires compliance with the corresponding-source and notice obligations. Previously granted MIT permissions remain valid; the original notice is preserved in [LICENSE-MIT](LICENSE-MIT). Music, video, lyrics, artwork, trademarks, fonts and third-party components retain their respective licenses. Lyric cards integrate Lyrics 4U; its AGPL-3.0 text and separate authorization notice are retained in the [component notices](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt). See the [licensing notice](LICENSE-NOTICE.md) for details. This is an unofficial fan project, not affiliated with Yorushika or the music providers.
+The project as a whole is licensed under [GNU GPL v3.0 only (GPL-3.0-only)](LICENSE). Distributing modified versions requires compliance with the corresponding-source and notice obligations. Music, video, lyrics, artwork, trademarks, fonts and third-party components retain their respective licenses. Lyric cards integrate Lyrics 4U; its AGPL-3.0 text and separate authorization notice are retained in the [component notices](src/desktop/lyrics/card-generator/THIRD_PARTY_NOTICES.txt). See the [licensing notice](LICENSE-NOTICE.md) for details. This is an unofficial fan project, not affiliated with Yorushika or the music providers.
 
 ## Acknowledgments
 
