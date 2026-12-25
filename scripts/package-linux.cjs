@@ -87,7 +87,7 @@ if (ffmpeg) {
 fs.copyFileSync(path.join(root, 'dist/package.json'), path.join(app, 'dist/package.json'));
 fs.writeFileSync(
   path.join(app, 'package.json'),
-  JSON.stringify({ name: metadata.name, productName: 'Yorushika', version: metadata.version, main: metadata.main, type: 'module' }),
+  JSON.stringify({ name: metadata.name, productName: 'Yorushika', version: metadata.version, main: metadata.main, type: 'module', license: metadata.license }),
 );
 
 // Keep the approved visual assets in the application bundle when present.
@@ -106,6 +106,8 @@ if (hasFontCandidates) {
 
 fs.copyFileSync(path.join(root, 'src/desktop/assets/elma.png'), path.join(destination, 'yorushika-player.png'));
 fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'));
+// Preserve Electron's own LICENSE and keep project notices with the application.
+for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-NOTICE.md']) fs.copyFileSync(path.join(root, name), path.join(app, name));
 
 const launcherScript = `#!/usr/bin/env bash
 set -euo pipefail
