@@ -1,16 +1,16 @@
 GenRyu Min 2 JP Bold (源流明體)
 Upstream: https://github.com/ButTaiwan/genryu-font/tree/030cd4fa3dd6b0607c5e7f35f13977a2e0a10522
 Original file: otf/JP/GenRyuMin2JP-B.otf
-Git blob: 77973b5b3ddf0c4be5901d6bec890ca595089668
-Bundled file: gen_ryu_min_bold.woff2
+Upstream Git blob: 77973b5b3ddf0c4be5901d6bec890ca595089668
+Bundled file: gen_ryu_min_bold.otf
 
 GenWan Min 2 JP Regular (源雲明體)
 Upstream: https://github.com/ButTaiwan/genwan-font/tree/25e718615173a3b51099ecc9a6bf4fa558c03fbc
 Original file: otf/JP/GenWanMin2JP-R.otf
-Git blob: 58860d762c9998703053bce8c66ad7a5c99835f0
-Bundled file: gen_wan_min_regular.woff2
+Upstream Git blob: 58860d762c9998703053bce8c66ad7a5c99835f0
+Bundled file: gen_wan_min_regular.otf
 
 Both fonts are distributed under the SIL Open Font License 1.1 (OFL-1.1.txt),
-which is identical in the two upstream repositories. The files have been
-re-encoded in WOFF2 for the offline Android renderers, preserving the original
-font names, glyphs and character mappings. No online font loading is required.
+which is identical in the two upstream repositories. The bundled OTF resources
+are shared by the native UI and offline renderers; no duplicate WOFF2 copy or
+online font loading is required.

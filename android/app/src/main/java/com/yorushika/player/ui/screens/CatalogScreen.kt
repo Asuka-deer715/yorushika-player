@@ -474,7 +474,7 @@ private fun CatalogOverviewContent(
             modifier = Modifier.weight(1f),
         ) { (isOther, viewMode) ->
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag("catalog_release_list"),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(if (viewMode == CatalogViewMode.LIST && !isOther) 0.dp else 12.dp),
             ) {

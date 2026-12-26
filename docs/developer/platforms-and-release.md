@@ -4,7 +4,7 @@
 
 - **Windows**：已有正式 Release 安装包。覆盖升级前请完全退出播放器，包括托盘进程；安装和用户数据保留需要实机检查。
 - **Linux**：社区贡献的支持已合入主线，CI 会在 Ubuntu 上自动检查、构建应用目录并打包 `.tar.gz`、`.deb` 与 `.sha256` 校验文件，同时验证 `yorushika-player.sh` 与 `install-desktop.sh`（绝对路径桌面快捷方式安装/卸载）。默认使用系统原生标题栏（可用 `YORUSHIKA_LINUX_CUSTOM_TITLEBAR=1` 开启无边框），原生 GNOME 默认防托盘静默消失（可用 `YORUSHIKA_LINUX_FORCE_TRAY=1` 强制启用），无合成器 X11 出现透明浮窗黑底时可用 `YORUSHIKA_LINUX_OPAQUE_AUX=1` 回退。真实图形桌面、托盘、字幕渲染（依赖系统 `ffmpeg`）与在线播放仍需实机验证。
-- **macOS** 支持本地构建 Apple Silicon 与 Intel 版本。本分支使用临时签名供本机评审，尚未公证或发布。
+- **macOS** 支持本地构建 Apple Silicon 与 Intel 版本。自动发布的 Apple Silicon 安装包使用临时签名，未经 Apple 公证。
 
 ## macOS 本地试用
 
@@ -52,4 +52,6 @@ Windows 安装器仅维护 `scripts/installer.iss`。后续安装包首次安装
 
 按 [贡献指南的分支与发布流程](../../CONTRIBUTING.md#分支与发布) 从稳定主线建立发行分支，明确纳入范围，冻结后只做必要修复。对适用平台执行构建、单测、主题和音源门禁；验证干净安装、旧版覆盖升级、退出托盘、用户数据保留和必要的回退风险。先提供候选包，确认后对准确提交打版本标签；正式 Release 复用已验证的文件和校验值。
 
-各平台从同一版本提交构建并分别验证，成熟后可将对应资产放在同一 Release；未完成的平台不应宣称已经发布。CI 在 Windows、Linux 和 macOS 上运行检查，还会构建 Linux 应用目录，并在 macOS 上挂载 DMG、验证签名和离线播放。**不会自动发布各平台安装包**。Windows 现有更新器识别 `Yorushika-<版本>-setup.exe`，更改发布资产名称前需核对旧版兼容性。
+各平台从同一版本提交构建并分别验证，成熟后可将对应资产放在同一 Release；未完成的平台不应宣称已经发布。CI 在 Windows、Linux 和 macOS 上运行检查，还会构建 Linux 应用目录，并在 macOS 上挂载 DMG、验证签名和离线播放。Windows 现有更新器识别 `Yorushika-<版本>-setup.exe`，更改发布资产名称前需核对旧版兼容性。
+
+维护者在上游 GitHub 发布正式 Release 后，`Publish macOS release assets` 会从标签对应的提交打包。标签必须与 `package.json` 版本一致，例如 `v0.1.7`。通过 DMG 挂载、签名和离线播放验证后，工作流会附上 `Yorushika-<版本>-mac-arm64.dmg` 和 `.sha256`。发布包需要另装 FFmpeg 才能使用字幕提取和 B 站缓存合并。

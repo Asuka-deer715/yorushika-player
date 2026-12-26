@@ -252,7 +252,9 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             } else {
                 let data = try? JSONSerialization.data(withJSONObject: ["s": clean, "type": 1004, "limit": 20, "offset": 0])
                 let eapiRaw = await eapiPost(apiPath: "/api/search/get", payloadJson: data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}", cookie: cookie)
-                raw = eapiRaw ?? await fetchText("https://music.163.com/api/search/get?type=1004&limit=20&s=" + q, referer: "https://music.163.com/", cookie: cookie)
+                if let eapiRaw { raw = eapiRaw } else {
+                    raw = await fetchText("https://music.163.com/api/search/get?type=1004&limit=20&s=" + q, referer: "https://music.163.com/", cookie: cookie)
+                }
             }
         case .qq:
             if !base.isEmpty {
@@ -271,7 +273,9 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 if let data = try? JSONSerialization.data(withJSONObject: request), let jsonStr = String(data: data, encoding: .utf8) {
                     let encoded = jsonStr.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
                     let getRaw = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + encoded, referer: "https://y.qq.com/", cookie: cookie)
-                    raw = getRaw ?? await postJSON("https://u.y.qq.com/cgi-bin/musicu.fcg", body: jsonStr, referer: "https://y.qq.com/", cookie: cookie)
+                    if let getRaw { raw = getRaw } else {
+                        raw = await postJSON("https://u.y.qq.com/cgi-bin/musicu.fcg", body: jsonStr, referer: "https://y.qq.com/", cookie: cookie)
+                    }
                 } else {
                     raw = nil
                 }
@@ -356,8 +360,11 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
             for req in payloads {
                 guard let data = try? JSONSerialization.data(withJSONObject: req), let jsonStr = String(data: data, encoding: .utf8) else { continue }
                 let encoded = jsonStr.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-                let raw = await postJSON("https://u.y.qq.com/cgi-bin/musicu.fcg", body: jsonStr, referer: "https://y.qq.com/", cookie: cookie)
-                    ?? await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + encoded, referer: "https://y.qq.com/", cookie: cookie)
+                let firstResponse = await postJSON("https://u.y.qq.com/cgi-bin/musicu.fcg", body: jsonStr, referer: "https://y.qq.com/", cookie: cookie)
+                let raw: String?
+                if let firstResponse { raw = firstResponse } else {
+                    raw = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + encoded, referer: "https://y.qq.com/", cookie: cookie)
+                }
                 if let url = VideoWire.stream(.qq, raw, id: id) { return VideoResolveResult(url: url) }
                 lastErr = VideoWire.extractErrorReason(.qq, raw, id: id) ?? lastErr
             }

@@ -11,7 +11,7 @@ struct Lyrics4UCardWKWebView: UIViewRepresentable {
     let onHostError: () -> Void
 
     static func locateHtmlURL() -> URL? {
-        if let u = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Resources/card-generator") {
+        if let u = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "YorushikaAssets/card-generator") {
             return u
         }
         return Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "card-generator")

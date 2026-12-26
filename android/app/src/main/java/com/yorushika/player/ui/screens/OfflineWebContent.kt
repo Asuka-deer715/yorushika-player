@@ -23,7 +23,7 @@ internal enum class OfflineRenderer(val entry: String, val files: Set<String>) {
     ),
     INKFLOW(
         "scenes/inkflow.html",
-        setOf("scenes/inkflow.html", "scenes/inkflow-theme.css", "scenes/inkflow.bundle.js"),
+        setOf("scenes/inkflow.html", "scenes/inkflow-theme.css", "scenes/inkflow-mobile.js", "scenes/inkflow.bundle.js"),
     );
 
     val entryUrl: String get() = "$ORIGIN/assets/$entry"

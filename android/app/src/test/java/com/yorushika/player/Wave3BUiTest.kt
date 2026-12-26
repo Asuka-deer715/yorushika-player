@@ -51,6 +51,7 @@ class Wave3BUiTest {
     fun profileNameEditAndHomeCarouselToggle() {
         val c = makeController()
         ui.setContent { YorushikaApp(c, {}, {}) }
+        ui.dismissStartupIntro()
         ui.onNodeWithTag("home_cover_carousel").assertIsDisplayed()
         ui.onNodeWithTag("home_open_profile").performClick()
         ui.onNodeWithTag("screen_profile").assertIsDisplayed()
@@ -72,6 +73,7 @@ class Wave3BUiTest {
         c.openSecondary(SecondaryDestination.ONLINE)
         c.selectOnlinePlatform(OnlinePlatform.QQ)
         ui.setContent { YorushikaApp(c, {}, {}) }
+        ui.dismissStartupIntro()
 
         // Open QR modal and switch to WeChat QR mode
         ui.onNodeWithTag("online_qr_login_button").performClick()
@@ -94,6 +96,7 @@ class Wave3BUiTest {
         val c = makeController()
         c.openSecondary(SecondaryDestination.SEARCH)
         ui.setContent { YorushikaApp(c, {}, {}) }
+        ui.dismissStartupIntro()
         ui.onNodeWithTag("global_query").performTextInput("春泥棒")
         ui.waitUntil(5000) {
             ui.onAllNodesWithTag("global_save_link_netease:1811921555").fetchSemanticsNodes().isNotEmpty()

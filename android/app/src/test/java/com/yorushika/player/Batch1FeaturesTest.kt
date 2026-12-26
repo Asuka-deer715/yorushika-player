@@ -17,6 +17,7 @@ import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.OnlineLyricCandidate
 import com.yorushika.player.core.ReleaseCategory
+import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.core.ThemePreset
 import com.yorushika.player.data.InMemoryPlayerRepository
 import com.yorushika.player.data.SqlitePlayerRepository
@@ -151,6 +152,7 @@ class Batch1FeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // Open Story from Home
         composeRule.onNodeWithTag("home_open_story").performClick()
@@ -168,13 +170,17 @@ class Batch1FeaturesTest {
         composeRule.onNodeWithTag("gallery_back").performClick()
 
         // Open Bookmarks from Home
-        composeRule.onNodeWithTag("home_open_bookmarks").performClick()
+        composeRule.onNodeWithTag("screen_home").performScrollToNode(hasTestTag("home_open_bookmarks"))
+        composeRule.onNodeWithTag("home_open_bookmarks").assertIsDisplayed().performClick()
+        assertEquals(SecondaryDestination.BOOKMARKS, controller.state.value.secondaryDestination)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("screen_bookmarks").assertIsDisplayed()
         composeRule.onNodeWithTag("bookmarks_back").performClick()
 
         // Catalog category filter (n-buna)
         composeRule.onNodeWithTag("nav_catalog").performClick()
         composeRule.onNodeWithTag("catalog_cat_NBUNA").performClick()
+        composeRule.onNodeWithTag("catalog_release_list").performScrollToNode(hasTestTag("catalog_release_tsuki-wo-aruiteiru"))
         composeRule.onNodeWithText("月を歩いている").assertIsDisplayed()
     }
 
@@ -196,6 +202,7 @@ class Batch1FeaturesTest {
                 onRequestImportLyrics = {},
             )
         }
+        composeRule.dismissStartupIntro()
 
         // 2. Settings has no top-left back arrow
         composeRule.onNodeWithTag("nav_settings").performClick()

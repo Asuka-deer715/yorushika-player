@@ -3,6 +3,7 @@ package com.yorushika.player
 import android.net.Uri
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.yorushika.player.core.CatalogData
 import com.yorushika.player.core.CreativeState
 import com.yorushika.player.core.LyricLine
 import com.yorushika.player.core.LyricsData
@@ -33,6 +34,15 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class MobileEnhancementsUnitTest {
+
+    @Test
+    fun localizedAppleListingMatchesOnlyTheSameEdition() = with(CatalogData) {
+        val original = releases.single { it.id == "band-雲を抜け風下へ私だけ" }
+        val apple = original.copy(id = "itunes-6817316270", title = "Beyond the Clouds, Only Me Downwind")
+        assertTrue(original.matchesAppleEdition(apple))
+        assertFalse(original.matchesAppleEdition(apple.copy(releaseDate = "2026-11-14")))
+        assertFalse(original.matchesAppleEdition(apple.copy(tracks = listOf("unrelated track"))))
+    }
 
     @Test
     fun creativeStateRoundTripsDesktopLyricsPreferences() {
@@ -91,7 +101,7 @@ class MobileEnhancementsUnitTest {
         val lyrics = LyricsData(
             trackId = "t-ink",
             lines = listOf(LyricLine(1_500L, "命に嫌われている")),
-            translationLines = listOf(LyricLine(1_500L, "被生命所厌恶")),
+            translationLines = listOf(LyricLine(2_300L, "被生命所厌恶")),
             romajiLines = listOf(LyricLine(1_500L, "inochi ni kirawareteiru")),
             offsetMs = 500L,
         )
@@ -117,6 +127,7 @@ class MobileEnhancementsUnitTest {
         val tracks = obj.getJSONObject("lyrics").getJSONObject("tracks")
         assertEquals(1, tracks.getJSONArray("original").length())
         assertEquals(1.5, tracks.getJSONArray("original").getJSONObject(0).getDouble("time"), 0.001)
+        assertEquals(1.5, tracks.getJSONArray("translation").getJSONObject(0).getDouble("time"), 0.001)
         assertEquals("被生命所厌恶", tracks.getJSONArray("translation").getJSONObject(0).getString("text"))
     }
 
@@ -191,18 +202,25 @@ class MobileEnhancementsUnitTest {
 
     @Test
     fun offlineFontAssetsAreShippedWithTheRenderers() {
-        val assets = ApplicationProvider.getApplicationContext<Context>().assets
-        for (font in listOf("fonts/gen_ryu_min_bold.woff2", "fonts/gen_wan_min_regular.woff2")) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        for ((font, resource) in mapOf(
+            "fonts/gen_ryu_min_bold.otf" to R.font.gen_ryu_min_bold,
+            "fonts/gen_wan_min_regular.otf" to R.font.gen_wan_min_regular,
+        )) {
             val uri = Uri.parse("${OfflineRenderer.ORIGIN}/assets/$font")
-            assertEquals(font, OfflineRenderer.CARD.assetFor(uri))
-            assertEquals(font, OfflineRenderer.INKFLOW.assetFor(uri))
-            assets.open(font).use { stream ->
+            for (renderer in listOf(OfflineRenderer.CARD, OfflineRenderer.INKFLOW)) {
+                assertEquals(font, renderer.assetFor(uri))
+                assertEquals(resource, renderer.fontResFor(font))
+                val obsolete = Uri.parse("${OfflineRenderer.ORIGIN}/assets/${font.replace(".otf", ".woff2")}")
+                assertNull(renderer.assetFor(obsolete))
+            }
+            context.resources.openRawResource(resource).use { stream ->
                 val header = ByteArray(4)
                 assertEquals(4, stream.read(header))
-                assertEquals("wOF2", header.toString(Charsets.US_ASCII))
+                assertEquals("OTTO", header.toString(Charsets.US_ASCII))
             }
         }
-        assertTrue(assets.open("fonts/OFL-1.1.txt").bufferedReader().use { it.readText() }.contains("SIL OPEN FONT LICENSE"))
+        assertTrue(context.assets.open("fonts/OFL-1.1.txt").bufferedReader().use { it.readText() }.contains("SIL OPEN FONT LICENSE"))
     }
 
     @Test

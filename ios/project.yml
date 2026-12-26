@@ -14,8 +14,8 @@ targets:
     sources:
       - path: YorushikaPlayer
         excludes:
-          - Resources
-      - path: YorushikaPlayer/Resources
+          - YorushikaAssets
+      - path: YorushikaPlayer/YorushikaAssets
         type: folder
         buildPhase: resources
     dependencies:

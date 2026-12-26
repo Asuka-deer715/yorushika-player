@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -sm)" == "Darwin arm64" ]]
+case "${1:-}" in ""|--preview|--release) ;; *) exit 2 ;; esac
 work=$(mktemp -d)
 mount="$work/volume"
 cleanup() {
@@ -29,7 +30,7 @@ verify_dmg() {
   local suffix=$1
   shift
   export YORUSHIKA_RELEASE_SUFFIX="$suffix"
-  export YORUSHIKA_MAC_RELEASE="$PWD/release/Yorushika-$(node -p "require('./package.json').version")-$suffix-mac-arm64"
+  export YORUSHIKA_MAC_RELEASE="$PWD/release/Yorushika-$(node -p "require('./package.json').version")${suffix:+-$suffix}-mac-arm64"
   local dmg="$YORUSHIKA_MAC_RELEASE/${YORUSHIKA_MAC_RELEASE##*/}.dmg"
   npm run package:mac
   node --test tests/package-mac.test.js
@@ -43,6 +44,15 @@ verify_dmg() {
 
 mkdir "$mount"
 commit=$(git rev-parse --short=12 HEAD)
+if [[ ${1:-} == --release ]]; then
+  unset YORUSHIKA_FFMPEG
+  verify_dmg "" "$work/ffmpeg"
+  if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    filename="${YORUSHIKA_MAC_RELEASE##*/}.dmg"
+    printf 'dmg=%s\nfilename=%s\n' "$YORUSHIKA_MAC_RELEASE/$filename" "$filename" >> "$GITHUB_OUTPUT"
+  fi
+  exit
+fi
 export YORUSHIKA_FFMPEG="$work/ffmpeg"
 verify_dmg "review.$commit"
 

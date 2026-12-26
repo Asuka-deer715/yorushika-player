@@ -11,13 +11,14 @@ struct InkflowWKWebView: UIViewRepresentable {
     let durationMs: Int64
     let positionMs: Int64
     let isPlaying: Bool
+    let showTranslation: Bool
     let lyrics: LyricsData?
     let accentHex: String
     let onSeekTo: (Int64) -> Void
     let onToggleHud: () -> Void
 
     static func locateHtmlURL() -> URL? {
-        if let u = Bundle.main.url(forResource: "inkflow", withExtension: "html", subdirectory: "Resources/scenes") {
+        if let u = Bundle.main.url(forResource: "inkflow", withExtension: "html", subdirectory: "YorushikaAssets/scenes") {
             return u
         }
         return Bundle.main.url(forResource: "inkflow", withExtension: "html", subdirectory: "scenes")
@@ -74,13 +75,18 @@ struct InkflowWKWebView: UIViewRepresentable {
 
     fileprivate func pushPayload(to webView: WKWebView, coordinator: Coordinator) {
         let payloadKey = "\(trackId)|\(title)|\(lyrics?.lines.count ?? 0)|\(accentHex)"
-        if coordinator.lastPayloadKey != payloadKey {
+        if coordinator.lastPayloadKey != payloadKey || coordinator.lastLyrics != lyrics {
+            coordinator.lastLyrics = lyrics
+            coordinator.lastPosition = nil
             coordinator.lastPayloadKey = payloadKey
             if let json = buildPayloadJson() {
-                webView.evaluateJavaScript("window.YorushikaScene && window.YorushikaScene.update(\(json));", completionHandler: nil)
+                webView.evaluateJavaScript("if (localStorage.getItem('lyrics-translation') === null) localStorage.setItem('lyrics-translation', '\(showTranslation)'); window.YorushikaScene && window.YorushikaScene.update(\(json));", completionHandler: nil)
             }
         }
         let pos = max(0, positionMs)
+        guard coordinator.lastPosition != pos || coordinator.lastPlaying != isPlaying else { return }
+        coordinator.lastPosition = pos
+        coordinator.lastPlaying = isPlaying
         let playingStr = isPlaying ? "true" : "false"
         webView.evaluateJavaScript("window.YorushikaScene && window.YorushikaScene.setPosition(\(pos), \(playingStr));", completionHandler: nil)
     }
@@ -103,7 +109,12 @@ struct InkflowWKWebView: UIViewRepresentable {
 
     private func buildPayloadJson() -> String? {
         let orig = encodeLines(lyrics?.lines ?? [])
-        let trans = encodeLines(lyrics?.translationLines ?? [])
+        let aligned = (lyrics?.lines ?? []).enumerated().compactMap { index, line -> LyricLine? in
+            guard let text = LyricsParser.findMatchedText(in: lyrics?.translationLines ?? [],
+                targetTimeSeconds: line.timeSeconds, fallbackIndex: index) else { return nil }
+            return LyricLine(id: line.id, timeSeconds: line.timeSeconds, text: text)
+        }
+        let trans = encodeLines(aligned)
         let romaji = encodeLines(lyrics?.romajiLines ?? [])
         let tracks: [String: Any] = [
             "original": orig,
@@ -139,6 +150,9 @@ struct InkflowWKWebView: UIViewRepresentable {
         var onToggleHud: () -> Void
         var pageLoaded = false
         var lastPayloadKey = ""
+        var lastLyrics: LyricsData?
+        var lastPosition: Int64?
+        var lastPlaying: Bool?
         var pendingUpdate: InkflowWKWebView?
 
         init(onSeekTo: @escaping (Int64) -> Void, onToggleHud: @escaping () -> Void) {
