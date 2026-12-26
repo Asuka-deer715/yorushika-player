@@ -8,8 +8,9 @@ const { _electron } = require('playwright-core');
 async function smoke(bundle, home, fixtureFfmpeg) {
   const resources = path.join(bundle, 'Contents/Resources');
   const metadata = require(path.join(resources, 'app/package.json'));
-  assert.match(metadata.reviewBuild, /^review\.[a-f0-9]{7,40}$/);
-  assert.equal(metadata.reviewBuild, process.env.YORUSHIKA_RELEASE_SUFFIX);
+  const suffix = process.env.YORUSHIKA_RELEASE_SUFFIX;
+  if (suffix) assert.match(suffix, /^review\.[a-f0-9]{7,40}$/);
+  assert.equal(metadata.reviewBuild, suffix || undefined);
   const folder = path.join(home, '夜鹿 试听');
   fs.mkdirSync(folder);
   const bundledFfmpeg = path.join(resources, 'ffmpeg/ffmpeg');
