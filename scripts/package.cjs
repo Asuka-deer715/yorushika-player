@@ -40,7 +40,8 @@ fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: metadata
 const assets = path.join(app, 'src/renderer');
 fs.mkdirSync(assets, { recursive: true });
 for (const name of ['yorushika-official-mark.svg', 'yorushika-official-album.jpeg']) {
- fs.copyFileSync(path.join(root, 'src/renderer', name), path.join(assets, name));
+ const source = path.join(root, 'src/renderer', name);
+ if (fs.existsSync(source)) fs.copyFileSync(source, path.join(assets, name));
 }
 copyFonts(root, app);
 fs.copyFileSync(path.join(root, 'README.md'), path.join(destination, 'README.md'));
