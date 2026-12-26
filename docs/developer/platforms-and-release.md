@@ -55,3 +55,8 @@ Windows 安装器仅维护 `scripts/installer.iss`。后续安装包首次安装
 各平台从同一版本提交构建并分别验证，成熟后可将对应资产放在同一 Release；未完成的平台不应宣称已经发布。CI 在 Windows、Linux 和 macOS 上运行检查，还会构建 Linux 应用目录，并在 macOS 上挂载 DMG、验证签名和离线播放。Windows 现有更新器识别 `Yorushika-<版本>-setup.exe`，更改发布资产名称前需核对旧版兼容性。
 
 维护者在上游 GitHub 发布正式 Release 后，`Publish macOS release assets` 会从标签对应的提交打包。标签必须与 `package.json` 版本一致，例如 `v0.1.7`。通过 DMG 挂载、签名和离线播放验证后，工作流会附上 `Yorushika-<版本>-mac-arm64.dmg` 和 `.sha256`。发布包需要另装 FFmpeg 才能使用字幕提取和 B 站缓存合并。
+## 桌面候选安装包（不发布 Release）
+
+在 GitHub Actions 运行 `Desktop package previews`，选择待验收的分支；同一次运行从同一个提交生成 Windows x64 的 `.exe` 安装器与 Linux x64 的 `.deb`、`.tar.gz` 便携包。每个包附 SHA-256，产物保存 30 天。文件名包含 `preview.<提交号>`，版本取 `package.json`，不是正式发行。该工作流不创建标签或 Release。
+
+Windows 使用 Inno Setup 并执行首次安装、同版本覆盖、占用、权限拒绝和卸载测试；Linux 检查归档、Debian 软件包内容和 SHA-256。真实跨版本升级、网络账号与音频播放仍需验收。通过 scripts/prepare-desktop-fonts.py 从仓库已批准文件与固定上游版本准备七个桌面字体及对应许可，逐个校验 SHA-256；Windows 与 Linux 打包均检查这七个字体。其他本地候选、缓存和素材仍排除。

@@ -1,0 +1,127 @@
+name: Desktop package previews
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-package-previews.yml'
+      - 'scripts/package.cjs'
+      - 'scripts/package-fonts.cjs'
+      - 'scripts/prepare-desktop-fonts.py'
+      - 'vendor/desktop-fonts/**'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 installer preview
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare approved desktop fonts
+        run: python scripts/prepare-desktop-fonts.py
+      - run: npm ci
+      - run: npm run verify:electron
+      - name: Build and verify installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = node -p "require('./package.json').version"
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid package version' }
+          $label = 'preview.' + $env:GITHUB_SHA.Substring(0,8)
+          $env:YORUSHIKA_RELEASE_SUFFIX = $label
+          npm run package:win
+          if ($LASTEXITCODE -ne 0) { throw 'Windows bundle build failed' }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed' }
+          }
+          if (!(Test-Path -LiteralPath $iscc)) { throw 'ISCC.exe not found' }
+          # The runner's standard Inno Setup install omits unofficial translations.
+          $lang = Join-Path (Split-Path -Parent $iscc) 'Languages\ChineseSimplified.isl'
+          if (!(Test-Path -LiteralPath $lang)) {
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_1/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile $lang
+            if ((Get-FileHash -LiteralPath $lang -Algorithm SHA256).Hash.ToLowerInvariant() -ne '7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278') { throw 'Inno Setup Chinese translation checksum mismatch' }
+          }
+          & $iscc "/DAppVersion=$version" "/DBuildLabel=$label" 'scripts/installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $file = Join-Path $PWD "release/Yorushika-$version-$label-setup.exe"
+          if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Missing generated installer' }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          "$hash  $([IO.Path]::GetFileName($file))" | Set-Content -Encoding ascii -LiteralPath "$file.sha256"
+          if (((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0] -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()) { throw 'Checksum mismatch' }
+          & ./scripts/check-installer-release.ps1 -Installer $file -IsolatedMachine
+      - name: Upload verified Windows preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yorushika-Windows-x64-preview
+          path: |
+            release/*-setup.exe
+            release/*-setup.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  linux:
+    name: Linux x64 package previews
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare approved desktop fonts
+        run: python scripts/prepare-desktop-fonts.py
+      - run: npm ci
+      - run: npm run verify:electron
+      - name: Build and verify Linux packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export YORUSHIKA_RELEASE_SUFFIX="preview.${GITHUB_SHA:0:8}"
+          export YORUSHIKA_REQUIRE_FONTS=1
+          npm run package:linux
+          npm run package:deb
+          version=$(node -p "require('./package.json').version")
+          stem="$version-$YORUSHIKA_RELEASE_SUFFIX"
+          tarball="Yorushika-${stem}-linux-x64.tar.gz"
+          deb="yorushika-player_${stem}_amd64.deb"
+          cd release
+          sha256sum -c "$tarball.sha256" "$deb.sha256"
+          tar -tzf "$tarball" > "$RUNNER_TEMP/tar-contents.txt"
+          grep -q '/yorushika-player.sh$' "$RUNNER_TEMP/tar-contents.txt"
+          grep -q '/resources/app/fonts/manifest.json$' "$RUNNER_TEMP/tar-contents.txt"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" > "$RUNNER_TEMP/deb-contents.txt"
+          grep -q './usr/bin/yorushika-player' "$RUNNER_TEMP/deb-contents.txt"
+          grep -q './usr/share/applications/yorushika-player.desktop' "$RUNNER_TEMP/deb-contents.txt"
+      - name: Upload verified Linux previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yorushika-Linux-x64-preview
+          path: |
+            release/Yorushika-*-linux-x64.tar.gz
+            release/Yorushika-*-linux-x64.tar.gz.sha256
+            release/yorushika-player_*_amd64.deb
+            release/yorushika-player_*_amd64.deb.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
