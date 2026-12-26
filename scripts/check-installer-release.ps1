@@ -24,6 +24,7 @@ $previousTemp = $env:TEMP; $previousTmp = $env:TMP
 $env:TEMP = $env:TMP = $temp
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $denySet = $false
+$parentDenySet = $false
 $dll = Join-Path $target 'd3dcompiler_47.dll'
 function Install-Case([string]$name, [string]$executable = $installerPath) {
   $log = Join-Path $caseRoot ($name + '.log')
@@ -44,13 +45,25 @@ try {
   $handle = [IO.File]::Open($dll, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
   try { $locked = Install-Case 'locked' } finally { $handle.Dispose() }
   if ($locked.ExitCode -eq 0) { throw '文件占用场景意外成功，请检查测试' }
-  # 仅对本次测试 DLL 添加显式拒绝删除权限，之后立即恢复；绝不改动用户文件 ACL。
-  & icacls.exe $dll /deny "${user}:(D)" | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw '无法构造受限权限场景' }; $denySet = $true
+  # NTFS 允许通过父目录 DELETE_CHILD 删除被单独拒绝 DELETE 的文件。
+  # 同时阻止测试 DLL 的直接写入、重命名/删除以及父目录的删除子项权限。
+  # 仅修改本次隔离安装目录，且在 finally 中恢复。
+  & icacls.exe $dll /deny "${user}:(WD,AD,WEA,WA,DE)" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw '无法构造受限文件权限场景' }; $denySet = $true
+  & icacls.exe $target /deny "${user}:(DC)" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw '无法构造受限目录权限场景' }; $parentDenySet = $true
+  $writeDenied = $false
+  try {
+    $probe = [IO.File]::Open($dll, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+    $probe.Dispose()
+  } catch [System.UnauthorizedAccessException] { $writeDenied = $true }
+  if (-not $writeDenied) { throw 'ACL 预检未拒绝写入，不能验证权限异常' }
   $denied = Install-Case 'denied'
   if ($denied.ExitCode -eq 0) { throw '权限受限场景意外成功，请检查测试' }
   $logText = Get-Content -LiteralPath $denied.Log -Raw
   if ($logText -notmatch '(?i)(错误代码\s*5|error code\s*5|\(5\))') { throw '权限测试未观察到拒绝访问（代码 5），请查看 denied.log' }
+  & icacls.exe $target /remove:d $user | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw '无法恢复测试目录权限' }; $parentDenySet = $false
   & icacls.exe $dll /remove:d $user | Out-Null
   if ($LASTEXITCODE -ne 0) { throw '无法恢复测试文件权限' }; $denySet = $false
   if ($PreviousInstaller) {
@@ -67,6 +80,7 @@ try {
   }
   Write-Output "yes: 首次、覆盖、占用、权限拒绝；日志目录 $caseRoot"
 } finally {
+  if ($parentDenySet -and (Test-Path -LiteralPath $target)) { & icacls.exe $target /remove:d $user | Out-Null }
   if ($denySet -and (Test-Path -LiteralPath $dll)) { & icacls.exe $dll /remove:d $user | Out-Null }
   # 只有确认卸载记录指向本次隔离目录才执行测试卸载。
   if (Test-Path $registryKey) {
