@@ -1,9 +1,19 @@
 name: CI
 on:
   push:
-    branches: [main, 'codex/**', 'feature/**', 'release_**']
+    branches: [main]
     tags: ['v*']
+    paths-ignore:
+      - 'android/**'
+      - 'ios/**'
+      - '.github/workflows/mobile-ci.yml'
+      - '.github/workflows/build-ios.yml'
   pull_request:
+    paths-ignore:
+      - 'android/**'
+      - 'ios/**'
+      - '.github/workflows/mobile-ci.yml'
+      - '.github/workflows/build-ios.yml'
   workflow_dispatch:
     inputs:
       windows_tag:
@@ -46,6 +56,7 @@ jobs:
         run: node scripts/ci-scope.mjs
 
   checks:
+    if: needs.scope.outputs.runtime == 'true'
     name: Checks (${{ matrix.os }})
     needs: scope
     strategy:

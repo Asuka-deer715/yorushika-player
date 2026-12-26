@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+const mobileOnly = /^(?:android\/|ios\/|\.github\/workflows\/(?:mobile-ci|build-ios)\.yml$)/;
 const docsOnly = /^(?:docs\/|(?:[^/]+\/)*(?:readme(?:\.[^/]+)?|changelog|contributing|security|code_of_conduct|license|notice)(?:\.(?:md|txt|rst))?$|.*\.(?:md|rst)$)/i;
 const packaging = /^(?:\.github\/workflows\/|scripts\/(?:package|installer|check-installer|build-installer|apply-windows-icon|apply-win-update|create-win-update|win-update-common|source-launcher|start|linux-gui|build)|start\.(?:cmd|sh)$|package(?:-lock)?\.json$|tests\/(?:package|installer|platform-linux|windows-update))/i;
 const desktopCode = /^(?:src\/|scripts\/|tests\/|\.github\/|package(?:-lock)?\.json$|start\.(?:cmd|sh)$)/;
@@ -11,7 +12,7 @@ const checkInfra = /^(?:\.github\/|scripts\/ci-|tests\/ci-|package(?:-lock)?\.js
 
 export function classify(paths, { force = false, release = false } = {}) {
  if (force || release || !paths.length) return { runtime: true, playback: true, package: true };
- const work = paths.filter(file => !docsOnly.test(file));
+ const work = paths.filter(file => !docsOnly.test(file) && !mobileOnly.test(file));
  const uncertain = work.some(file => !desktopCode.test(file));
  return {
   runtime: work.length > 0,
