@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'Asuka-deer715/yorushika-player' && !github.event.release.prerelease
+    if: github.repository_id == '1439674180' && !github.event.release.prerelease
     runs-on: macos-15
     timeout-minutes: 25
     outputs:

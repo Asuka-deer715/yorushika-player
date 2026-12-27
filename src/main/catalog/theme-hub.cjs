@@ -7,6 +7,7 @@ const {validCatalog, validPack} = require('../../../dist/shared/theme-pack.js');
 const {validTimingPack} = require('../../../dist/shared/lyric-timing-pack.js');
 
 const INDEX = 'https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/theme-catalog.json';
+const INDEXES = [INDEX.replace('Asuka-deer715/', 'Yorushika-Player/'), INDEX];
 const LIMIT = 256 * 1024;
 
 // 发布方公钥只随程序分发。目录为签名后的完整调色板，不接受跳转、远程包或资源地址。
@@ -26,24 +27,27 @@ async function syncThemes(file, fetchFn, key) {
     const stat=await fs.lstat(file);
     if (stat.isFile() && stat.size<=LIMIT) previous=trusted(JSON.parse(await fs.readFile(file,'utf8')),key);
   } catch { /* 首次启动、损坏或公钥已更新：不信任磁盘内容。 */ }
-  try {
-    const response=await fetchFn(INDEX,{
-      headers:{Accept:'application/json'},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(6000),
-    });
-    if (!response.ok || response.redirected || response.url!==INDEX) throw Error('index');
-    const raw=await readLimitedJson(response,LIMIT);
-    const catalog=trusted(raw,key);
-    if (previous && (catalog.revision<previous.revision ||
-        (catalog.revision===previous.revision && JSON.stringify(previous)!==JSON.stringify(catalog)))) throw Error('revision');
-    if (!previous || previous.revision!==catalog.revision) {
-      const tmp=file+'.'+randomUUID()+'.tmp';
-      try {
-        await fs.writeFile(tmp,JSON.stringify(raw),{flag:'wx',mode:0o600});
-        await fs.rename(tmp,file);
-      } finally { await fs.unlink(tmp).catch(()=>{}); }
-    }
-    return {source:'network',catalog};
-  } catch { return {source:previous?'cache':'offline',catalog:previous}; }
+  for (const index of INDEXES) {
+    try {
+      const response=await fetchFn(index,{
+        headers:{Accept:'application/json'},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(6000),
+      });
+      if (!response.ok || response.redirected || response.url!==index) throw Error('index');
+      const raw=await readLimitedJson(response,LIMIT);
+      const catalog=trusted(raw,key);
+      if (previous && (catalog.revision<previous.revision ||
+          (catalog.revision===previous.revision && JSON.stringify(previous)!==JSON.stringify(catalog)))) throw Error('revision');
+      if (!previous || previous.revision!==catalog.revision) {
+        const tmp=file+'.'+randomUUID()+'.tmp';
+        try {
+          await fs.writeFile(tmp,JSON.stringify(raw),{flag:'wx',mode:0o600});
+          await fs.rename(tmp,file);
+        } finally { await fs.unlink(tmp).catch(()=>{}); }
+      }
+      return {source:'network',catalog};
+    } catch { /* try the other fixed, signed index URL */ }
+  }
+  return {source:previous?'cache':'offline',catalog:previous};
 }
 
 function registerThemeHub(root,entryUrl) {

@@ -263,18 +263,31 @@ private actor RemoteImageCache {
                 return img
             }
         }
-        var rawReq = URLRequest(url: url, timeoutInterval: 10)
-        rawReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await URLSession.shared.data(for: rawReq),
-              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let img = downsample(data, maxSizePx: maxSizePx)
-        else { return nil }
-        memory.setObject(img, forKey: key as NSString)
-        if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
-           let jpg = img.jpegData(compressionQuality: 0.82) {
-            try? jpg.write(to: file, options: .atomic)
+        let legacyPrefix = "https://cdn.jsdelivr.net/gh/Asuka-deer715/yorushika-player@main/gallery-thumbs/"
+        let newPrefix = "https://cdn.jsdelivr.net/gh/Yorushika-Player/yorushika-player@main/gallery-thumbs/"
+        var candidates = [url]
+        if let prefix = [legacyPrefix, newPrefix].first(where: { url.absoluteString.hasPrefix($0) }) {
+            let file = String(url.absoluteString.dropFirst(prefix.count))
+            if file.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil {
+                candidates = [newPrefix, legacyPrefix].compactMap { URL(string: $0 + file) }
+            }
         }
-        return img
+        for candidate in candidates {
+            if Task.isCancelled { return nil }
+            var rawReq = URLRequest(url: candidate, timeoutInterval: 10)
+            rawReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+            guard let (data, resp) = try? await URLSession.shared.data(for: rawReq),
+                  let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let img = downsample(data, maxSizePx: maxSizePx)
+            else { continue }
+            memory.setObject(img, forKey: key as NSString)
+            if let file = thumbURL(for: url.absoluteString, maxSizePx: maxSizePx),
+               let jpg = img.jpegData(compressionQuality: 0.82) {
+                try? jpg.write(to: file, options: .atomic)
+            }
+            return img
+        }
+        return nil
     }
 }
 

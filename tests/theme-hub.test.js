@@ -63,13 +63,22 @@ test('只读固定 GitHub 签名索引，拒绝无签名、超限、重定向和
   const index={version:1,revision:3,themes:seedPacks};
   const raw=envelope(index);
   const load=(data,extra={})=>syncThemes(file,async(url,init)=>{
-    assert.equal(url,'https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/theme-catalog.json');
+    assert.ok(['https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/theme-catalog.json','https://raw.githubusercontent.com/Yorushika-Player/yorushika-player/main/theme-catalog.json'].includes(url));
     assert.equal(init.credentials,'omit');
     assert.equal(init.redirect,'error');
     return {ok:true,url,body:new Response(JSON.stringify(data)).body,...extra};
   }, publicKey);
   assert.equal((await syncThemes(file,()=>assert.fail(),null)).source,'disabled');
   assert.equal((await load(raw)).source,'network');
+  const seen=[];
+  assert.equal((await syncThemes(file, async (url,init)=>{
+    seen.push(url);
+    assert.equal(init.redirect,'error');
+    if(url.includes('/Yorushika-Player/'))return {ok:false};
+    return {ok:true,url,body:new Response(JSON.stringify(raw)).body};
+  }, publicKey)).source,'network');
+  assert.equal(seen.length,2);
+  assert.match(seen[1],/Asuka-deer715/);
   const good=await readFile(file,'utf8');
   const offline={source:'cache',catalog:index};
   for(const [input,extra] of [

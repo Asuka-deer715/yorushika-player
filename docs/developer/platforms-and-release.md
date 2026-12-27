@@ -60,3 +60,12 @@ Windows 安装器仅维护 `scripts/installer.iss`。后续安装包首次安装
 在 GitHub Actions 运行 `Desktop package previews`，选择待验收的分支；同一次运行从同一个提交生成 Windows x64 的 `.exe` 安装器与 Linux x64 的 `.deb`、`.tar.gz` 便携包。每个包附 SHA-256，产物保存 30 天。文件名包含 `preview.<提交号>`，版本取 `package.json`，不是正式发行。该工作流不创建标签或 Release。
 
 Windows 使用 Inno Setup 并执行首次安装、同版本覆盖、占用、权限拒绝和卸载测试；Linux 检查归档、Debian 软件包内容和 SHA-256。真实跨版本升级、网络账号与音频播放仍需验收。通过 scripts/prepare-desktop-fonts.py 从仓库已批准文件与固定上游版本准备七个桌面字体及对应许可，逐个校验 SHA-256；Windows 与 Linux 打包均检查这七个字体。其他本地候选、缓存和素材仍排除。
+
+## 仓库组织迁移（准备阶段）
+
+- 当前正式仓库为 `Asuka-deer715/yorushika-player`，拟迁移至 `Yorushika-Player/yorushika-player`。正式转移前保留旧地址；转移之后不要在旧地址重建仓库，以免破坏 GitHub 重定向。
+- 仓库 ID `1439674180` 在转移后不变；macOS 正式发行工作流按此 ID 限定上游仓库，仍然排除 fork 和预发行版本。
+- 桌面、Android、iOS 的作品目录及移动端项目画廊缩略图支持新旧名称，远程主题目录继续校验签名、版本和同源地址。公开文档、问题反馈、安装器元数据暂保留旧地址，待转移验证后再统一更新。
+- 0.1.8 的手动更新检查及 HTTP Range 下载使用独立更新服务（#53、#54），不依赖 GitHub 仓库名称。本次不修改该链路。转移前需要确认服务侧发布索引、原始包来源及校验信息仍指向正确仓库；如服务有 GitHub 应用、令牌或 webhook，需核对其授权范围。旧版 0.1.7 只接受旧仓库安装包地址，转移前应提供兼容版本，并保留人工下载入口。
+- 转移前检查：组织的 Actions 策略、GitHub 集成授权、分支保护、最新 main 与各平台 CI；保持历史 Release 和现有用户资料，不因迁移创建新 Release。
+- 转移后检查：仓库 ID、Stars、Forks、PR、Issue、Release、旧地址重定向、更新服务及下载头、Actions 和分支保护；确认无误后更新 Git remotes、文档及公开入口。

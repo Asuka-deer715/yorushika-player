@@ -10,6 +10,7 @@ const { readLimitedJson } = require('./read-limited-json.cjs');
 
 const REMOTE_CATALOG_URL =
   'https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/catalog-updates.json';
+const REMOTE_CATALOG_URLS = ['https://raw.githubusercontent.com/Yorushika-Player/yorushika-player/main/catalog-updates.json', REMOTE_CATALOG_URL];
 const VALID_CATEGORIES = new Set(['band', 'nbuna', 'suis', 'collab-n', 'collab-s']);
 
 /** 校验并清洗远程作品目录 JSON，防止异常字段或非法协议污染本地目录。 */
@@ -84,22 +85,23 @@ async function syncCatalogUpdates(cacheFile, fetchFn) {
     /* 首次运行尚无本地缓存 */
   }
 
-  try {
-    const res = await fetchFn(REMOTE_CATALOG_URL, {
-      headers: { Accept: 'application/json', 'User-Agent': 'yorushika-player' },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res?.ok) return cached;
-    const raw = await readLimitedJson(res);
-    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.releases)) return cached;
-    const fresh = parseCatalogUpdates(raw);
-    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify(fresh, null, 2), 'utf8');
-    return fresh;
-  } catch {
-    return cached;
+  for (const url of REMOTE_CATALOG_URLS) {
+    try {
+      const res = await fetchFn(url, {
+        headers: { Accept: 'application/json', 'User-Agent': 'yorushika-player' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res?.ok) continue;
+      const raw = await readLimitedJson(res);
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.releases)) continue;
+      const fresh = parseCatalogUpdates(raw);
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify(fresh, null, 2), 'utf8');
+      return fresh;
+    } catch { /* try the other official repository URL */ }
   }
+  return cached;
 }
 
 /** 注册远程作品目录同步主进程 IPC。 */

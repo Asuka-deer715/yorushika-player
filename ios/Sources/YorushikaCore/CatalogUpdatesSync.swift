@@ -10,6 +10,9 @@ import FoundationNetworking
 /// 3. 全部结果落盘缓存至本地，离线启动也能直接展示。
 public enum CatalogUpdatesSync {
     private static let remoteCatalogURLs: [URL] = [
+        URL(string: "https://cdn.jsdelivr.net/gh/Yorushika-Player/yorushika-player@main/catalog-updates.json")!,
+        URL(string: "https://fastly.jsdelivr.net/gh/Yorushika-Player/yorushika-player@main/catalog-updates.json")!,
+        URL(string: "https://raw.githubusercontent.com/Yorushika-Player/yorushika-player/main/catalog-updates.json")!,
         URL(string: "https://cdn.jsdelivr.net/gh/Asuka-deer715/yorushika-player@main/catalog-updates.json")!,
         URL(string: "https://fastly.jsdelivr.net/gh/Asuka-deer715/yorushika-player@main/catalog-updates.json")!,
         URL(string: "https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/catalog-updates.json")!,
@@ -172,7 +175,7 @@ public enum CatalogUpdatesSync {
         // 2. 通过国内 CDN 镜像拉取仓库维护的 catalog-updates.json
         var remoteData: Data?
         for url in remoteCatalogURLs {
-            if let data = await fetchData(url) {
+            if let data = await fetchData(url), parsePayload(data) != nil {
                 remoteData = data
                 break
             }

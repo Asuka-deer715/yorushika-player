@@ -153,8 +153,16 @@ object RemoteCoverCache {
             }
         }
 
-        val bytes = downloadBytes(url, connectTimeoutMs = 6_000, readTimeoutMs = 10_000) ?: return null
-        val bitmap = decodeSampled(bytes, maxSizePx) ?: return null
+        val legacyPrefix = "https://cdn.jsdelivr.net/gh/Asuka-deer715/yorushika-player@main/gallery-thumbs/"
+        val newPrefix = "https://cdn.jsdelivr.net/gh/Yorushika-Player/yorushika-player@main/gallery-thumbs/"
+        val galleryFile = listOf(legacyPrefix, newPrefix).firstOrNull { url.startsWith(it) }
+            ?.let { url.removePrefix(it) }?.takeIf { it.matches(Regex("[A-Za-z0-9._-]+")) }
+        val candidates = if (galleryFile != null) listOf(newPrefix + galleryFile, legacyPrefix + galleryFile) else listOf(url)
+        val result = candidates.firstNotNullOfOrNull { candidate ->
+            val data = downloadBytes(candidate, connectTimeoutMs = 6_000, readTimeoutMs = 10_000)
+            data?.let { bytes -> decodeSampled(bytes, maxSizePx)?.let { bitmap -> bytes to bitmap } }
+        } ?: return null
+        val (bytes, bitmap) = result
         runCatching { file.writeBytes(bytes) }
         saveThumb(thumb, bitmap)
         memoryCache.put(cacheKey, bitmap)

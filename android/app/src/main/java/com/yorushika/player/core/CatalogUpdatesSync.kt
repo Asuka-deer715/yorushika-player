@@ -20,6 +20,9 @@ import java.net.URLEncoder
 object CatalogUpdatesSync {
     // 优先走 jsDelivr CDN，避开国内无 VPN 访问 raw.githubusercontent.com 慢/超时的限制
     private val REMOTE_CATALOG_URLS = listOf(
+        "https://cdn.jsdelivr.net/gh/Yorushika-Player/yorushika-player@main/catalog-updates.json",
+        "https://fastly.jsdelivr.net/gh/Yorushika-Player/yorushika-player@main/catalog-updates.json",
+        "https://raw.githubusercontent.com/Yorushika-Player/yorushika-player/main/catalog-updates.json",
         "https://cdn.jsdelivr.net/gh/Asuka-deer715/yorushika-player@main/catalog-updates.json",
         "https://fastly.jsdelivr.net/gh/Asuka-deer715/yorushika-player@main/catalog-updates.json",
         "https://raw.githubusercontent.com/Asuka-deer715/yorushika-player/main/catalog-updates.json",
@@ -169,7 +172,11 @@ object CatalogUpdatesSync {
         }
 
         // 2. 通过国内 CDN 镜像拉取仓库维护的 catalog-updates.json（失败自动回退下一个源）
-        val remoteJson = REMOTE_CATALOG_URLS.firstNotNullOfOrNull { fetchText(it) }
+        val remoteJson = REMOTE_CATALOG_URLS.firstNotNullOfOrNull { url ->
+            fetchText(url)?.takeIf { raw ->
+                runCatching { JSONObject(raw).optJSONArray("releases") != null }.getOrDefault(false)
+            }
+        }
         if (remoteJson != null) {
             val remoteObj = runCatching { JSONObject(remoteJson) }.getOrNull()
             if (remoteObj != null && remoteObj.has("releases")) {
