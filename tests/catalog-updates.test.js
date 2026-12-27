@@ -82,12 +82,34 @@ test('syncCatalogUpdates 联网同步写盘缓存，离线时自动回退本地�
       appleMusicUrls: { 'remote-apple-1001': 'https://music.apple.com/album/1001' },
     };
 
-    const online = await syncCatalogUpdates(cacheFile, async () => ({
-      ok: true,
-      text: async () => JSON.stringify(payload),
-    }));
+    const calls = [];
+    const online = await syncCatalogUpdates(cacheFile, async url => {
+      calls.push(url);
+      if (url.includes('/Yorushika-Player/')) return {ok:false};
+      return {ok:true,text:async()=>JSON.stringify(payload)};
+    });
+    assert.equal(calls.length,2);
+    assert.match(calls[0], /Yorushika-Player/);
+    assert.match(calls[1], /Asuka-deer715/);
     assert.equal(online.releases.length, 1);
     assert.equal(online.releases[0].name, '冬の詩');
+
+    // 新仓库迁移完成后直接使用新地址，不请求旧地址。
+    const migrated = [];
+    const updated = await syncCatalogUpdates(cacheFile, async url => {
+      migrated.push(url);
+      return {ok:true,text:async()=>JSON.stringify(payload)};
+    });
+    assert.deepEqual(migrated, ['https://raw.githubusercontent.com/Yorushika-Player/yorushika-player/main/catalog-updates.json']);
+    assert.deepEqual(updated, online);
+    // 新源返回非目录 JSON 时也应回退，而不覆盖缓存。
+    const invalid = [];
+    const recovered = await syncCatalogUpdates(cacheFile, async url => {
+      invalid.push(url);
+      return {ok:true,text:async()=>url.includes('/Yorushika-Player/')?'{}':JSON.stringify(payload)};
+    });
+    assert.equal(invalid.length,2);
+    assert.deepEqual(recovered,online);
 
     // 模拟断网，验证无报错且返回上次缓存
     const offline = await syncCatalogUpdates(cacheFile, async () => {
