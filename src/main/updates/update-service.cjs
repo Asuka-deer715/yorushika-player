@@ -6,6 +6,11 @@ const crypto = require('node:crypto');
 const API = 'https://api.yorushikaa.dpdns.org/v1';
 const DOWNLOAD = 'https://download.yorushikaa.dpdns.org/releases/';
 const LIMIT = 400 * 1024 * 1024;
+// 大文件 Range 并发分块下载参数：超过 8 MiB 启用 4 路并发，每块 8 MiB，单块最多重试 3 次
+const DEFAULT_PARALLEL_THRESHOLD = 8 * 1024 * 1024;
+const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
+const DEFAULT_CONCURRENCY = 4;
+const MAX_CHUNK_RETRIES = 3;
 
 function version(value) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value ?? '');
@@ -81,8 +86,18 @@ async function verifyFormat(file, kind, size) {
   } finally { await handle.close(); }
 }
 
-// The renderer never supplies a URL, filename, architecture or executable argument.
-function createUpdateService({currentVersion, target, directory, fetch = globalThis.fetch, install, onState = () => {}}) {
+// 渲染进程不得传入任何 URL、文件名、架构或可执行参数
+function createUpdateService({
+  currentVersion,
+  target,
+  directory,
+  fetch = globalThis.fetch,
+  install,
+  onState = () => {},
+  parallelThreshold = DEFAULT_PARALLEL_THRESHOLD,
+  chunkSize = DEFAULT_CHUNK_SIZE,
+  concurrency = DEFAULT_CONCURRENCY,
+}) {
   let state = {status: 'idle', currentVersion, supported: !!target};
   let release = null, active = null, controller = null, readyFile = null;
   function emit(patch) {
@@ -93,12 +108,13 @@ function createUpdateService({currentVersion, target, directory, fetch = globalT
   function error(e) {
     return emit({status: 'error', error: String(e.message || '更新失败').slice(0, 250)});
   }
-  async function request(url, signal, binary = false) {
+  async function request(url, signal, binary = false, extraHeaders = null, acceptedStatuses = [200]) {
+    const headers = {'Accept': binary ? 'application/octet-stream' : 'application/json'};
+    if (extraHeaders) Object.assign(headers, extraHeaders);
     const response = await boundedFetch(fetch, url, {
-      signal, credentials: 'omit', redirect: 'manual', cache: 'no-store',
-      headers: {'Accept': binary ? 'application/octet-stream' : 'application/json'},
+      signal, credentials: 'omit', redirect: 'manual', cache: 'no-store', headers,
     });
-    if (response.status !== 200 || !response.body || response.redirected) {
+    if (!acceptedStatuses.includes(response.status) || !response.body || response.redirected) {
       void response.body?.cancel().catch(() => {});
       if (!binary && response.status === 404) throw Error('暂无适用的安装包');
       if (response.status === 409) throw Error('发布版本已变化，请重新检查');
@@ -136,6 +152,47 @@ function createUpdateService({currentVersion, target, directory, fetch = globalT
     })();
     return active;
   }
+  /** 顺序流式写入单连接响应，并边下边计算 SHA-256 */
+  async function writeSingleStream(response, handle, selected, signal, onReader) {
+    const reader = response.body.getReader();
+    onReader(reader);
+    const length = response.headers.get('content-length');
+    if (length && Number(length) !== selected.size) throw Error('安装包大小与发布信息不一致');
+    const hash = crypto.createHash('sha256');
+    let size = 0, last = 0;
+    while (true) {
+      const chunk = await readChunk(reader, signal, 30000);
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > selected.size) throw Error('安装包超过预期大小');
+      hash.update(chunk.value);
+      await handle.writeFile(chunk.value);
+      if (Date.now() - last > 200) { emit({received: size}); last = Date.now(); }
+    }
+    if (size !== selected.size || hash.digest('hex') !== selected.sha256) throw Error('安装包校验失败，请重新下载');
+  }
+  /** 写入单个 Range 分块到临时文件的指定偏移 */
+  async function writeRangeStream(response, handle, start, expectedLength, signal, onBytes, onReader) {
+    const reader = response.body.getReader();
+    onReader(reader);
+    let offset = start;
+    let written = 0;
+    try {
+      while (true) {
+        const chunk = await readChunk(reader, signal, 30000);
+        if (chunk.done) break;
+        const buf = Buffer.from(chunk.value);
+        written += buf.byteLength;
+        if (written > expectedLength) throw Error('分块数据超过预期大小');
+        await handle.write(buf, 0, buf.byteLength, offset);
+        offset += buf.byteLength;
+        onBytes(buf.byteLength);
+      }
+      if (written !== expectedLength) throw Error('分块数据未下载完整');
+    } finally {
+      void reader.cancel().catch(() => {});
+    }
+  }
   async function download() {
     if (active) return active;
     if (!release || state.status !== 'available') throw Error('请先检查更新');
@@ -143,7 +200,8 @@ function createUpdateService({currentVersion, target, directory, fetch = globalT
     controller = new AbortController();
     const signal = controller.signal;
     active = (async () => {
-      let handle, reader, part;
+      let handle, part;
+      const readers = new Set();
       const file = path.join(directory, selected.name);
       try {
         emit({status: 'downloading', received: 0, error: undefined});
@@ -154,34 +212,95 @@ function createUpdateService({currentVersion, target, directory, fetch = globalT
         const cached = await verifyFile(file, selected).then(() => true, () => false);
         signal.throwIfAborted();
         if (!cached) {
-          const r = await request(url, signal, true);
-          reader = r.body.getReader();
-          const length = r.headers.get('content-length');
-          if (length && Number(length) !== selected.size) throw Error('安装包大小与发布信息不一致');
           part = file + '.' + crypto.randomUUID() + '.part';
-          handle = await fs.open(part, 'wx', 0o600);
-          const hash = crypto.createHash('sha256');
-          let size = 0, last = 0;
-          while (true) {
-            const chunk = await readChunk(reader, signal, 30000);
-            if (chunk.done) break;
-            size += chunk.value.byteLength;
-            if (size > selected.size) throw Error('安装包超过预期大小');
-            hash.update(chunk.value);
-            await handle.writeFile(chunk.value);
-            if (Date.now() - last > 200) { emit({received: size}); last = Date.now(); }
+          handle = await fs.open(part, 'wx+', 0o600);
+          const useParallel = selected.size >= parallelThreshold && concurrency > 1 && chunkSize > 0;
+          if (useParallel) {
+            const firstEnd = Math.min(chunkSize - 1, selected.size - 1);
+            const firstRes = await request(url, signal, true, {Range: `bytes=0-${firstEnd}`}, [206, 200]);
+            const expectedFirstRange = `bytes 0-${firstEnd}/${selected.size}`;
+            if (firstRes.status === 206 && firstRes.headers.get('content-range')?.trim() === expectedFirstRange) {
+              // 服务端支持 Range：预分配文件空间，先写首块再并发下载剩余分块
+              await handle.truncate(selected.size);
+              let totalReceived = 0;
+              let lastEmit = 0;
+              const reportDelta = delta => {
+                totalReceived = Math.max(0, Math.min(selected.size, totalReceived + delta));
+                const now = Date.now();
+                if (now - lastEmit > 200 || totalReceived >= selected.size) {
+                  emit({received: totalReceived});
+                  lastEmit = now;
+                }
+              };
+              await writeRangeStream(firstRes, handle, 0, firstEnd + 1, signal, reportDelta, r => readers.add(r));
+              const ranges = [];
+              for (let start = firstEnd + 1; start < selected.size; start += chunkSize) {
+                ranges.push({start, end: Math.min(start + chunkSize - 1, selected.size - 1)});
+              }
+              let cursor = 0;
+              const downloadOneChunk = async ({start, end}) => {
+                const expectedLength = end - start + 1;
+                const expectedRange = `bytes ${start}-${end}/${selected.size}`;
+                let lastErr;
+                for (let attempt = 1; attempt <= MAX_CHUNK_RETRIES; attempt++) {
+                  signal.throwIfAborted();
+                  let attemptBytes = 0;
+                  try {
+                    const res = await request(url, signal, true, {Range: `bytes=${start}-${end}`}, [206]);
+                    if (res.headers.get('content-range')?.trim() !== expectedRange) {
+                      void res.body?.cancel().catch(() => {});
+                      throw Error('分块 Range 响应区间不匹配');
+                    }
+                    await writeRangeStream(res, handle, start, expectedLength, signal, n => {
+                      attemptBytes += n;
+                      reportDelta(n);
+                    }, r => readers.add(r));
+                    return;
+                  } catch (e) {
+                    // 回滚本次失败尝试累加的进度，避免进度条虚高
+                    if (attemptBytes > 0) reportDelta(-attemptBytes);
+                    lastErr = e;
+                    if (signal.aborted || attempt >= MAX_CHUNK_RETRIES) throw lastErr;
+                    await sleepAbortable(350 * attempt, signal);
+                  }
+                }
+                throw lastErr;
+              };
+              const workerCount = Math.min(concurrency, ranges.length);
+              await Promise.all(Array.from({length: workerCount}, async () => {
+                while (cursor < ranges.length) {
+                  const next = ranges[cursor++];
+                  await downloadOneChunk(next);
+                }
+              }));
+              await handle.close();
+              handle = null;
+              // 所有分块落盘后做完整的大小 + SHA-256 + 文件头格式校验
+              await verifyFile(part, selected);
+            } else if (firstRes.status === 200) {
+              // 服务端不支持 Range 时平滑回退单流下载，复用首请求连接
+              await writeSingleStream(firstRes, handle, selected, signal, r => readers.add(r));
+              await handle.close();
+              handle = null;
+              await verifyFormat(part, selected.kind, selected.size);
+            } else {
+              void firstRes.body?.cancel().catch(() => {});
+              throw Error('分块 Range 响应区间不匹配');
+            }
+          } else {
+            const r = await request(url, signal, true);
+            await writeSingleStream(r, handle, selected, signal, r => readers.add(r));
+            await handle.close();
+            handle = null;
+            await verifyFormat(part, selected.kind, selected.size);
           }
-          if (size !== selected.size || hash.digest('hex') !== selected.sha256) throw Error('安装包校验失败，请重新下载');
-          await handle.close();
-          handle = null;
-          await verifyFormat(part, selected.kind, size);
           signal.throwIfAborted();
           await fs.rename(part, file);
         }
         readyFile = file;
         return emit({status: 'ready', received: selected.size});
       } catch (e) {
-        void reader?.cancel().catch(() => {});
+        for (const r of readers) void r.cancel().catch(() => {});
         await handle?.close().catch(() => {});
         if (part) await fs.rm(part, {force: true}).catch(() => {});
         return signal.aborted ? emit({status: 'available', received: 0}) : error(e);
@@ -262,6 +381,22 @@ async function readLimited(response, max, signal) {
     }
     return Buffer.concat(chunks);
   } finally { void reader.cancel().catch(() => {}); }
+}
+
+/** 支持 AbortSignal 中断的异步延时，用于分块重试退避 */
+function sleepAbortable(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(Error('下载已取消或超时'));
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(Error('下载已取消或超时'));
+    }
+    signal.addEventListener('abort', onAbort, {once: true});
+  });
 }
 
 module.exports = {createUpdateService, desktopTarget, newer, verifyFile};
