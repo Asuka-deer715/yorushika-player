@@ -83,7 +83,16 @@ internal fun AppUpdateRow() {
                     pending = null
                     runUpdate(labels.downloadFailed) {
                         status = labels.downloadingUpdate
-                        val file = withContext(Dispatchers.IO) { ReleaseChecker.download(context, info) }
+                        val file = withContext(Dispatchers.IO) {
+                            ReleaseChecker.download(context, info) { received, total ->
+                                val percent = if (total > 0L) ((received * 100L) / total).toInt().coerceIn(0, 100) else 0
+                                val downloaded = Formatter.formatShortFileSize(context, received)
+                                val totalText = Formatter.formatShortFileSize(context, total)
+                                scope.launch {
+                                    status = "${labels.downloadingUpdate} $percent% ($downloaded / $totalText)"
+                                }
+                            }
+                        }
                         ready = info to file
                         status = info.name
                     }

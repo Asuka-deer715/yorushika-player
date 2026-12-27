@@ -41,5 +41,8 @@ class ReleaseCheckerTest {
         for (bytes in listOf("abd", "abcd", "ab")) {
             assertThrows(Exception::class.java) { ReleaseChecker.verify(bytes.byteInputStream(), info) }
         }
+        assertTrue(ReleaseChecker.isExpectedContentRange("bytes 0-1023/4096", 0L, 1023L, 4096L))
+        assertFalse(ReleaseChecker.isExpectedContentRange("bytes 0-1022/4096", 0L, 1023L, 4096L))
+        assertFalse(ReleaseChecker.isExpectedContentRange(null, 0L, 1023L, 4096L))
     }
 }

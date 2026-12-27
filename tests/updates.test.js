@@ -132,3 +132,64 @@ test('cancel aborts the download, leaves no partial file and never runs the inst
   await work;
   assert.deepEqual(await readdir(directory), []);
 });
+
+test('parallel HTTP Range download with chunk retry and 200 fallback', async t => {
+  // 构造 64 KiB 测试安装包（以 MZ 开头），拆成 4 个 16 KiB 分块测试并发下载与重试
+  const payload = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(64 * 1024 - 2, 0x5a)]);
+  const sha256 = createHash('sha256').update(payload).digest('hex');
+  const info = {
+    target: 'windows-x64', channel: 'stable', version: '0.1.9', name: win,
+    size: payload.length, sha256, notes: 'range test', publishedAt: '2026-12-25T00:00:00Z',
+  };
+  const url = CDN + 'releases/' + sha256 + '/' + win;
+  const rangeHeaders = [];
+  let failedOnce = false;
+  const {service, installed} = await fixture(t, 'windows-x64', {
+    parallelThreshold: 32 * 1024,
+    chunkSize: 16 * 1024,
+    concurrency: 3,
+    fetch: async (address, options) => {
+      if (address.startsWith(API + 'check')) return Response.json(info);
+      if (address.startsWith(API + 'download')) return Response.json({url});
+      assert.equal(address, url);
+      const range = options.headers?.Range;
+      rangeHeaders.push(range);
+      const m = /^bytes=(\d+)-(\d+)$/.exec(range || '');
+      assert.ok(m, 'expected valid Range header');
+      const start = Number(m[1]), end = Number(m[2]);
+      // 模拟第二块首次瞬断，验证单块自动重试恢复
+      if (start === 16 * 1024 && !failedOnce) {
+        failedOnce = true;
+        return new Response('temporary error', {status: 503});
+      }
+      const slice = payload.subarray(start, end + 1);
+      return new Response(slice, {
+        status: 206,
+        headers: {
+          'content-length': String(slice.length),
+          'content-range': `bytes ${start}-${end}/${payload.length}`,
+        },
+      });
+    },
+  });
+  await service.check();
+  assert.equal((await service.download()).status, 'ready');
+  assert.ok(failedOnce, 'chunk retry should have been exercised');
+  assert.equal(rangeHeaders.length, 5); // 4 个分块 + 1 次瞬断重试
+  await service.install();
+  assert.deepEqual(installed, [[win, 'exe']]);
+
+  // 服务端不支持 Range 返回 200 时，应自动平滑回退到单流下载
+  const fallback = await fixture(t, 'windows-x64', {
+    parallelThreshold: 32 * 1024,
+    chunkSize: 16 * 1024,
+    concurrency: 3,
+    fetch: async (address) => {
+      if (address.startsWith(API + 'check')) return Response.json(info);
+      if (address.startsWith(API + 'download')) return Response.json({url});
+      return new Response(payload, {status: 200, headers: {'content-length': String(payload.length)}});
+    },
+  });
+  await fallback.service.check();
+  assert.equal((await fallback.service.download()).status, 'ready');
+});
