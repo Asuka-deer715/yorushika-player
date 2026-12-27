@@ -1,18 +1,46 @@
-import test from 'node:test';import assert from 'node:assert/strict';
-import {scheduleUpdateNotice} from '../dist/browser/desktop/settings/update-notice.js';
-test('发现更新才显示柔和提示，用户点击后才打开设置',async()=>{
- let timer,opened=0;const children=[];
- const element=()=>({setAttribute(){},append(...v){this.children=v},remove(){this.removed=true}});
- globalThis.document={createElement:element,body:{append:v=>children.push(v)}};
- globalThis.window={setTimeout:f=>{timer=f},updates:{check:async()=>({status:'available',version:'0.1.6'})}};
- scheduleUpdateNotice(()=>opened++);assert.equal(children.length,0);timer();await new Promise(resolve=>setImmediate(resolve));
- assert.equal(children.length,1);assert.equal(opened,0);children[0].children[1].onclick();assert.equal(opened,1);assert.equal(children[0].removed,true);
-});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mountUpdateSettings} from '../dist/browser/desktop/settings/update-settings.js';
 
-test('非 Windows 平台（supported=false）启动时不触发检查更新也不弹窗',async()=>{
- let timer,checked=0;const children=[];
- globalThis.document={createElement:()=>({setAttribute(){},append(){},remove(){}}),body:{append:v=>children.push(v)}};
- globalThis.window={setTimeout:f=>{timer=f},updates:{state:async()=>({status:'idle',currentVersion:'0.1.7',supported:false}),check:async()=>{checked++;return {status:'available',version:'0.1.8'};}}};
- scheduleUpdateNotice(()=>{});timer();await new Promise(resolve=>setImmediate(resolve));
- assert.equal(checked,0);assert.equal(children.length,0);
+function element(tag) {
+  return {
+    tag, children: [], style: {}, isConnected: true, dataset: {},
+    setAttribute() {}, getAttribute() { return 'Updates'; }, addEventListener() {}, dispatchEvent() {},
+    before() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+    append(...items) { this.children.push(...items); },
+    get options() { return this.children; },
+    get selectedOptions() { return this.children.filter(c => c.value === this.value); },
+  };
+}
+
+test('settings and channel selection are offline until check, download and open require separate clicks', async t => {
+  const previous = {window: globalThis.window, document: globalThis.document};
+  t.after(() => Object.assign(globalThis, previous));
+  const calls = [];
+  const initial = {status: 'idle', supported: true, currentVersion: '0.1.8'};
+  const info = {...initial, version: '0.1.9', kind: 'dmg', size: 1024};
+  globalThis.document = {createElement: element};
+  globalThis.window = {updates: {
+    state: async () => initial, onState: () => () => {},
+    check: async channel => { calls.push(channel); return {...info, channel, status: 'available'}; },
+    download: async () => { calls.push('download'); return {...info, status: 'ready'}; },
+    install: async () => { calls.push('open'); },
+  }};
+  const host = element('div');
+  const dispose = mountUpdateSettings(host);
+  await new Promise(resolve => setImmediate(resolve));
+  const [channel, action] = host.children[0].children[1].children;
+  channel.value = 'preview';
+  channel.onchange();
+  assert.deepEqual(calls, []);
+  assert.equal(action.textContent, '检查更新');
+  await action.onclick();
+  assert.deepEqual(calls, ['preview']);
+  assert.equal(action.textContent, '下载更新');
+  await action.onclick();
+  assert.deepEqual(calls, ['preview', 'download']);
+  assert.equal(action.textContent, '打开安装包');
+  await action.onclick();
+  assert.deepEqual(calls, ['preview', 'download', 'open']);
+  dispose();
 });

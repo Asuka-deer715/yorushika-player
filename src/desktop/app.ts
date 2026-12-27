@@ -80,7 +80,6 @@ import {VideoSubtitles} from './video/video-subtitles.js';
 import { installCloseDialog } from './shell/close-dialog.js';
 import {VideosView} from './video/videos-view.js';
 import { SettingsView } from './settings/settings-view.js';
-import {scheduleUpdateNotice} from './settings/update-notice.js';
 import { matchingVideos } from './playback/mv-matching.js';
 import { findLocalMvForCatalog, resolveLocalMvCandidates, resolveOnlineWindowMv } from './playback/window-train-mv.js';
 import { CatalogView } from './catalog/catalog-view.js';
@@ -777,7 +776,7 @@ const syncPlayerQuality = mountPlayerOnlineQuality(element('open-player'),elemen
 syncPlayerQuality(true);
 element('settings').innerHTML=icon('settings');element('settings').setAttribute('aria-label',t('设置'));
 installPlaybackMode(player);element('previous').innerHTML=icon('previous');element('next').innerHTML=icon('next');element('toggle').innerHTML=icon('play');
-element('previous').onclick=()=>{if(officialSource)stepBilibili(-1);else player.next(-1);};element('next').onclick=()=>{if(officialSource)stepBilibili(1);else player.next(1);};element('toggle').onclick=()=>{if(bilibiliState?.active){biliPlayPending=false;void window.sources.bilibiliVideoControl('toggle').catch(()=>notify(uiTextTW('视频暂未就绪，请稍后重试。')));}else player.toggle();};element('open-player').onclick=()=>open('now');const syncPlayerLike=mountPlayerLikeButton(element('open-player'),player,window.collection,notify,()=>Boolean(bilibiliState?.active));element('settings').onclick=()=>open('settings');scheduleUpdateNotice(()=>{settingsView.category='general';open('settings');});element('mini-mode').onclick=()=>{void window.auxWindows.open('mini')};mountBookmarks(document.querySelector<HTMLElement>('.sidebar-bottom')!,()=>open('bookmarks'));
+element('previous').onclick=()=>{if(officialSource)stepBilibili(-1);else player.next(-1);};element('next').onclick=()=>{if(officialSource)stepBilibili(1);else player.next(1);};element('toggle').onclick=()=>{if(bilibiliState?.active){biliPlayPending=false;void window.sources.bilibiliVideoControl('toggle').catch(()=>notify(uiTextTW('视频暂未就绪，请稍后重试。')));}else player.toggle();};element('open-player').onclick=()=>open('now');const syncPlayerLike=mountPlayerLikeButton(element('open-player'),player,window.collection,notify,()=>Boolean(bilibiliState?.active));element('settings').onclick=()=>open('settings');element('mini-mode').onclick=()=>{void window.auxWindows.open('mini')};mountBookmarks(document.querySelector<HTMLElement>('.sidebar-bottom')!,()=>open('bookmarks'));
 const playerControls=document.createElement('div');playerControls.className='player-side-controls';const playerBar=document.querySelector<HTMLElement>('.player')!;const desktopLyricsButton=playerBar.querySelector<HTMLElement>('.desktop-lyrics-toggle')!;playerControls.append(document.querySelector<HTMLElement>('.volume')!,desktopLyricsButton,lyricOffsetControl.element,playbackMore,mvButton,queueButton);playerBar.append(playerControls);
 mountVolumePopup(document.querySelector<HTMLElement>('.volume')!);const syncTsukiFootprints=mountTsukiFootprintSeek(element<HTMLInputElement>('seek'));applySeekAppearance();applySeekColors();
 const volumeInput=element<HTMLInputElement>('volume');const volumeToggle=element<HTMLButtonElement>('volume-toggle');const volumePreferences=new VolumePreferences(localStorage);

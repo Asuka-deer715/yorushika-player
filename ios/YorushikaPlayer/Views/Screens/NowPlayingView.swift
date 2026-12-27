@@ -13,6 +13,7 @@ struct NowPlayingView: View {
     @State private var showQueueSheet = false
     @State private var showVolumeBar = false
     @State private var showImportTrackDialog = false
+    @State private var lrcDocument: LrcDocument?
     @State private var showOnlineLyricPanel = false
     @State private var onlineLyricKeyword = ""
     @State private var isDraggingSlider = false
@@ -49,7 +50,7 @@ struct NowPlayingView: View {
     var body: some View {
         let track = store.currentTrack
         let release = track?.releaseId.flatMap { id in CatalogData.releases.first { $0.id == id } }
-        let linkedMv = track.flatMap { t in store.mvItems.first { $0.linkedTrackId == t.id } }
+        let linkedMv = track.flatMap { t in store.preferredVideo(for: t.id) }
         let lyrics = store.currentLyrics
         let activeIndex = lyrics.flatMap {
             LyricsParser.activeLineIndex(in: $0.lines, positionSeconds: store.positionSeconds, offsetSeconds: $0.offsetSeconds)
@@ -240,6 +241,7 @@ struct NowPlayingView: View {
         .onDisappear {
             resumeAutoScrollTask?.cancel()
         }
+        .lrcExporter(document: $lrcDocument)
         .confirmationDialog(strings.lyricImportDialogTitle, isPresented: $showImportTrackDialog, titleVisibility: .visible) {
             Button(strings.lyricTrackOriginal) { onImportLyrics(.original) }
             Button(strings.lyricTrackTranslation) { onImportLyrics(.translation) }
@@ -445,7 +447,7 @@ struct NowPlayingView: View {
     @ViewBuilder
     private func playerToolsMenu() -> some View {
         let track = store.currentTrack
-        let linked = track.flatMap { t in store.mvItems.first { $0.linkedTrackId == t.id } }
+        let linked = track.flatMap { t in store.preferredVideo(for: t.id) }
         return Menu {
             if store.activeOnlinePlatform != nil {
                 Button(strings.studio.switchSource) { Task { await store.switchCurrentTrackSource() } }
@@ -473,6 +475,17 @@ struct NowPlayingView: View {
                 }
             }.disabled(track == nil || store.onlineLyricLoading)
             Button(strings.importLocalLrc) { showImportTrackDialog = true }.disabled(track == nil)
+            Divider()
+            if let format = store.playbackFormat {
+                Text(strings.playbackFormat + " · " + format)
+            }
+            Section(strings.qualityPreference) {
+                ForEach(AudioQuality.allCases, id: \.self) { quality in
+                    Button((strings.qualityNames[quality] ?? quality.label) + (store.audioQuality == quality ? " ✓" : "")) {
+                        store.setAudioQuality(quality)
+                    }
+                }
+            }
         } label: {
             Image(systemName: "ellipsis").frame(width: 40, height: 40)
                 .background(palette.surface, in: Circle()).foregroundStyle(palette.primary)
@@ -483,7 +496,9 @@ struct NowPlayingView: View {
         Menu {
             Button(strings.lyricTranslationShort + (store.showTranslation ? " ✓" : "")) { store.toggleShowTranslation() }
             Button(strings.lyricRomajiShort + (store.showRomaji ? " ✓" : "")) { store.toggleShowRomaji() }
+            Button(strings.exportLrc) { lrcDocument = LrcDocument(lyrics, title: store.currentTrack?.title) }
             if let index = activeIndex, lyrics.lines.indices.contains(index) {
+                ShiftLineMenu { store.shiftLyricsFrom(index, by: $0) }
                 Button(strings.studio.bookmarkLine) {
                     let line = lyrics.lines[index]
                     store.addLyricBookmark(lineText: line.text, timeSeconds: line.timeSeconds ?? store.positionSeconds)
@@ -498,14 +513,6 @@ struct NowPlayingView: View {
             Button("-0.1s") { store.adjustLyricsOffset(by: -0.1) }
             Button("+0.1s") { store.adjustLyricsOffset(by: 0.1) }
             Button("+0.5s") { store.adjustLyricsOffset(by: 0.5) }
-            Divider()
-            Section("音质选择") {
-                ForEach(AudioQuality.allCases, id: \.self) { quality in
-                    Button(quality.label + (store.audioQuality == quality ? " ✓" : "")) {
-                        store.setAudioQuality(quality)
-                    }
-                }
-            }
         } label: {
             Image(systemName: "slider.horizontal.3").frame(width: 40, height: 40)
                 .background(palette.surface, in: Circle()).foregroundStyle(palette.primary)

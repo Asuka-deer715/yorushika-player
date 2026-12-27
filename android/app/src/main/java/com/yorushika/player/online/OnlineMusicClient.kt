@@ -1,6 +1,7 @@
 package com.yorushika.player.online
 
 import com.yorushika.player.core.AudioQuality
+import com.yorushika.player.core.GlobalSearch
 import com.yorushika.player.core.MemberStatus
 import com.yorushika.player.core.OnlineAccountState
 import com.yorushika.player.core.OnlinePlatform
@@ -61,6 +62,8 @@ data class HttpRawResponse(
 
 interface OnlineMusicService {
     fun searchTracks(platform: OnlinePlatform, query: String): List<OnlineTrack>
+    fun searchTracks(platform: OnlinePlatform, query: String, page: Int): List<OnlineTrack> =
+        if (page == 1) searchTracks(platform, query) else emptyList()
     fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary?
     fun resolveStreamUrl(track: OnlineTrack): String?
     fun resolveStreamUrl(track: OnlineTrack, quality: AudioQuality): String? = resolveStreamUrl(track)
@@ -91,7 +94,12 @@ class MultiPlatformOnlineMusicService(
     private val httpPost: (url: String, formBody: String, headers: Map<String, String>) -> String? = ::defaultHttpPost,
 ) : OnlineMusicService {
 
-    override fun searchTracks(platform: OnlinePlatform, query: String): List<OnlineTrack> {
+    override fun searchTracks(platform: OnlinePlatform, query: String) = searchTracks(platform, query, 1)
+
+    override fun searchTracks(platform: OnlinePlatform, query: String, page: Int): List<OnlineTrack> {
+        if (page < 1) return emptyList()
+        val limit = GlobalSearch.PAGE_SIZE
+        val offset = (page - 1L) * limit
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
         val encoded = URLEncoder.encode(clean, "UTF-8")
@@ -101,9 +109,9 @@ class MultiPlatformOnlineMusicService(
         return when (platform) {
             OnlinePlatform.NETEASE -> {
                 val url = if (customBase.isNotEmpty()) {
-                    "$customBase/cloudsearch?keywords=$encoded&limit=20"
+                    "$customBase/cloudsearch?keywords=$encoded&limit=$limit&offset=$offset"
                 } else {
-                    "https://music.163.com/api/cloudsearch/pc?s=$encoded&type=1&limit=20&offset=0"
+                    "https://music.163.com/api/cloudsearch/pc?s=$encoded&type=1&limit=$limit&offset=$offset"
                 }
                 val headers = buildMap {
                     put("Referer", "https://music.163.com/")
@@ -114,7 +122,7 @@ class MultiPlatformOnlineMusicService(
             }
             OnlinePlatform.QQ -> {
                 val url = if (customBase.isNotEmpty()) {
-                    "$customBase/search?key=$encoded&pageSize=20"
+                    "$customBase/search?key=$encoded&pageSize=$limit&pageNo=$page"
                 } else {
                     val reqJson = JSONObject().put(
                         "req",
@@ -125,8 +133,8 @@ class MultiPlatformOnlineMusicService(
                                 "param",
                                 JSONObject()
                                     .put("query", clean)
-                                    .put("num_per_page", 20)
-                                    .put("page_num", 1)
+                                    .put("num_per_page", limit)
+                                    .put("page_num", page)
                                     .put("search_type", 0),
                             ),
                     ).toString()
@@ -141,9 +149,9 @@ class MultiPlatformOnlineMusicService(
             }
             OnlinePlatform.KUGOU -> {
                 val url = if (customBase.isNotEmpty()) {
-                    "$customBase/search?keywords=$encoded&pagesize=20"
+                    "$customBase/search?keywords=$encoded&pagesize=$limit&page=$page"
                 } else {
-                    "https://songsearch.kugou.com/song_search_v2?keyword=$encoded&page=1&pagesize=20&platform=WebFilter"
+                    "https://songsearch.kugou.com/song_search_v2?keyword=$encoded&page=$page&pagesize=$limit&platform=WebFilter"
                 }
                 val headers = buildMap {
                     put("Referer", "https://www.kugou.com/")

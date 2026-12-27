@@ -12,8 +12,8 @@ android {
         applicationId = "com.yorushika.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.7"
+        versionCode = 2
+        versionName = "0.1.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// 作品目录双源联网同步模块（国内免 VPN CDN + 实时 Apple iTunes 官方接口）：
 /// 1. 优先通过 jsDelivr 国内 CDN（回退 GitHub raw）拉取 catalog-updates.json（精准简介/致敬翻唱/封面）；
@@ -174,8 +177,9 @@ public enum CatalogUpdatesSync {
                 break
             }
         }
-        if let data = remoteData, var (parsed, descs) = parsePayload(data) {
-            for (k, v) in descs { knownDescriptions[k] = v }
+        if let data = remoteData, let payload = parsePayload(data) {
+            var parsed = payload.0
+            for (k, v) in payload.1 { knownDescriptions[k] = v }
             for i in parsed.indices {
                 var rel = parsed[i]
                 if !rel.coverUrl.hasPrefix("https://"),

@@ -20,7 +20,7 @@ public enum CatalogData {
         displayTitleOverrides[title] ?? title
     }
 
-    private static let builtInReleases: [YorushikaRelease] = [
+    private static let albumsAndSingles: [YorushikaRelease] = [
         YorushikaRelease(
             id: "second-person",
             title: "二人称",
@@ -244,6 +244,38 @@ public enum CatalogData {
             credit: "上白石萌音 · 作曲、编曲",
             sourceUrl: "https://yorushika.com/news/detail/10598",
             tracks: ["永遠はきらい"]
+        ),
+        YorushikaRelease(
+            id: "collab-band-shadow",
+            title: "Make-up Shadow",
+            romaji: "Make-up Shadow",
+            year: "2019",
+            releaseDate: "2019-11-27",
+            kind: "Tribute",
+            category: .band,
+            description: "井上陽水出道五十周年致敬专辑的开场曲，由 n-buna 编曲、ヨルシカ演奏并演唱。",
+            coverAssetName: "cover_creation",
+            coverUrl: "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/e0/fc/7c/e0fc7c61-6a18-1da9-372b-a7394887be58/19UM1IM00586.rgb.jpg/600x600bb.jpg",
+            artist: "ヨルシカ",
+            credit: "井上陽水 · 致敬专辑",
+            sourceUrl: "https://yorushika.com/news/detail/43",
+            tracks: ["Make-up Shadow"]
+        ),
+        YorushikaRelease(
+            id: "collab-band-unravel",
+            title: "unravel",
+            romaji: "unravel",
+            year: "2026",
+            releaseDate: "2026-12-23",
+            kind: "Tribute",
+            category: .band,
+            description: "ヨルシカ为 TK from 凛として時雨 十五周年致敬专辑《Tribute to Khaos》录制的翻唱，同日发行单曲。",
+            coverAssetName: "cover_creation",
+            coverUrl: "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c2/9a/76/c29a769d-ac45-1e63-15c3-1cf24cd31457/4547366878325.jpg/600x600bb.jpg",
+            artist: "ヨルシカ",
+            credit: "TK from 凛として時雨 · 致敬专辑",
+            sourceUrl: "https://yorushika.com/news/detail/11851",
+            tracks: ["unravel"]
         ),
         YorushikaRelease(
             id: "collab-n-unravel",
@@ -1207,6 +1239,45 @@ public enum CatalogData {
         )
     ]
 
+    private static func advance(_ id: String, _ title: String, _ date: String, _ parentId: String, _ source: String) -> YorushikaRelease {
+        let parent = albumsAndSingles.first { $0.id == parentId }!
+        return YorushikaRelease(id: id, title: title, romaji: title, year: String(date.prefix(4)), releaseDate: date,
+            kind: "Single", category: .band, description: parent.title, coverAssetName: parent.coverAssetName,
+            coverUrl: parent.coverUrl, artist: parent.artist, credit: "", sourceUrl: source, tracks: [title])
+    }
+
+    private static let builtInReleases = albumsAndSingles + [
+        advance("band-advance-67", "プレイシック", "2025-12-22", "second-person", "https://yorushika.com/discography/detail/67/"),
+        advance("band-advance-66", "修羅", "2025-08-08", "second-person", "https://yorushika.com/discography/detail/66/"),
+        advance("band-advance-64", "火星人", "2025-05-09", "second-person", "https://yorushika.com/discography/detail/64/"),
+        advance("band-advance-60", "へび", "2025-01-17", "second-person", "https://yorushika.com/discography/detail/60/"),
+        advance("band-advance-58", "太陽", "2024-11-22", "second-person", "https://yorushika.com/discography/detail/58/"),
+        advance("band-advance-55", "アポリア", "2024-10-07", "second-person", "https://yorushika.com/discography/detail/55/"),
+        advance("band-advance-53", "忘れてください", "2024-07-13", "second-person", "https://yorushika.com/discography/detail/53/"),
+        advance("band-advance-51", "ルバート", "2024-05-29", "second-person", "https://yorushika.com/discography/detail/51/"),
+        advance("band-advance-37", "晴る", "2024-01-05", "second-person", "https://yorushika.com/discography/detail/37/"),
+        advance("band-advance-36", "月光浴", "2023-10-13", "second-person", "https://yorushika.com/discography/detail/36/"),
+        advance("band-advance-29", "451", "2023-03-08", "magic-lantern", "https://yorushika.com/discography/detail/29/"),
+        advance("band-advance-28", "アルジャーノン", "2023-02-06", "magic-lantern", "https://yorushika.com/discography/detail/28/"),
+        advance("band-advance-26", "チノカテ", "2022-08-29", "magic-lantern", "https://yorushika.com/discography/detail/26/"),
+        advance("band-advance-25", "左右盲", "2022-07-25", "magic-lantern", "https://yorushika.com/discography/detail/25/"),
+        advance("band-advance-23", "ブレーメン", "2022-07-04", "magic-lantern", "https://yorushika.com/discography/detail/23/"),
+        advance("band-advance-22", "月に吠える", "2021-10-06", "magic-lantern", "https://yorushika.com/discography/detail/22/"),
+        advance("band-advance-21", "老人と海", "2021-08-18", "magic-lantern", "https://yorushika.com/discography/detail/21/"),
+        advance("band-advance-20", "又三郎", "2021-06-07", "magic-lantern", "https://yorushika.com/discography/detail/20/"),
+        advance("band-advance-17", "春泥棒", "2021-01-09", "creation", "https://yorushika.com/discography/detail/17/"),
+        advance("band-advance-16", "風を食む", "2020-10-07", "creation", "https://yorushika.com/discography/detail/16/"),
+        advance("band-advance-14", "盗作", "2020-07-22", "plagiarism", "https://yorushika.com/discography/detail/14/"),
+        advance("band-advance-13", "思想犯", "2020-06-24", "plagiarism", "https://yorushika.com/discography/detail/13/"),
+        advance("band-advance-12", "春ひさぎ", "2020-06-03", "plagiarism", "https://yorushika.com/discography/detail/12/"),
+        advance("band-advance-3", "花に亡霊", "2020-04-22", "plagiarism", "https://yorushika.com/discography/detail/3/"),
+        advance("band-advance-1", "夜行", "2020-03-04", "plagiarism", "https://yorushika.com/discography/detail/1/"),
+        advance("band-advance-4", "心に穴が空いた", "2019-06-24", "elma", "https://yorushika.com/discography/detail/4/"),
+        advance("band-advance-cappuccino", "雨とカプチーノ", "2019-08-02", "elma", "https://www.universal-music.co.jp/yorushika/news/2019-08-01/"),
+        advance("band-advance-parade", "パレード", "2019-03-15", "dakara-boku-wa", "https://yorushika.com/news/detail/10517"),
+        advance("band-advance-ainijou", "藍二乗", "2018-12-28", "dakara-boku-wa", "https://yorushika.com/news/detail/10417"),
+    ]
+
     private static let simplifiedToJpKanji: [Character: Character] = [
         "诗": "詩", "书": "書", "蓝": "藍", "乘": "乗", "弹": "弾", "灵": "霊", "云": "雲", "强": "強",
         "樱": "桜", "风": "風", "灯": "燈", "电": "電", "车": "車", "飞": "飛", "鸟": "鳥", "龙": "龍",
@@ -1285,7 +1356,7 @@ public enum CatalogData {
         ["逃亡", "Escape", "逃亡者"],
         ["幼年期、思い出の中", "Childhood, in Memories"],
         ["夜行", "Night Journey", "yakou"],
-        ["花に亡霊", "Ghost in a Flower", "花之亡灵", "花中的亡灵", "hana ni bourei"],
+        ["花に亡霊", "Ghost in a Flower", "花之亡灵", "花中的亡灵", "花中亡灵", "hana ni bourei"],
         ["車窓", "Train Window"],
         ["憂一乗", "Melancholy, One Passenger"],
         ["夕凪、某、花惑い", "Evening Calm, Somewhere, Fireworks"],
@@ -1353,13 +1424,23 @@ public enum CatalogData {
         ["ウミユリ海底譚", "Tale of the Deep-Sea Lily", "umiyuri kaiteitan"]
     ]
 
+    private static let allAliasGroups: [[String]] = songAliasGroups + VerifiedEnglishTitles.titleGroups
+
+    // Keep aliases only when every matching group points to the same Japanese
+    // title. This prevents repeated titles such as Hitchcock from collapsing
+    // separate album editions.
     private static let aliasLookup: [String: Set<String>] = {
-        var map: [String: Set<String>] = [:]
-        for group in songAliasGroups {
+        var grouped: [String: [[String]]] = [:]
+        for group in allAliasGroups {
             let keys = Set(group.map { normalizeKey($0) }.filter { !$0.isEmpty })
-            for k in keys { map[k, default: []].formUnion(keys) }
+            for key in keys { grouped[key, default: []].append(group) }
         }
-        return map
+        var result: [String: Set<String>] = [:]
+        for (key, groups) in grouped {
+            let roots = Set(groups.map { normalizeKey($0[0]) })
+            if roots.count == 1 { result[key] = Set(groups.flatMap { $0.map(normalizeKey) }) }
+        }
+        return result
     }()
 
     public static func stripTrackDecorations(_ rawTitle: String) -> String {
@@ -1371,8 +1452,11 @@ public enum CatalogData {
             }
         }
         title = title.replacingOccurrences(of: #"^\s*\d{1,3}\s*[.\-_\s]+\s*"#, with: "", options: .regularExpression)
-        title = title.replacingOccurrences(of: #"\s*[（(][\p{Han}\s]+[)）]\s*$"#, with: "", options: .regularExpression)
-        title = title.replacingOccurrences(of: #"\s*[（(]re[\s-]?recording[)）]\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        if let range = title.range(of: #"[（(][^()（）]+[)）]\s*$"#, options: .regularExpression) {
+            let base = String(title[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+            let caption = String(title[range].dropFirst().dropLast())
+            if aliasLookup[normalizeKey(base)]?.contains(normalizeKey(caption)) == true { return base }
+        }
         return title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -1389,7 +1473,7 @@ public enum CatalogData {
 
     public static func localizedSongTitle(_ name:String,setting:Int,language:AppLanguage)->String{
         let mode=setting==0 ? (language == .en ? 3:language == .ja ? 1:2):setting
-        guard let group=songAliasGroups.first(where:{$0.contains{normalizeKey($0)==normalizeKey(name)}}),let first=group.first else{return name}
+        guard let group=allAliasGroups.first(where:{$0.contains{normalizeKey($0)==normalizeKey(name)}}),let first=group.first else{return name}
         let value:String?
         switch mode{
         case 1:value=displayCatalogTitle(first)
@@ -1425,19 +1509,14 @@ public enum CatalogData {
     private static func artistMatchesCategory(_ artist: String, release: YorushikaRelease) -> Bool {
         let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
-        let low = trimmed.lowercased()
-        let normArtist = normalizeKey(trimmed)
-        if !release.artist.isEmpty {
-            let parts = release.artist.components(separatedBy: CharacterSet(charactersIn: "×&／/、")).map { normalizeKey($0) }
-            if parts.contains(where: { !$0.isEmpty && ($0 == normArtist || normArtist.contains($0)) }) { return true }
-        }
+        let credits = OnlineTrackMatcher.splitArtists(trimmed)
+        let expected = OnlineTrackMatcher.splitArtists(release.artist)
+        if expected.contains(where: credits.contains) { return true }
         switch release.category {
-        case .band: return low.contains("ヨルシカ") || low.contains("yorushika") || low.contains("夜鹿")
-        case .nbuna: return low.contains("n-buna") || low.contains("nbuna") || low.contains("ナブナ") || low.contains("ヨルシカ") || low.contains("yorushika")
-        case .suis: return low.contains("suis") || low.contains("ヨルシカ") || low.contains("yorushika")
-        case .collabN: return low.contains("n-buna") || low.contains("nbuna") || low.contains("ヨルシカ") || low.contains("yorushika")
-        case .collabS: return low.contains("suis") || low.contains("ヨルシカ") || low.contains("yorushika")
-        default: return true
+        case .band: return credits.contains("ヨルシカ")
+        case .nbuna, .collabN: return credits.contains("nbuna")
+        case .suis, .collabS: return credits.contains("suis")
+        default: return expected.isEmpty
         }
     }
 
@@ -1463,9 +1542,11 @@ public enum CatalogData {
             }
             let exKey = exclusionKey(trackId: track.id, releaseId: release.id, trackTitle: trackTitle)
             if exclusions.contains(exKey) { return false }
-            guard sameSongTitle(track.title, trackTitle) else { return false }
-            if track.releaseId == release.id { return true }
-            return artistMatchesCategory(track.artist, release: release)
+            let key = normalizeKey(stripTrackDecorations(track.title))
+            let edition = track.releaseId ?? (track.album.isEmpty ? nil :
+                matchReleaseId(trackTitle: track.title, album: track.album, artist: track.artist))
+            if let edition { return edition == release.id && slotKeys(release.id, trackTitle).contains(key) }
+            return !release.id.hasPrefix("band-advance-") && track.album.isEmpty && titleKeys(trackTitle).contains(key) && artistMatchesCategory(track.artist, release: release)
         }
     }
 
@@ -1488,8 +1569,8 @@ public enum CatalogData {
             if manualAssignments[track.id] != nil { return false }
             return !releases.contains { release in
                 release.tracks.contains { slot in
-                    let exKey = exclusionKey(trackId: track.id, releaseId: release.id, trackTitle: slot)
-                    return !exclusions.contains(exKey) && sameSongTitle(track.title, slot) && artistMatchesCategory(track.artist, release: release)
+                    !matchingTracks(tracks: [track], release: release, trackTitle: slot,
+                                    manualAssignments: manualAssignments, exclusions: exclusions).isEmpty
                 }
             }
         }
@@ -1589,36 +1670,59 @@ public enum CatalogData {
         matchReleaseId(trackTitle: trackTitle, album: "")
     }
 
+    private static let albumAliases = [
+        "collab-band-shadow": ["井上陽水トリビュート"],
+        "collab-band-unravel": ["Tribute to Khaos", "unravel - Single"],
+        "suis-少年時代 (あの夏のルカ ver.)": ["あの夏のルカ (オリジナル・サウンドトラック)"],
+    ]
+
+    static func albumKeys(_ release: YorushikaRelease) -> Set<String> {
+        let names = [release.title, release.romaji] + (VerifiedEnglishTitles.albums[release.id]?.albums ?? [])
+        return Set((names + (albumAliases[release.id] ?? [])).map(normalizeKey).filter { !$0.isEmpty })
+    }
+
+    // Provider-specific local spellings from desktop catalog-local-variants.ts.
+    private static let localVariants = [
+        "dakara-boku-wa::8/31": ["8I31"],
+        "dakara-boku-wa::7/13": ["7I13"],
+        "dakara-boku-wa::5/6": ["5I6"],
+        "dakara-boku-wa::4/10": ["4I10"],
+        "dakara-boku-wa::詩書きとコーヒー": ["詩書きとコーヒー (作诗和饮咖啡)"],
+        "dakara-boku-wa::五月は花緑青の窓辺から": ["五月は花緑青の窓辺から (五月始于花绿青的窗边)"],
+        "dakara-boku-wa::踊ろうぜ": ["踊ろうぜ (来一起跳舞吧)"],
+        "dakara-boku-wa::パレード": ["パレード (盛装游行)"],
+        "dakara-boku-wa::エルマ": ["エルマ (Elma)"],
+        "dakara-boku-wa::六月は雨上がりの街を書く": ["六月は雨上がりの街を書く (六月写下雨后的街道)"],
+        "elma::エイミー": ["エイミー (Eimy)"],
+        "elma::夕凪、某、花惑い": ["夕凪、某、花惑い (傍晚风平浪静、某处、烟火)"],
+        "elma::海底、月明かり": ["海底、月明かり (海底，月光)"],
+    ]
+
+    static func slotKeys(_ releaseId: String, _ slot: String) -> Set<String> {
+        let extras: [String]
+        switch releaseId {
+        case "collab-n-unravel": extras = ["unravel"]
+        case "suis-少年時代 (あの夏のルカ ver.)": extras = ["少年時代"]
+        default: extras = VerifiedEnglishTitles.recordings[releaseId]?[slot] ?? []
+        }
+        let local = localVariants[assignmentKey(releaseId: releaseId, trackTitle: slot)] ?? []
+        return titleKeys(slot).union((extras + local).map(normalizeKey))
+    }
+
     public static func matchReleaseId(trackTitle: String, album: String = "", artist: String = "") -> String? {
-        let normAlbum = normalizeKey(album)
-        if !normAlbum.isEmpty {
-            if let match = releases.first(where: {
-                let rt = normalizeKey($0.title)
-                let rr = normalizeKey($0.romaji)
-                return (!rt.isEmpty && normAlbum.contains(rt)) || (!rr.isEmpty && normAlbum.contains(rr))
-            }) { return match.id }
-        }
-        for release in releases {
-            if !artist.isEmpty && !artistMatchesCategory(artist, release: release) { continue }
-            if release.tracks.contains(where: { sameSongTitle(trackTitle, $0) }) {
-                return release.id
+        let key = normalizeKey(stripTrackDecorations(trackTitle))
+        guard !key.isEmpty else { return nil }
+        let albumKey = normalizeKey(album)
+        let matches = releases.filter { release in
+            if albumKey.isEmpty && release.id.hasPrefix("band-advance-") { return false }
+            if !albumKey.isEmpty && !albumKeys(release).contains(albumKey) &&
+                !(albumKey.hasSuffix("single") && titleKeys(release.title).contains(String(albumKey.dropLast(6)))) { return false }
+            if !artistMatchesCategory(artist, release: release) { return false }
+            return release.tracks.contains { slot in
+                let keys = albumKey.isEmpty ? titleKeys(slot) : slotKeys(release.id, slot)
+                return keys.contains(key)
             }
         }
-        let clean = normalizeKey(stripTrackDecorations(trackTitle))
-        if !clean.isEmpty {
-            for release in releases {
-                if release.tracks.contains(where: { let sk = normalizeKey($0); return sk.count >= 3 && clean.contains(sk) }) {
-                    return release.id
-                }
-            }
-            for group in songAliasGroups {
-                if group.contains(where: { let ak = normalizeKey($0); return ak.count >= 4 && clean.contains(ak) }) {
-                    if let rel = releases.first(where: { r in r.tracks.contains { sameSongTitle($0, group[0]) } }) {
-                        return rel.id
-                    }
-                }
-            }
-        }
-        return nil
+        return matches.count == 1 ? matches[0].id : nil
     }
 }

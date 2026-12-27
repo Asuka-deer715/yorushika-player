@@ -326,4 +326,187 @@ class Wave3BToolsAndActionsTest {
             }
         }
     }
+
+    @Test
+    fun portableBackupMapsUniqueTracksAndPreservesLocalEdits() {
+        val old = MediaTrack("old", "Test", "Band", uri = "file:///private/audio", liked = true)
+        val state = PlayerUiState(tracks = listOf(old), playlists = listOf(Playlist("p", "Set", trackIds = listOf("old"))),
+            bookmarks = listOf(LyricBookmark("mark", "old", "Test", "Band", "demo", 3500)),
+            favoriteReleaseIds = setOf("creation"), themePreset = ThemePreset.RAIN_CAPPUCCINO)
+        val data = MobileBackup.export(state) { LyricsData(it, offsetMs = -500) }
+        assertFalse(data.contains("private"))
+        val current = old.copy(id = "new", uri = "content://new", liked = false)
+        val repo = InMemoryPlayerRepository(initialTracks = listOf(current),
+            initialLyrics = mapOf("new" to LyricsData("new", offsetMs = 250)))
+        val controller = PlayerController(repo)
+        val plan = MobileBackup.preview(data, controller.state.value)
+        assertEquals(1, plan.matched)
+        assertEquals(setOf("new"), plan.likes)
+        assertEquals(-500L, plan.offsets["new"])
+        assertEquals("new", plan.marks.single().trackId)
+        assertEquals(listOf("new"), plan.lists.single().trackIds)
+        assertEquals(ThemePreset.RAIN_CAPPUCCINO, plan.theme)
+        controller.mergeBackup(plan, true)
+        assertEquals(250L, repo.loadLyrics("new")?.offsetMs)
+        val repeated = MobileBackup.preview(data, controller.state.value)
+        assertTrue(repeated.marks.isEmpty() && repeated.lists.isEmpty() && repeated.likes.isEmpty())
+        val ambiguous = state.copy(tracks = listOf(old, current))
+        assertEquals(0, MobileBackup.preview(data, ambiguous).matched)
+        val decomposed = MobileBackup.export(state.copy(tracks = listOf(old.copy(title = "Cafe\u0301")))) { null }
+        assertEquals(1, MobileBackup.preview(decomposed, state.copy(tracks = listOf(current.copy(title = "Café")))).matched)
+        val duplicateSource = MobileBackup.export(ambiguous) { null }
+        val skipped = MobileBackup.preview(duplicateSource, controller.state.value)
+        assertEquals(0, skipped.matched)
+        assertTrue(skipped.lists.isEmpty() && skipped.marks.isEmpty() && skipped.likes.isEmpty())
+        assertTrue(runCatching { MobileBackup.preview("{}", state) }.isFailure)
+    }
+
+    @Test
+    fun publicPlaylistMetadataAndRenamedLinksSurviveImport() {
+        val samples = mapOf(
+            "https://open.spotify.com/playlist/example" to """<script id="__NEXT_DATA__">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"Set","trackList":[{"title":"Demo","subtitle":"Band"}]}}}}}}</script>""",
+            "https://music.youtube.com/playlist?list=example" to """<script>var ytInitialData = {"contents":[{"playlistVideoRenderer":{"videoId":"12345678901","title":{"simpleText":"Demo"},"shortBylineText":{"runs":[{"text":"Band - Topic"}]}}}]};</script>""",
+            "https://music.apple.com/jp/playlist/demo/pl.example" to """<script id="serialized-server-data">{"data":[{"intent":{"${'$'}kind":"PlaylistDetail"},"data":{"sections":[{"itemKind":"trackLockup","items":[{"title":"Demo","artistName":"Band"}]}]}}]}</script>""",
+        )
+        for ((url, html) in samples) {
+            val summary = requireNotNull(PlaylistInput.parse(url, OnlinePlatform.QQ)?.preview(html, OnlinePlatform.QQ))
+            assertEquals("Demo", summary.tracks.single().title)
+            if ("spotify" in url) {
+                val inserted = html.replace(""""trackList":[""", """"trackList":[{"title":"Intro","subtitle":"Band"},""")
+                val updated = requireNotNull(PlaylistInput.parse(url, OnlinePlatform.QQ)?.preview(inserted, OnlinePlatform.QQ))
+                assertEquals(2, updated.tracks.size)
+                assertEquals(summary.tracks.single().id, updated.tracks.last().id)
+                assertNotEquals(summary.tracks.single().id, updated.tracks.first().id)
+            }
+            assertEquals("Band", summary.tracks.single().artist)
+            assertTrue(summary.tracks.single().streamUrl.isEmpty())
+            val repo = InMemoryPlayerRepository()
+            val controller = PlayerController(repo)
+            controller.importOnlinePlaylistToLocal(summary)
+            assertEquals(summary.name, repo.loadPlaylists().single().name)
+            assertTrue(repo.loadTracks().single().uri.startsWith("online://external/"))
+            assertTrue(controller.addOnlineLink("https://music.163.com/#/song?id=12345", "demo"))
+            val link = controller.state.value.savedOnlineLinks.single()
+            assertFalse(controller.renameOnlineLink(link.key, " "))
+            assertTrue(controller.renameOnlineLink(link.key, " Renamed "))
+            assertEquals(link.copy(title = "Renamed"), PlayerController(repo).state.value.savedOnlineLinks.single())
+        }
+    }
+
+    @Test
+    fun upgradeKeepsTheQueueIndependentMvTimingAndTheNewPreferenceAcrossRestarts() {
+        val repo = com.yorushika.player.data.SqlitePlayerRepository(
+            org.robolectric.RuntimeEnvironment.getApplication())
+        val sample = MediaTrack("a", "Sample", "Test", uri = "content://local/1", liked = true)
+        repo.upsertTracks(listOf(sample, sample.copy(id = "b", uri = "content://local/2")))
+        repo.saveLastPlayback("a", 12345)
+        repo.saveLastQueueIds(listOf("b", "a"))
+        repo.saveLyrics(LyricsData("a", offsetMs = -550, rawLrc = "[00:02.1]A"))
+        repo.upsertMvItem(MvItem("m", "Older", "content://video/a", "a", 111, 450))
+        repo.upsertMvItem(MvItem("n", "Newer", "content://video/b", "a", 222))
+        repo.writableDatabase.execSQL("""INSERT OR REPLACE INTO prefs VALUES('creative_state','{"videoTitles":{"m":"Saved"},"reduceMotion":true}')""")
+        val before = PlayerController(repo)
+        assertEquals("n", before.state.value.preferredVideo("a")?.id)
+        before.updateCreative { it.copy(preferredVideos = mapOf("a" to "m")) }
+        repo.close()
+
+        val reopened = com.yorushika.player.data.SqlitePlayerRepository(org.robolectric.RuntimeEnvironment.getApplication())
+        val after = PlayerController(reopened)
+        val state = after.state.value
+        assertEquals("a", state.currentTrackId)
+        assertEquals(listOf("b", "a"), state.queueIds)
+        assertEquals(12345L, state.positionMs)
+        assertFalse(state.isPlaying)
+        assertTrue(state.creative.reduceMotion)
+        assertEquals("Saved", state.creative.videoTitles["m"])
+        assertEquals("m", state.preferredVideo("a")?.id)
+        assertEquals(-550L, state.currentLyrics?.offsetMs)
+        assertEquals(450L, after.loadLyricsForMv("m")?.offsetMs)
+        after.linkMvToTrack("m", "b")
+        assertEquals("n", after.state.value.preferredVideo("a")?.id)
+        assertTrue(reopened.loadCreativeState().preferredVideos.isEmpty())
+        reopened.close()
+    }
+
+    @Test
+    fun enrichmentRechecksEditsWhileLyricsWereInFlight() {
+        val track = MediaTrack("local", "Demo", "Band", "Album", "content://audio")
+        val repo = InMemoryPlayerRepository(initialTracks = listOf(track))
+        val service = object : OnlineMusicService {
+            override fun searchTracks(platform: OnlinePlatform, query: String) =
+                listOf(OnlineTrack("ne:1", platform, "1", track.title, track.artist, track.album))
+            override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String) = null
+            override fun resolveStreamUrl(track: OnlineTrack) = null
+            override fun fetchTrackLyrics(track: OnlineTrack): OnlineTrackLyrics {
+                repo.saveLyrics(LyricsData("local", offsetMs = -450, rawTranslation = "[00:02]Edit",
+                    translationLines = LyricsParser.parse("[00:02]Edit")))
+                return OnlineTrackLyrics("[00:01]A", "[00:01]B")
+            }
+        }
+        assertEquals(0 to 1, PlayerController(repo, onlineMusicService = service).autoEnrichTracks(listOf("local")))
+        val saved = requireNotNull(repo.loadLyrics("local"))
+        assertEquals(-450L, saved.offsetMs)
+        assertEquals("Edit", saved.translationLines.single().text)
+        assertEquals("A", saved.lines.single().text)
+    }
+
+    @Test
+    fun providerSamplesKeepAccountPlaylistCategoriesSeparate() {
+        val ne = MultiPlatformOnlineMusicService.parseNeteaseUserPlaylistsJson(
+            """{"playlist":[{"id":7,"creator":{"userId":9}},{"id":1,"specialType":5},{"id":2,"creator":{"userId":8}}]}""", 8)
+        val qq = MultiPlatformOnlineMusicService.parseQqUserPlaylistsJson(
+            """{"playlist":[{"tid":7,"name":"Saved"},{"tid":2,"name":"Mine","dirid":6}]}""", """{"code":200,"total":3}""")
+        val kg = MultiPlatformOnlineMusicService.parseKugouUserPlaylistsJson(
+            """{"data":{"info":[{"listid":7,"name":"Saved"},{"listid":2,"name":"Likes"},{"listid":4,"name":"Mine","list_create_userid":8}]}}""", "8")
+        for (items in listOf(ne, qq, kg)) {
+            assertEquals(listOf(OnlinePlaylistCategory.LIKED, OnlinePlaylistCategory.CREATED, OnlinePlaylistCategory.COLLECTED),
+                items.map { it.category })
+        }
+    }
+
+    @Test
+    fun qualitySwitchKeepsPositionPauseAndOriginalStreamOnFailure() {
+        val track = MediaTrack("netease:42", "Test", "Band", uri = "online://netease/42")
+        val repo = InMemoryPlayerRepository(initialTracks = listOf(track),
+            initialLyrics = mapOf(track.id to LyricsData(track.id, lines = listOf(LyricLine(0, "a")), translationLines = listOf(LyricLine(0, "b")))))
+        val service = object : OnlineMusicService {
+            override fun searchTracks(platform: OnlinePlatform, query: String) = emptyList<OnlineTrack>()
+            override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String) = null
+            override fun resolveStreamUrl(track: OnlineTrack) = "https://example.org/audio"
+            override fun resolveStreamUrl(track: OnlineTrack, quality: AudioQuality) =
+                if (quality == AudioQuality.LOSSLESS) null else resolveStreamUrl(track) + quality.name
+        }
+        val loads = mutableListOf<Pair<Long,String?>>()
+        var enginePlaying = true
+        val engine = object : PlaybackEngine {
+            override fun loadAndPlay(track: MediaTrack) = Unit
+            override fun loadAndPlay(track: MediaTrack, streamUrlOverride: String?, startPositionMs: Long) {
+                loads.add(startPositionMs to streamUrlOverride)
+                enginePlaying = true
+            }
+            override fun setPlaying(playing: Boolean) { enginePlaying = playing }
+            override fun seekTo(positionMs: Long) = Unit
+        }
+        val controller = PlayerController(repo, engine, onlineMusicService = service)
+        controller.playTrack(track.id, listOf(track.id), 12500)
+        controller.togglePlayPause()
+        controller.syncPlaybackFormat(track.id, "FLAC")
+        controller.setAudioQuality(AudioQuality.STANDARD)
+        assertNull(controller.state.value.playbackFormat)
+        val actual = playbackFormatLabel("audio/mpeg", 44100, 128000)
+        controller.syncPlaybackFormat(track.id, actual)
+        controller.syncPlaybackFormat("different-track", "FLAC")
+        assertNull(playbackFormatLabel(null, -1, -1))
+        assertEquals(12500L, loads.last().first)
+        assertFalse(enginePlaying)
+        assertFalse(controller.state.value.isPlaying)
+        val generation = controller.currentLoadGeneration()
+        controller.setAudioQuality(AudioQuality.STANDARD)
+        controller.setAudioQuality(AudioQuality.LOSSLESS)
+        assertEquals(generation, controller.currentLoadGeneration())
+        assertEquals(2, loads.size)
+        assertEquals("MP3 · 44100 Hz · ≈128 kbps", controller.state.value.playbackFormat)
+        assertEquals(AudioQuality.STANDARD, controller.state.value.audioQuality)
+        assertEquals(listOf(track.id), controller.state.value.queueIds)
+    }
 }

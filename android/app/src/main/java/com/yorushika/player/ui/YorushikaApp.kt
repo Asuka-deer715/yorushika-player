@@ -57,7 +57,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
-import com.yorushika.player.online.ReleaseChecker
 import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.AppTab
 import com.yorushika.player.core.LocalAppStrings
@@ -109,16 +108,6 @@ fun YorushikaApp(
         }
         if (catalogChanged > 0) {
             controller.notifyCatalogUpdated()
-        }
-        val prefs=context.getSharedPreferences("release-check",android.content.Context.MODE_PRIVATE)
-        val now=System.currentTimeMillis()
-        if(now-prefs.getLong("last",0)<86400000)return@LaunchedEffect
-        val latest=kotlinx.coroutines.withContext(Dispatchers.IO){ReleaseChecker.latestTag()}
-        prefs.edit().putLong("last",now).apply()
-        val current=runCatching{context.packageManager.getPackageInfo(context.packageName,0).versionName}.getOrNull()?:"0.1.7"
-        if(latest!=null&&ReleaseChecker.isNewer(latest,current)){
-            val labels=com.yorushika.player.core.AppStringsCatalog.forLanguage(controller.state.value.appLanguage).studio
-            controller.notifyStatus(labels.latest+" · "+latest)
         }
     }
     val ioScope = rememberCoroutineScope()
@@ -423,6 +412,7 @@ fun YorushikaApp(
                                 onRefreshAccountPlaylists = { p -> runNetwork { controller.refreshAccountPlaylists(p) } },
                                 onAddOnlineLink = { raw, title -> controller.addOnlineLink(raw, title) },
                                 onRemoveOnlineLink = controller::removeOnlineLink,
+                                onRenameOnlineLink = controller::renameOnlineLink,
                                 onPlayOnlineLink = { link -> runNetwork { controller.playSavedOnlineLink(link) } },
                                 onApplyLyricsFromLink = { link -> runNetwork { controller.applyLyricsFromSavedLink(link) } },
                             )
@@ -528,7 +518,6 @@ fun YorushikaApp(
                                     onToggleDesktopLyricsTranslation = { show ->
                                         controller.updateCreative { it.copy(desktopLyricsShowTranslation = show) }
                                     },
-                                    onNotifyStatus = controller::notifyStatus,
                                 )
                             }
                         }
@@ -558,6 +547,7 @@ fun YorushikaApp(
                         onImportLyrics = onRequestImportLyrics,
                         onAdjustLyricsOffset = controller::adjustLyricsOffset,
                         onResetLyricsOffset = controller::resetLyricsOffset,
+                        onShiftLine = { index, delta -> controller.shiftLyricsFrom(index, delta) },
                         onToggleShowLyrics = controller::toggleShowLyrics,
                         onToggleShowTranslation = controller::toggleShowTranslation,
                         onToggleShowRomaji = controller::toggleShowRomaji,

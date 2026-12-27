@@ -367,6 +367,27 @@ interface AppStrings {
     val searchLocalSection: String
     val searchCatalogSection: String
     val searchOnlineSection: String
+    val preferredMv: String
+    val playbackFormat: String
+    val qualityPreference: String
+    val qualityNames: Map<AudioQuality, String>
+    val portableBackup: String
+    val exportBackup: String
+    val importBackup: String
+    val reportIssue: String
+    val backupHint: String
+    val invalidBackup: String
+    val applyAppearance: String
+    val backupMatches: String
+    val recentSearches: String
+    val clearSearches: String
+    val showFullResults: String
+    val trackNotes: String
+    val shiftFollowing: String
+    val exportLrc: String
+    val adjustedLyrics: String
+    val byAlbum: String
+    val loadMoreSongs: String
     val searchEmptyHint: String
     val searchNoResult: String
     val searchSearching: String
@@ -760,6 +781,27 @@ object AppStringsCatalog {
         override val searchLocalSection: String = "本地曲库"
         override val searchCatalogSection: String = "夜鹿作品"
         override val searchOnlineSection: String = "在线音乐"
+        override val preferredMv = "优先播放此视频"
+        override val playbackFormat = "当前音频"
+        override val qualityPreference = "音质偏好"
+        override val qualityNames = mapOf(AudioQuality.STANDARD to "标准", AudioQuality.HIGH to "高音质", AudioQuality.LOSSLESS to "无损")
+        override val portableBackup = "资料备份与迁移"
+        override val exportBackup = "导出资料"
+        override val importBackup = "合并备份"
+        override val reportIssue = "报告问题"
+        override val backupHint = "先导入相同曲目，再合并歌单、喜欢、书签和歌词偏移。已有资料优先，不含音频和账号。"
+        override val invalidBackup = "无法读取备份"
+        override val applyAppearance = "应用备份主题"
+        override val backupMatches = "匹配曲目"
+        override val recentSearches = "最近搜索"
+        override val clearSearches = "清空记录"
+        override val showFullResults = "查看全部结果"
+        override val trackNotes = "作品图录"
+        override val shiftFollowing = "从本句起调整"
+        override val exportLrc = "导出校准歌词"
+        override val adjustedLyrics = "已调整歌词时间"
+        override val byAlbum = "按歌手和专辑分组"
+        override val loadMoreSongs = "加载更多歌曲"
         override val searchEmptyHint: String = "输入关键词，同时搜索本地曲库、夜鹿作品与在线三平台。"
         override val searchNoResult: String = "没有找到相关结果"
         override val searchSearching: String = "正在搜索在线平台…"
@@ -1207,6 +1249,27 @@ object AppStringsCatalog {
         override val searchLocalSection: String = "本地曲庫"
         override val searchCatalogSection: String = "夜鹿作品"
         override val searchOnlineSection: String = "線上音樂"
+        override val preferredMv = "優先播放此影片"
+        override val playbackFormat = "目前音訊"
+        override val qualityPreference = "音質偏好"
+        override val qualityNames = mapOf(AudioQuality.STANDARD to "標準", AudioQuality.HIGH to "高音質", AudioQuality.LOSSLESS to "無損")
+        override val portableBackup = "資料備份與遷移"
+        override val exportBackup = "匯出資料"
+        override val importBackup = "合併備份"
+        override val reportIssue = "回報問題"
+        override val backupHint = "先匯入相同曲目，再合併歌單、喜歡、書籤和歌詞偏移。已有資料優先，不含音訊和帳號。"
+        override val invalidBackup = "無法讀取備份"
+        override val applyAppearance = "套用備份主題"
+        override val backupMatches = "符合的曲目"
+        override val recentSearches = "最近搜尋"
+        override val clearSearches = "清除紀錄"
+        override val showFullResults = "查看全部結果"
+        override val trackNotes = "作品圖錄"
+        override val shiftFollowing = "從本句起調整"
+        override val exportLrc = "匯出校準歌詞"
+        override val adjustedLyrics = "已調整歌詞時間"
+        override val byAlbum = "按歌手與專輯分組"
+        override val loadMoreSongs = "載入更多歌曲"
         override val searchEmptyHint: String = "輸入關鍵字，同時搜尋本地曲庫、夜鹿作品與線上三平台。"
         override val searchNoResult: String = "沒有找到相關結果"
         override val searchSearching: String = "正在搜尋線上平台…"
@@ -1664,6 +1727,27 @@ object AppStringsCatalog {
         override val searchLocalSection: String = "ローカル"
         override val searchCatalogSection: String = "ヨルシカ作品"
         override val searchOnlineSection: String = "オンライン"
+        override val preferredMv = "この動画を優先"
+        override val playbackFormat = "再生中の音声"
+        override val qualityPreference = "優先する音質"
+        override val qualityNames = mapOf(AudioQuality.STANDARD to "標準", AudioQuality.HIGH to "高音質", AudioQuality.LOSSLESS to "ロスレス")
+        override val portableBackup = "バックアップと移行"
+        override val exportBackup = "書き出す"
+        override val importBackup = "読み込んで統合"
+        override val reportIssue = "問題を報告"
+        override val backupHint = "先に曲を取り込んでください。プレイリスト、お気に入り、しおりと歌詞のずれを統合します。音源とアカウントは含みません。"
+        override val invalidBackup = "読み込みに失敗しました"
+        override val applyAppearance = "テーマを適用"
+        override val backupMatches = "一致した曲"
+        override val recentSearches = "最近の検索"
+        override val clearSearches = "履歴を消去"
+        override val showFullResults = "すべての結果"
+        override val trackNotes = "作品図録"
+        override val shiftFollowing = "この行以降を調整"
+        override val exportLrc = "調整した歌詞を書き出す"
+        override val adjustedLyrics = "歌詞のタイミングを調整しました"
+        override val byAlbum = "アーティスト・アルバム別"
+        override val loadMoreSongs = "さらに曲を読み込む"
         override val searchEmptyHint: String = "キーワードでローカル・作品・オンライン3音源を横断検索します。"
         override val searchNoResult: String = "該当する結果がありません"
         override val searchSearching: String = "オンライン検索中…"
@@ -2121,6 +2205,27 @@ object AppStringsCatalog {
         override val searchLocalSection: String = "Local library"
         override val searchCatalogSection: String = "Releases"
         override val searchOnlineSection: String = "Online"
+        override val preferredMv = "Prefer this video"
+        override val playbackFormat = "Playing now"
+        override val qualityPreference = "Preferred quality"
+        override val qualityNames = mapOf(AudioQuality.STANDARD to "Standard", AudioQuality.HIGH to "High", AudioQuality.LOSSLESS to "Lossless")
+        override val portableBackup = "Backup and migration"
+        override val exportBackup = "Export backup"
+        override val importBackup = "Merge backup"
+        override val reportIssue = "Report an issue"
+        override val backupHint = "Import matching tracks first. Merge playlists, likes, bookmarks and lyric offsets. Existing data takes priority. Audio and accounts are excluded."
+        override val invalidBackup = "Could not read backup"
+        override val applyAppearance = "Apply theme from backup"
+        override val backupMatches = "Matched tracks"
+        override val recentSearches = "Recent searches"
+        override val clearSearches = "Clear history"
+        override val showFullResults = "Show all results"
+        override val trackNotes = "Song atlas"
+        override val shiftFollowing = "Shift from this line"
+        override val exportLrc = "Export adjusted LRC"
+        override val adjustedLyrics = "Lyric timing adjusted"
+        override val byAlbum = "Group by artist and album"
+        override val loadMoreSongs = "Load more songs"
         override val searchEmptyHint: String = "Search your library, releases and the three online sources at once."
         override val searchNoResult: String = "No results"
         override val searchSearching: String = "Searching online…"
@@ -2258,6 +2363,15 @@ class StudioStrings(language: AppLanguage) {
     val checkUpdate = listOf("检查更新", "檢查更新", "更新を確認", "Check for updates")[index]
     val about = listOf("关于与反馈", "關於與意見回饋", "情報とフィードバック", "About & feedback")[index]
     val latest = listOf("当前最新版本", "目前最新版本", "最新バージョン", "Latest release")[index]
+    val checkingUpdate = listOf("正在检查…", "正在檢查…", "確認中…", "Checking…")[index]
+    val upToDate = listOf("未发现更新", "未發現更新", "更新はありません", "No update available")[index]
+    val noPackage = listOf("暂无适用的安装包", "暫無適用的安裝包", "対応するパッケージがありません", "No compatible package yet")[index]
+    val downloadUpdate = listOf("下载更新", "下載更新", "更新をダウンロード", "Download update")[index]
+    val downloadingUpdate = listOf("正在下载并校验…", "正在下載並驗證…", "ダウンロードと検証中…", "Downloading and verifying…")[index]
+    val downloadFailed = listOf("下载或校验失败，请重新检查", "下載或驗證失敗，請重新檢查", "ダウンロードまたは検証に失敗しました。再確認してください", "Download or verification failed. Check again.")[index]
+    val installUpdate = listOf("安装更新", "安裝更新", "更新をインストール", "Install update")[index]
+    val allowInstaller = listOf("允许此来源安装应用后，请返回再点安装。", "允許此來源安裝應用程式後，請返回再點安裝。", "この提供元を許可してから戻り、もう一度インストールを押してください。", "Allow installs from this source, then return and tap Install again.")[index]
+    val installFailed = listOf("无法打开安装器，请重新检查更新", "無法開啟安裝程式，請重新檢查更新", "インストーラーを開けません。更新を再確認してください", "Unable to open installer. Check again.")[index]
     val updateFailed = listOf("无法检查更新", "無法檢查更新", "更新を確認できません", "Unable to check for updates")[index]
     val repo = listOf("项目仓库", "專案儲存庫", "リポジトリ", "Repository")[index]
     val feedback = listOf("问题反馈", "問題回報", "フィードバック", "Report an issue")[index]

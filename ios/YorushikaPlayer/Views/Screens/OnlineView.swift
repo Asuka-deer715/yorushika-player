@@ -14,6 +14,8 @@ struct OnlineView: View {
     @State private var playlistIdInput = ""
     @State private var onlineLinkInput = ""
     @State private var onlineLinkTitleInput = ""
+    @State private var editingOnlineLink: SavedOnlineLink?
+    @State private var onlineLinkRenameInput = ""
     @State private var showRoutingPanel = false
     @State private var editingPlatform: OnlinePlatform?
     @State private var credNickname = ""
@@ -285,7 +287,7 @@ struct OnlineView: View {
                         .disabled(store.onlineLoading)
                     }
                     HStack(spacing: 8) {
-                        TextField("\(strings.playlistIdPlaceholderPrefix)\(strings.shortLabel(for: store.onlineActivePlatform))\(strings.playlistIdPlaceholderSuffix)", text: $playlistIdInput)
+                        TextField("\(strings.playlistIdPlaceholderPrefix)\(strings.shortLabel(for: store.onlineActivePlatform))\(strings.playlistIdPlaceholderSuffix) / URL", text: $playlistIdInput)
                             .padding(10)
                             .background(palette.background)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -306,7 +308,7 @@ struct OnlineView: View {
                         HStack(spacing: 10) {
                             SquareCoverImage(assetName: nil, size: 48, coverUrl: pl.coverUrl)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(pl.name) (\(strings.shortLabel(for: pl.platform)))")
+                                Text(pl.name + " (" + (pl.id.hasPrefix("external:") ? pl.creator : strings.shortLabel(for: pl.platform)) + ")")
                                     .font(.subheadline.weight(.medium))
                                     .lineLimit(1)
                                 let catLabel: String = {
@@ -410,6 +412,14 @@ struct OnlineView: View {
                                         .buttonStyle(.plain)
                                     }
                                 }
+                                Button {
+                                    onlineLinkRenameInput = link.title
+                                    editingOnlineLink = link
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .foregroundStyle(palette.primary)
+                                }
+                                .buttonStyle(.plain)
                                 Button(role: .destructive) {
                                     store.removeOnlineLink(link.key)
                                 } label: {
@@ -426,6 +436,19 @@ struct OnlineView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16))
             }
             .padding(18)
+        }
+        .alert(strings.studio.rename, isPresented: Binding(
+            get: { editingOnlineLink != nil },
+            set: { if !$0 { editingOnlineLink = nil } }
+        ), presenting: editingOnlineLink) { link in
+            TextField(strings.onlineLinkTitleHint, text: $onlineLinkRenameInput)
+            Button(strings.saveAction) {
+                store.renameOnlineLink(link.key, newTitle: onlineLinkRenameInput)
+                editingOnlineLink = nil
+            }.disabled(onlineLinkRenameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || onlineLinkRenameInput.count > 200)
+            Button(strings.cancel, role: .cancel) { editingOnlineLink = nil }
+        } message: { _ in
+            Text("1–200 个字符")
         }
         .sheet(item: $editingPlatform) { platform in
             NavigationStack {

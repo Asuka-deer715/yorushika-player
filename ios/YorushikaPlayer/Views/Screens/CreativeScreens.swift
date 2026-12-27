@@ -135,8 +135,6 @@ struct AdvancedSettingsView: View {
     let store:YorushikaAppStore
     @State private var colors:[String]=[]
     @State private var highlight=""
-    @State private var release=""
-    @State private var checking=false
     private var s:StudioStrings{strings.studio}
     private var sizes:[Int]{store.creative.lyricSizes.count==3 ? store.creative.lyricSizes : [23,16,14]}
     private func defaults()->[String] {
@@ -183,19 +181,12 @@ struct AdvancedSettingsView: View {
                     Picker(s.titleLanguage,selection:Binding(get:{store.creative.titleLanguage},set:{value in store.creative.titleLanguage=value;store.persist()})){
                         ForEach(Array([s.follow,s.japanese,s.chinese,s.english].enumerated()),id:\.offset){index,label in Text(label).tag(index)}
                     }
+                    BackupPanel(store: store)
                     Text(s.guide).font(.headline);Text(s.guideText)
-                    Text(s.about).font(.headline);Text("Yorushika Player · v0.1.7");Text("Lyrics 4U");Text(s.credentialNote)
+                    Text(s.about).font(.headline);Text("Yorushika Player · v0.1.8");Text("Lyrics 4U");Text(s.credentialNote)
                     Link(s.repo,destination:URL(string:"https://github.com/Asuka-deer715/yorushika-player")!)
                     Link(s.feedback,destination:URL(string:"https://github.com/Asuka-deer715/yorushika-player/issues")!)
-                    Button(s.checkUpdate){
-                        checking=true
-                        Task {
-                            defer{checking=false}
-                            if let tag=await ReleaseChecker.latestTag(){release=s.latest+" · "+tag}
-                            else{release=s.updateFailed}
-                        }
-                    }.disabled(checking)
-                    if !release.isEmpty {Text(release)}
+                    AppUpdateView()
                 }
             }
         }.padding(16).tint(palette.primary)

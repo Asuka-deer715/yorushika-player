@@ -97,6 +97,9 @@ struct InkflowWKWebView: UIViewRepresentable {
             let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
             var item: [String: Any] = ["text": trimmed]
+            if let words = line.words {
+                item["words"] = words.map { ["start": $0.start, "duration": $0.duration, "text": $0.text] as [String: Any] }
+            }
             if let t = line.timeSeconds {
                 item["time"] = t
             } else {

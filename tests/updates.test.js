@@ -1,24 +1,134 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {mkdtemp,rm,writeFile,readdir} from 'node:fs/promises';import path from 'node:path';import crypto from 'node:crypto';
-const require=createRequire(import.meta.url);const {createUpdateService,newer}=require('../src/main/updates/update-service.cjs');
-const bytes=Buffer.from('MZ update fixture'),name='Yorushika-0.1.5-setup.exe',url='https://github.com/Asuka-deer715/yorushika-player/releases/download/v0.1.5/'+name;
-const release=()=>({tag_name:'v0.1.5',prerelease:false,draft:false,body:'更新说明',assets:[{name,size:bytes.length,digest:'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex'),browser_download_url:url}]});
-async function fixture(overrides={}){const directory=await mkdtemp(path.resolve('.runtime/update-test-'));let installed=0;const states=[];const service=createUpdateService({directory,currentVersion:'0.1.4',install:async()=>{installed++},onState:s=>states.push(s),fetch:async(u,opts)=>{assert.equal(opts.credentials,'omit');return u.includes('api.github.com')?Response.json([release()]):new Response(bytes,{headers:{'content-length':String(bytes.length)}})},...overrides});return {service,directory,states,installed:()=>installed,cleanup:()=>rm(directory,{recursive:true,force:true})};}
-test('版本比较区分数字/RC/稳定版，不降级；通道过滤草稿与预发布',async()=>{
- assert.ok(newer('v0.1.10','0.1.9'));assert.ok(newer('0.1.5','0.1.5-rc.2'));assert.ok(newer('0.1.5-rc.10','0.1.5-rc.2'));assert.ok(!newer('0.1.5-rc.1','0.1.5'));assert.ok(!newer('../evil','0.1.4'));
- const f=await fixture({fetch:async()=>Response.json([{...release(),prerelease:true}])});try{assert.equal((await f.service.check('stable')).status,'idle');assert.equal((await f.service.check('preview')).status,'available');await assert.rejects(f.service.check('evil'));}finally{await f.cleanup();}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp, rm, writeFile, readdir} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import updater from '../src/main/updates/update-service.cjs';
+
+const {createUpdateService, newer, desktopTarget} = updater;
+const API = 'https://api.yorushikaa.dpdns.org/v1/';
+const CDN = 'https://download.yorushikaa.dpdns.org/';
+const win = 'Yorushika-0.1.9-setup.exe';
+const files = {
+  'windows-x64': [win, Buffer.from('MZ update fixture')],
+  'mac-arm64': ['Yorushika-0.1.9-mac-arm64.dmg', Buffer.concat([Buffer.from('koly'), Buffer.alloc(508)])],
+  'linux-x64-deb': ['yorushika-player_0.1.9_amd64.deb', Buffer.from('!<arch>\n')],
+  'linux-arm64': ['Yorushika-0.1.9-linux-arm64.tar.gz', Buffer.from([31, 139, 8])],
+};
+
+// The client test needs only the public HTTP contract and a few local bytes.
+function mockApi(target) {
+  const [name, bytes] = files[target];
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const info = {target, channel: 'stable', version: '0.1.9', name, size: bytes.length, sha256,
+    notes: '更新说明', publishedAt: '2026-12-25T00:00:00Z'};
+  const query = '?target=' + target + '&channel=stable';
+  const url = CDN + 'releases/' + sha256 + '/' + name;
+  const calls = [];
+  return {calls, info, async fetch(address, options) {
+    calls.push(address);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'manual');
+    if (address === API + 'check' + query) return Response.json(info);
+    if (address === API + 'download' + query + '&version=' + info.version + '&sha256=' + sha256) {
+      return Response.json({url});
+    }
+    assert.equal(address, url);
+    return new Response(bytes, {headers: {'content-length': String(bytes.length)}});
+  }};
+}
+
+async function fixture(t, target = 'windows-x64', override = {}) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'yoru-update-'));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const installed = [], states = [];
+  const c = mockApi(target);
+  const service = createUpdateService({
+    target, directory, currentVersion: '0.1.8',
+    install: async (file, kind) => installed.push([path.basename(file), kind]),
+    onState: s => states.push(s), fetch: (url, o) => c.fetch(url, o), ...override,
+  });
+  return {service, directory, states, installed, c};
+}
+
+test('platform and semver selection, no downgrade, no unsupported target or channel', async t => {
+  assert.equal(desktopTarget('win32', 'x64'), 'windows-x64');
+  assert.equal(desktopTarget('darwin', 'arm64'), 'mac-arm64');
+  assert.equal(desktopTarget('linux', 'x64', true), 'linux-x64-deb');
+  assert.equal(desktopTarget('linux', 'arm64', false), 'linux-arm64');
+  assert.equal(desktopTarget('darwin', 'ia32'), null);
+  assert.ok(newer('v0.1.10', '0.1.9'));
+  assert.ok(newer('0.1.5', '0.1.5-rc.2'));
+  assert.ok(newer('0.1.5-rc.10', '0.1.5-rc.2'));
+  assert.ok(!newer('0.1.5-rc.1', '0.1.5'));
+  assert.ok(!newer('../evil', '0.1.4'));
+  for (const currentVersion of ['0.1.9', '1.0.0']) {
+    const {service} = await fixture(t, 'windows-x64', {currentVersion});
+    assert.equal((await service.check()).status, 'idle');
+    await assert.rejects(service.download());
+    await assert.rejects(service.check('other'));
+  }
 });
-test('固定仓库元数据→流式下载/进度/哈希→显式安装；落盘被改动不能执行',async()=>{
- const f=await fixture();try{await assert.rejects(f.service.install());assert.equal((await f.service.check()).version,'0.1.5');assert.equal((await f.service.download()).status,'ready');assert.ok(f.states.some(s=>s.status==='downloading'));assert.equal(f.installed(),0);await f.service.install();assert.equal(f.installed(),1);await writeFile(path.join(f.directory,name),'MZ tampered');await assert.rejects(f.service.install(),/校验/);assert.equal(f.installed(),1);}finally{await f.cleanup();}
+
+test('desktop check → user approval → download → verify → explicit install, with tamper check', async t => {
+  for (const [target, kind, name] of [
+    ['windows-x64', 'exe', win], ['mac-arm64', 'dmg', 'Yorushika-0.1.9-mac-arm64.dmg'],
+    ['linux-x64-deb', 'deb', 'yorushika-player_0.1.9_amd64.deb'], ['linux-arm64', 'archive', 'Yorushika-0.1.9-linux-arm64.tar.gz'],
+  ]) {
+    const {service, directory, c, installed, states} = await fixture(t, target);
+    await assert.rejects(service.install());
+    const info = await service.check();
+    assert.equal(info.version, '0.1.9');
+    assert.deepEqual(c.calls, [API + 'check?target=' + target + '&channel=stable']);
+    assert.equal((await service.download()).status, 'ready');
+    assert.ok(c.calls[1].startsWith(API + 'download?target=' + target));
+    assert.equal(c.calls[2], CDN + 'releases/' + info.sha256 + '/' + name);
+    assert.ok(states.some(s => s.status === 'downloading'));
+    assert.deepEqual(installed, []);
+    await service.install();
+    assert.deepEqual(installed, [[name, kind]]);
+    await writeFile(path.join(directory, name), Buffer.alloc(info.size));
+    await assert.rejects(service.install(), /校验/);
+    assert.equal(installed.length, 1);
+  }
 });
-test('拒绝跨仓库/超大/无digest元数据，禁止恶意重定向和损坏文件',async()=>{
- for(const patch of [{browser_download_url:'https://evil.invalid/setup.exe'},{size:500*1024*1024},{digest:null}]){const r=release();Object.assign(r.assets[0],patch);const f=await fixture({fetch:async()=>Response.json([r])});try{assert.equal((await f.service.check()).status,'idle');}finally{await f.cleanup();}}
- for(const response of [()=>new Response(null,{status:302,headers:{location:'https://evil.invalid/a.exe'}}),()=>new Response('broken')]){const f=await fixture({fetch:async u=>u.includes('api.github.com')?Response.json([release()]):response()});try{await f.service.check();assert.equal((await f.service.download()).status,'error');assert.equal(f.installed(),0);assert.equal((await readdir(f.directory)).length,0);}finally{await f.cleanup();}}
+
+test('reject invalid metadata, wrong domain, redirect, and corrupted binaries', async t => {
+  const c = mockApi('windows-x64');
+  const {info} = c;
+  for (const patch of [{target: 'mac-arm64'}, {channel: 'preview'}, {size: 500 * 1024 * 1024}, {sha256: null}, {name: '../bad.exe'}]) {
+    const {service} = await fixture(t, 'windows-x64', {fetch: async () => Response.json({...info, ...patch})});
+    assert.equal((await service.check()).status, 'error');
+    await assert.rejects(service.download());
+  }
+  for (const [prefix, response] of [
+    [API + 'download', Response.json({url: 'https://example.org/setup.exe'})],
+    [CDN, Response.redirect('https://example.org/other')], [CDN, new Response(Buffer.alloc(info.size))],
+  ]) {
+    const {service, installed, directory} = await fixture(t, 'windows-x64', {
+      fetch: async (u, o) => u.startsWith(prefix) ? response : c.fetch(u, o),
+    });
+    await service.check();
+    assert.equal((await service.download()).status, 'error');
+    assert.equal(installed.length, 0);
+    assert.deepEqual(await readdir(directory), []);
+  }
 });
-test('下载取消结束在途请求并清理临时文件，不触碰用户数据库',async()=>{
- let started;const begun=new Promise(r=>started=r);const f=await fixture({fetch:async(u,o)=>{if(u.includes('api.github.com'))return Response.json([release()]);started();return new Promise((_resolve,reject)=>o.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true}));}});
- try{await f.service.check();const work=f.service.download();await begun;assert.equal((await f.service.cancel()).status,'available');await work;assert.equal((await readdir(f.directory)).length,0);}finally{await f.cleanup();}
-});
-test('匿名API限流后同仓库公开feed/资产digest和HEAD大小仍可检查并下载',async()=>{
- const digest=release().assets[0].digest;const f=await fixture({fetch:async(u,o)=>u.includes('api.github.com')?new Response(null,{status:403}):u.endsWith('.atom')?new Response(`<feed><entry><link href="https://github.com/Asuka-deer715/yorushika-player/releases/tag/v0.1.5"/><content>说明</content></entry></feed>`):u.includes('expanded_assets')?new Response(`<li><a href="/Asuka-deer715/yorushika-player/releases/download/v0.1.5/${name}">安装包</a><span>${digest}</span></li>`):new Response(o.method==='HEAD'?null:bytes,{headers:{'content-length':String(bytes.length)}})});
- try{assert.equal((await f.service.check('preview')).status,'available');assert.equal((await f.service.download()).status,'ready');}finally{await f.cleanup();}
+
+test('cancel aborts the download, leaves no partial file and never runs the installer', async t => {
+  const c = mockApi('windows-x64');
+  const {promise, resolve} = Promise.withResolvers();
+  const {service, directory} = await fixture(t, 'windows-x64', {
+    fetch: async (u, o) => {
+      if (!u.startsWith(CDN)) return c.fetch(u, o);
+      return new Response(new ReadableStream({pull() { resolve(); }}));
+    },
+  });
+  await service.check();
+  const work = service.download();
+  await promise;
+  assert.equal((await service.cancel()).status, 'available');
+  await work;
+  assert.deepEqual(await readdir(directory), []);
 });

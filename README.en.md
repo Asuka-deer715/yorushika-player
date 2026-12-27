@@ -38,7 +38,7 @@ These are the project's main features. Availability varies by version and platfo
 
 ## Getting started
 
-1. Download the Windows x64 installer from [Releases](https://github.com/Asuka-deer715/yorushika-player/releases). Quit older versions before upgrading. The currently published Windows installer is v0.1.7 and is unsigned.
+1. Download the Windows x64 installer from [Releases](https://github.com/Asuka-deer715/yorushika-player/releases). Quit older versions before upgrading. The source version is 0.1.8. Check the release page for the installer version and signing status.
 2. Open the player and import audio files or a music folder. Importing links your existing files without copying them.
 3. Select a song to play, then select the current track at the bottom to open the full player. Reopen onboarding in Settings.
 
@@ -52,6 +52,8 @@ These are the project's main features. Availability varies by version and platfo
 Provider availability, permissions and networks may vary. Switching sources does not unlock restricted music. See the [complete user guide (Chinese)](docs/user-guide.zh-CN.md) for source selection, lyric timing, themes and video playback.
 
 ## Platforms and releases
+
+Use **Check for Updates** in Settings to find compatible releases. Downloads require confirmation and include SHA-256 verification.
 
 - **Windows:** Published x64 installer via [Releases](https://github.com/Asuka-deer715/yorushika-player/releases).
 - **Linux:** Source development and Debian package build support; published installers are listed in Releases.

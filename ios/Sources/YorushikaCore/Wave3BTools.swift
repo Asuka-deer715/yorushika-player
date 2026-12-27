@@ -1,7 +1,7 @@
 import Foundation
 
 /**
- * Wave 3B core pure logic (1:1 parity with Android Wave3BTools.kt & desktop v0.1.7):
+ * Wave 3B core pure logic (1:1 parity with Android Wave3BTools.kt & desktop v0.1.8):
  * - 3B-1: FolderScannerTools
  * - 3B-2: HomeCarouselTools
  * - 3B-3: WechatQrParser
@@ -219,7 +219,7 @@ public enum OnlineTrackMatcher {
         #"\blive\b|ライブ|现场|現場"#,
         #"\bremix\b|混音"#,
         #"\bacoustic\b|アコースティック|不插电"#,
-        #"\b(?:instrumental|inst|karaoke)\b|伴奏|off[ -]?vocal"#,
+        #"\b(?:instrumental|inst|karaoke)\b|伴奏|纯音乐|純音樂|純音楽|カラオケ|オフ[・\s-]*ボーカル|off[\s-]*vocal"#,
         #"\bcover\b|翻唱|カバー|翻彈|翻弹"#,
         #"\b(?:remaster(?:ed)?|re[ -]?record(?:ed|ing)?|edit)\b|重录|重錄|再録|再录"#
     ]
@@ -236,6 +236,9 @@ public enum OnlineTrackMatcher {
 
     public static func canonicalArtist(_ value: String) -> String {
         let n = key(value)
+        if n == "ナブナ" { return "nbuna" }
+        if n == "tsubakifactory" { return "つばきファクトリー" }
+        if n == "creephyp" { return "クリープハイプ" }
         if ["yorushika", "夜鹿", "ヨルシカ"].contains(n) { return "ヨルシカ" }
         if ["suis", "suisfromヨルシカ", "suisfromyorushika"].contains(n) { return "suis" }
         if ["初音未来", "初音未來", "初音ミク", "hatsunemiku"].contains(n) { return "初音ミク" }
@@ -250,6 +253,42 @@ public enum OnlineTrackMatcher {
             .filter { !$0.isEmpty }
     }
 
+    private static let shortEdit = #"\btv[\s.-]*(?:ver(?:sion)?\b|size\b|edit\b)|\bshort[\s.-]*(?:ver(?:sion)?\b|edit\b)|电视版|動畫版"#
+    private static let narration = try! NSRegularExpression(pattern: #"^(.+?)\s*\((?:narr(?:ation)?\.?|旁白|ナレーション)(?:\s*:\s*|\s+)([^()]+)\)$"#, options: .caseInsensitive)
+    private static let bilingual = try! NSRegularExpression(pattern: #"^([^()]*[^\x00-\x7F][^()]*)\s*\(([A-Za-z][A-Za-z0-9 .'-]*)\)$"#)
+
+    private static func pair(_ pattern: NSRegularExpression, _ value: String) -> (String, String)? {
+        let raw = value.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let m = pattern.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
+              let a = Range(m.range(at: 1), in: raw), let b = Range(m.range(at: 2), in: raw) else { return nil }
+        return (String(raw[a]).trimmingCharacters(in: .whitespaces), String(raw[b]).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func sameCredit(_ a: String, _ b: String) -> Bool {
+        if canonicalArtist(a) == canonicalArtist(b) { return true }
+        let left = pair(bilingual, a)?.0, right = pair(bilingual, b)?.0
+        return (left == nil) != (right == nil) && canonicalArtist(left ?? a) == canonicalArtist(right ?? b)
+    }
+
+    private static func narratedMatch(_ track: OnlineTrack, _ wanted: (String, String), _ artist: String, _ album: String) -> Bool {
+        let (song, person) = wanted
+        let separators = CharacterSet(charactersIn: "/／、&,，×")
+        let leads = artist.components(separatedBy: separators).filter { !key($0).isEmpty && !sameCredit($0, person) }
+        let credits = track.artist.components(separatedBy: separators).filter { !key($0).isEmpty }
+        guard !leads.isEmpty, leads.allSatisfy({ lead in credits.contains { sameCredit(lead, $0) } }),
+              credits.allSatisfy({ name in sameCredit(name, person) || leads.contains { sameCredit($0, name) } }) else { return false }
+        func names(_ album: String) -> Set<String> {
+            let extra = pair(bilingual, album).map { [$0.0, $0.1] } ?? []
+            return Set(([album] + extra).map(key).filter { !$0.isEmpty })
+        }
+        let sameAlbum = !names(album).isDisjoint(with: names(track.album))
+        if !sameAlbum && !album.isEmpty && !track.album.isEmpty { return false }
+        if let actual = pair(narration, track.title) {
+            return key(actual.0) == key(song) && sameCredit(actual.1, person)
+        }
+        return sameAlbum && key(track.title) == key(song) && credits.contains { sameCredit($0, person) }
+    }
+
     public static func editionTitleMatches(actual: String, album: String, wanted: String) -> Bool {
         let ka = key(actual)
         let kw = key(wanted)
@@ -262,14 +301,15 @@ public enum OnlineTrackMatcher {
     }
 
     public static func isUnwantedEdition(actualTitle: String, actualAlbum: String, wantedTitle: String, albumHint: String = "") -> Bool {
-        let actualCombined = "\(actualTitle) \(actualAlbum)"
-        let wantedCombined = "\(wantedTitle) \(albumHint)"
+        let actualCombined = "\(actualTitle) \(actualAlbum)".precomposedStringWithCompatibilityMapping
+        let wantedCombined = "\(wantedTitle) \(albumHint)".precomposedStringWithCompatibilityMapping
+        if hasRegex(shortEdit, in: actualCombined) != hasRegex(shortEdit, in: wantedCombined) { return true }
         if hasRegex(#"(?:\bpiano\b|ピアノ|钢琴|鋼琴)"#, in: actualCombined) &&
             !hasRegex(#"(?:\bpiano\b|ピアノ|钢琴|鋼琴)"#, in: wantedCombined) { return true }
         if hasRegex(#"(?:game\s*(?:ver(?:sion)?\.?|edit)|ゲーム版|游戏版|遊戲版)"#, in: actualTitle) &&
             !hasRegex(#"(?:game\s*(?:ver(?:sion)?\.?|edit)|ゲーム版|游戏版|遊戲版)"#, in: wantedTitle) { return true }
         for pat in editionPatterns {
-            if hasRegex(pat, in: actualCombined) != hasRegex(pat, in: wantedTitle) { return true }
+            if hasRegex(pat, in: actualCombined) != hasRegex(pat, in: pat == editionPatterns[3] ? wantedCombined : wantedTitle) { return true }
         }
         return false
     }
@@ -300,7 +340,7 @@ public enum OnlineTrackMatcher {
             let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
             if !t.isEmpty && seen.insert(t).inserted { out.append(t) }
         }
-        if platform == .qq && canonicalArtist(cleanArtist) == "ヨルシカ", let qqTitle = qqTitleMap[cleanTitle] {
+        if (platform == .qq || (platform == .kugou && cleanTitle.contains("/"))) && canonicalArtist(cleanArtist) == "ヨルシカ", let qqTitle = qqTitleMap[cleanTitle] {
             append("\(qqTitle) \(cleanArtist)")
         }
         if key(cleanTitle) == key(unravel) {
@@ -310,6 +350,7 @@ public enum OnlineTrackMatcher {
         } else {
             append(cleanArtist.isEmpty ? cleanTitle : "\(cleanTitle) \(cleanArtist)")
         }
+        if let (short, _) = pair(narration, cleanTitle) { append(short) }
         if let canonical = CatalogData.releases.flatMap(\.tracks).first(where: { CatalogData.sameSongTitle($0, cleanTitle) }),
            key(canonical) != key(cleanTitle) {
             append(cleanArtist.isEmpty ? canonical : "\(canonical) \(cleanArtist)")
@@ -329,16 +370,26 @@ public enum OnlineTrackMatcher {
     ) -> [OnlineTrack] {
         let wantedArtists = splitArtists(artist)
         guard !wantedArtists.isEmpty else { return [] }
-        let formalAlbums = Set(
-            CatalogData.releases
-                .filter { $0.tracks.count > 1 && $0.tracks.contains(where: { CatalogData.sameSongTitle($0, title) }) }
-                .map { key($0.title) }
-        )
+        let narrated = pair(narration, title)
+        let editions = CatalogData.releases.filter { $0.tracks.contains { CatalogData.sameSongTitle($0, title) } }
+        let requested = editions.filter { CatalogData.albumKeys($0).contains(CatalogData.normalizeKey(albumHint)) }
+        let scoped = editions.contains { release in
+            VerifiedEnglishTitles.recordings[release.id]?.keys.contains { CatalogData.sameSongTitle($0, title) } == true
+        }
+        let formalAlbums = Set(editions.filter { $0.tracks.count > 1 }.map { key($0.title) })
         var seen = Set<String>()
         let filtered = tracks.filter { track in
             guard seen.insert(track.id).inserted else { return false }
-            guard !isUnwantedEdition(actualTitle: track.title, actualAlbum: track.album, wantedTitle: title, albumHint: albumHint) else { return false }
             guard isDurationCompatible(actualSeconds: track.durationSeconds, expectedSeconds: expectedSeconds) else { return false }
+            if requested.count == 1, let release = requested.first, scoped || release.id.hasPrefix("band-advance-") {
+                guard !track.album.isEmpty, CatalogData.matchReleaseId(trackTitle: track.title, album: track.album, artist: track.artist) == release.id else { return false }
+                let aliases = VerifiedEnglishTitles.recordings[release.id]?.first { CatalogData.sameSongTitle($0.key, title) }?.value ?? []
+                if aliases.contains(where: { key($0) == key(track.title) }) {
+                    return wantedArtists.allSatisfy { splitArtists(track.artist).contains($0) }
+                }
+            }
+            guard !isUnwantedEdition(actualTitle: track.title, actualAlbum: track.album, wantedTitle: title, albumHint: albumHint) else { return false }
+            if let narrated { return narratedMatch(track, narrated, artist, albumHint) }
             let actualArtists = splitArtists(track.artist)
             if editionTitleMatches(actual: track.title, album: track.album, wanted: title) &&
                 wantedArtists.allSatisfy({ actualArtists.contains($0) }) {

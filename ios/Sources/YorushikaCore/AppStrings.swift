@@ -351,6 +351,27 @@ public struct AppStrings: Sendable {
     public let searchLocalSection: String
     public let searchCatalogSection: String
     public let searchOnlineSection: String
+    public let preferredMv: String
+    public let playbackFormat: String
+    public let qualityPreference: String
+    public let qualityNames: [AudioQuality: String]
+    public let portableBackup: String
+    public let exportBackup: String
+    public let importBackup: String
+    public let reportIssue: String
+    public let backupHint: String
+    public let invalidBackup: String
+    public let applyAppearance: String
+    public let backupMatches: String
+    public let recentSearches: String
+    public let clearSearches: String
+    public let showFullResults: String
+    public let trackNotes: String
+    public let shiftFollowing: String
+    public let exportLrc: String
+    public let adjustedLyrics: String
+    public let byAlbum: String
+    public let loadMoreSongs: String
     public let searchEmptyHint: String
     public let searchNoResult: String
     public let searchSearching: String
@@ -715,6 +736,27 @@ public struct AppStrings: Sendable {
                 searchLocalSection: "本地曲库",
                 searchCatalogSection: "夜鹿作品",
                 searchOnlineSection: "在线音乐",
+                preferredMv: "优先播放此视频",
+                playbackFormat: "当前音频",
+                qualityPreference: "音质偏好",
+                qualityNames: [.standard: "标准", .high: "高音质", .lossless: "无损"],
+                portableBackup: "资料备份与迁移",
+                exportBackup: "导出资料",
+                importBackup: "合并备份",
+                reportIssue: "报告问题",
+                backupHint: "先导入相同曲目，再合并歌单、喜欢、书签和歌词偏移。已有资料优先，不含音频和账号。",
+                invalidBackup: "无法读取备份",
+                applyAppearance: "应用备份主题",
+                backupMatches: "匹配曲目",
+                recentSearches: "最近搜索",
+                clearSearches: "清空记录",
+                showFullResults: "查看全部结果",
+                trackNotes: "作品图录",
+                shiftFollowing: "从本句起调整",
+                exportLrc: "导出校准歌词",
+                adjustedLyrics: "已调整歌词时间",
+                byAlbum: "按歌手和专辑分组",
+                loadMoreSongs: "加载更多歌曲",
                 searchEmptyHint: "输入关键词，同时搜索本地曲库、夜鹿作品与在线三平台。",
                 searchNoResult: "没有找到相关结果",
                 searchSearching: "正在搜索在线平台…",
@@ -938,6 +980,27 @@ public struct AppStrings: Sendable {
                 searchLocalSection: "本地曲庫",
                 searchCatalogSection: "夜鹿作品",
                 searchOnlineSection: "線上音樂",
+                preferredMv: "優先播放此影片",
+                playbackFormat: "目前音訊",
+                qualityPreference: "音質偏好",
+                qualityNames: [.standard: "標準", .high: "高音質", .lossless: "無損"],
+                portableBackup: "資料備份與遷移",
+                exportBackup: "匯出資料",
+                importBackup: "合併備份",
+                reportIssue: "回報問題",
+                backupHint: "先匯入相同曲目，再合併歌單、喜歡、書籤和歌詞偏移。已有資料優先，不含音訊和帳號。",
+                invalidBackup: "無法讀取備份",
+                applyAppearance: "套用備份主題",
+                backupMatches: "符合的曲目",
+                recentSearches: "最近搜尋",
+                clearSearches: "清除紀錄",
+                showFullResults: "查看全部結果",
+                trackNotes: "作品圖錄",
+                shiftFollowing: "從本句起調整",
+                exportLrc: "匯出校準歌詞",
+                adjustedLyrics: "已調整歌詞時間",
+                byAlbum: "按歌手與專輯分組",
+                loadMoreSongs: "載入更多歌曲",
                 searchEmptyHint: "輸入關鍵字，同時搜尋本地曲庫、夜鹿作品與線上三平台。",
                 searchNoResult: "沒有找到相關結果",
                 searchSearching: "正在搜尋線上平台…",
@@ -1161,6 +1224,27 @@ public struct AppStrings: Sendable {
                 searchLocalSection: "ローカル",
                 searchCatalogSection: "ヨルシカ作品",
                 searchOnlineSection: "オンライン",
+                preferredMv: "この動画を優先",
+                playbackFormat: "再生中の音声",
+                qualityPreference: "優先する音質",
+                qualityNames: [.standard: "標準", .high: "高音質", .lossless: "ロスレス"],
+                portableBackup: "バックアップと移行",
+                exportBackup: "書き出す",
+                importBackup: "読み込んで統合",
+                reportIssue: "問題を報告",
+                backupHint: "先に曲を取り込んでください。プレイリスト、お気に入り、しおりと歌詞のずれを統合します。音源とアカウントは含みません。",
+                invalidBackup: "読み込みに失敗しました",
+                applyAppearance: "テーマを適用",
+                backupMatches: "一致した曲",
+                recentSearches: "最近の検索",
+                clearSearches: "履歴を消去",
+                showFullResults: "すべての結果",
+                trackNotes: "作品図録",
+                shiftFollowing: "この行以降を調整",
+                exportLrc: "調整した歌詞を書き出す",
+                adjustedLyrics: "歌詞のタイミングを調整しました",
+                byAlbum: "アーティスト・アルバム別",
+                loadMoreSongs: "さらに曲を読み込む",
                 searchEmptyHint: "キーワードでローカル・作品・オンライン3音源を横断検索します。",
                 searchNoResult: "該当する結果がありません",
                 searchSearching: "オンライン検索中…",
@@ -1384,6 +1468,27 @@ public struct AppStrings: Sendable {
                 searchLocalSection: "Local library",
                 searchCatalogSection: "Releases",
                 searchOnlineSection: "Online",
+                preferredMv: "Prefer this video",
+                playbackFormat: "Playing now",
+                qualityPreference: "Preferred quality",
+                qualityNames: [.standard: "Standard", .high: "High", .lossless: "Lossless"],
+                portableBackup: "Backup and migration",
+                exportBackup: "Export backup",
+                importBackup: "Merge backup",
+                reportIssue: "Report an issue",
+                backupHint: "Import matching tracks first. Merge playlists, likes, bookmarks and lyric offsets. Existing data takes priority. Audio and accounts are excluded.",
+                invalidBackup: "Could not read backup",
+                applyAppearance: "Apply theme from backup",
+                backupMatches: "Matched tracks",
+                recentSearches: "Recent searches",
+                clearSearches: "Clear history",
+                showFullResults: "Show all results",
+                trackNotes: "Song atlas",
+                shiftFollowing: "Shift from this line",
+                exportLrc: "Export adjusted LRC",
+                adjustedLyrics: "Lyric timing adjusted",
+                byAlbum: "Group by artist and album",
+                loadMoreSongs: "Load more songs",
                 searchEmptyHint: "Search your library, releases and the three online sources at once.",
                 searchNoResult: "No results",
                 searchSearching: "Searching online…",
@@ -1523,6 +1628,14 @@ public struct StudioStrings: Sendable {
     public let checkUpdate: String
     public let about: String
     public let latest: String
+    public let checkingUpdate: String
+    public let upToDate: String
+    public let noPackage: String
+    public let downloadUpdate: String
+    public let downloadingUpdate: String
+    public let downloadFailed: String
+    public let shareUpdate: String
+    public let ipaNotice: String
     public let updateFailed: String
     public let repo: String
     public let feedback: String
@@ -1658,6 +1771,14 @@ public struct StudioStrings: Sendable {
         checkUpdate = ["检查更新", "檢查更新", "更新を確認", "Check for updates"][index]
         about = ["关于与反馈", "關於與意見回饋", "情報とフィードバック", "About & feedback"][index]
         latest = ["当前最新版本", "目前最新版本", "最新バージョン", "Latest release"][index]
+        checkingUpdate = ["正在检查…", "正在檢查…", "確認中…", "Checking…"][index]
+        upToDate = ["未发现更新", "未發現更新", "更新はありません", "No update available"][index]
+        noPackage = ["暂无适用的安装包", "暫無適用的安裝包", "対応するパッケージがありません", "No compatible package yet"][index]
+        downloadUpdate = ["下载更新", "下載更新", "更新をダウンロード", "Download update"][index]
+        downloadingUpdate = ["正在下载并校验…", "正在下載並驗證…", "ダウンロードと検証中…", "Downloading and verifying…"][index]
+        downloadFailed = ["下载或校验失败，请重新检查", "下載或驗證失敗，請重新檢查", "ダウンロードまたは検証に失敗しました。再確認してください", "Download or verification failed. Check again."][index]
+        shareUpdate = ["保存或分享已校验的 IPA", "儲存或分享已驗證的 IPA", "検証済み IPA を保存・共有", "Save or share verified IPA"][index]
+        ipaNotice = ["安装需要有效签名和匹配的设备授权。", "安裝需要有效簽章和相符的裝置授權。", "インストールには有効な署名とデバイスの許可が必要です。", "Installation requires valid signing and device authorization."][index]
         updateFailed = ["无法检查更新", "無法檢查更新", "更新を確認できません", "Unable to check for updates"][index]
         repo = ["项目仓库", "專案儲存庫", "リポジトリ", "Repository"][index]
         feedback = ["问题反馈", "問題回報", "フィードバック", "Report an issue"][index]

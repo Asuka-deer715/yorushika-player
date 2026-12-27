@@ -46,10 +46,10 @@ class Wave2ParityTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun catalog74ReleasesMatchingMultiVersionManualAssignAlbumQueueAndOfficialMvWork() {
-        // C01: Exact 74 official releases across all 5 categories + 19 official MVs
-        assertEquals(74, CatalogData.releases.size)
-        assertEquals(15, CatalogData.releasesByCategory(ReleaseCategory.BAND).size)
+    fun catalog105ReleasesMatchingMultiVersionManualAssignAlbumQueueAndOfficialMvWork() {
+        // C01: Exact 105 official releases across all 5 categories + 19 official MVs
+        assertEquals(105, CatalogData.releases.size)
+        assertEquals(46, CatalogData.releasesByCategory(ReleaseCategory.BAND).size)
         assertEquals(4, CatalogData.releasesByCategory(ReleaseCategory.NBUNA).size)
         assertEquals(7, CatalogData.releasesByCategory(ReleaseCategory.SUIS).size)
         assertEquals(34, CatalogData.releasesByCategory(ReleaseCategory.COLLAB_N).size)
@@ -72,9 +72,12 @@ class Wave2ParityTest {
 
         val fakeOnline = object : OnlineMusicService {
             override fun searchTracks(platform: OnlinePlatform, query: String): List<OnlineTrack> =
-                listOf(OnlineTrack("netease:999", platform, "999", "嘘月", "ヨルシカ", streamUrl = "https://cdn.example/usotsuki.mp3"))
+                listOf(
+                    OnlineTrack("netease:998", platform, "998", "嘘月", "ヨルシカ"),
+                    OnlineTrack("netease:999", platform, "999", "強盗と花束", "ヨルシカ", streamUrl = "https://cdn.example/track.mp3"),
+                )
             override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String): OnlinePlaylistSummary? = null
-            override fun resolveStreamUrl(track: OnlineTrack): String = "https://cdn.example/usotsuki.mp3"
+            override fun resolveStreamUrl(track: OnlineTrack): String? = track.streamUrl.takeIf { it.isNotBlank() }
         }
         val repo = InMemoryPlayerRepository(initialTracks = listOf(tFlac, tMp3, tOther))
         val controller = PlayerController(repo, credentialStore = InMemoryCredentialStore(), onlineMusicService = fakeOnline)
@@ -120,6 +123,9 @@ class Wave2ParityTest {
         assertEquals(5, controller.state.value.queueIds.size)
         // Playing an unimported track (slot 0 = 強盗と花束) resolves via online failover
         assertEquals("netease:999", controller.state.value.currentTrackId)
+        assertEquals("強盗と花束", controller.state.value.currentTrack?.title)
+        controller.playCatalogTrackOnline(creation, "風を食む")
+        assertEquals("netease:999", controller.state.value.currentTrackId) // no same-artist substitution
     }
 
     @Test

@@ -12,6 +12,37 @@ import java.util.concurrent.TimeUnit
 
 class Wave3ActionsTest {
     @Test
+    fun fullSearchPaginatesOnlyActiveSourcesAndStopsOnRepeats() = runBlocking {
+        val calls = java.util.concurrent.ConcurrentLinkedQueue<Pair<OnlinePlatform, Int>>()
+        val service = object : OnlineMusicService {
+            override fun fetchPlaylist(platform: OnlinePlatform, playlistId: String) = null
+            override fun resolveStreamUrl(track: OnlineTrack) = null
+            override fun searchTracks(platform: OnlinePlatform, query: String) = emptyList<OnlineTrack>()
+            override fun searchTracks(platform: OnlinePlatform, query: String, page: Int): List<OnlineTrack> {
+                calls.add(platform to page)
+                val ids = when (platform) {
+                    OnlinePlatform.NETEASE -> if (page == 1) 1..20 else 20..22
+                    OnlinePlatform.QQ -> 1..20
+                    OnlinePlatform.KUGOU -> 1..3
+                }
+                return ids.map { OnlineTrack("$platform:$it", platform, "$it", query, "Band") }
+            }
+        }
+        val controller = PlayerController(InMemoryPlayerRepository(), onlineMusicService = service)
+        controller.searchGlobalOnline("Song", full = true)
+        assertEquals(43, controller.state.value.globalOnlineResults.size)
+        assertEquals(2, controller.state.value.globalNextPage?.number)
+        controller.loadMoreGlobalResults()
+        assertEquals(45, controller.state.value.globalOnlineResults.size)
+        assertEquals(45, controller.state.value.globalOnlineResults.map { it.id }.distinct().size)
+        assertFalse(calls.contains(OnlinePlatform.KUGOU to 2))
+        assertNull(controller.state.value.globalNextPage)
+        controller.searchGlobalOnline("Other")
+        assertEquals(12, controller.state.value.globalOnlineResults.size)
+        assertNull(controller.state.value.globalNextPage)
+    }
+
+    @Test
     fun collectionRespectsManualAssignmentsAndExclusions() {
         val tracks = listOf(MediaTrack("a", "Spring Thief", uri = "content://a"),
             MediaTrack("b", "Unknown", uri = "content://b"))
@@ -119,7 +150,7 @@ class Wave3ActionsTest {
         // 1200-track scale performance sanity check
         val large = (1..1200).map { MediaTrack("k$it", if (it == 600) "春泥棒" else "Track $it", uri = "content://k$it") }
         val progress = LibraryTools.collectionProgress(large, CollectionScope.ALL, emptySet())
-        assertEquals(215, progress.total)
+        assertEquals(217, progress.total)
         assertEquals(1, progress.collected)
         assertEquals(1, GlobalSearch.local(large, "Spring Thief", emptySet()).size)
     }

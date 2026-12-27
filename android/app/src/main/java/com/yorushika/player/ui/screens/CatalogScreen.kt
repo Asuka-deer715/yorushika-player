@@ -963,6 +963,13 @@ private fun ReleaseDetailView(
 ) {
     val strings = LocalAppStrings.current
     val isFav = release.id in state.favoriteReleaseIds
+    val context = LocalContext.current
+    val chapter by androidx.compose.runtime.produceState<org.json.JSONObject?>(null, release.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            SongAtlas.forRelease(context, release.id)
+        }
+    }
+    var showNotes by remember(release.id) { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var versionPickerSlot by remember { mutableStateOf<Pair<String, List<MediaTrack>>?>(null) }
     var mvBindSlot by remember { mutableStateOf<String?>(null) }
@@ -1077,6 +1084,18 @@ private fun ReleaseDetailView(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            chapter?.let { page ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = showNotes, onClick = { showNotes = !showNotes },
+                        label = { Text(strings.trackNotes) }, modifier = Modifier.testTag("catalog_atlas"))
+                    page.optString("apple").takeIf { it.startsWith("https://music.apple.com/") }?.let { url ->
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                        }) { Text("Apple Music ↗") }
+                    }
+                }
+                if (showNotes) AtlasBooks(page, "")
             }
             Spacer(Modifier.height(14.dp))
             Row(
@@ -1197,6 +1216,17 @@ private fun ReleaseDetailView(
                                     )
                                 }
                             }
+                        }
+                        if (showNotes) chapter?.let { page ->
+                            val language = when (state.appLanguage) {
+                                com.yorushika.player.core.AppLanguage.JA -> 1
+                                com.yorushika.player.core.AppLanguage.EN -> 2
+                                else -> 0
+                            }
+                            page.optJSONObject("notes")?.optJSONArray(rawTrackTitle)?.optString(language)?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                            }
+                            AtlasBooks(page, rawTrackTitle)
                         }
                         // 仅在多版本本地文件或单曲已匹配且有多个版本时显示副标，彻底去掉冗余重复文字
                         if (matches.size > 1) {

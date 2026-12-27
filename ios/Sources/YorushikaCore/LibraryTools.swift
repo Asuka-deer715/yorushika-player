@@ -30,6 +30,21 @@ public struct FileInfo: Sendable {
     public var durationSeconds: Double = 0
     public var sizeBytes: Int64 = 0
 
+    /// Derived from the audio track itself, independent of the requested quality.
+    public var playbackFormatLabel: String? {
+        var parts: [String] = []
+        switch codec.lowercased() {
+        case ".mp3", "mp3": parts.append("MP3")
+        case "aac", "aach", "aacp": parts.append("AAC")
+        case "lpcm": parts.append("PCM")
+        case "flac", "alac", "opus", "vorbis": parts.append(codec.uppercased())
+        default: break
+        }
+        if sampleRateHz > 0 { parts.append("\(sampleRateHz) Hz") }
+        if bitrateKbps > 0 { parts.append("≈\(bitrateKbps) kbps") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     public init(title: String, path: String) {
         self.title = title
         self.path = path
@@ -101,7 +116,7 @@ public enum LibraryTools {
                 let key = release.category.rawValue + ":" + CatalogData.normalizeKey(slot)
                 if seen.insert(key).inserted { slots.append((key, release, slot)) }
                 let manual = assigned.contains(CatalogData.assignmentKey(releaseId: release.id, trackTitle: slot))
-                let matched = manual || CatalogData.titleKeys(slot).contains { title in
+                let matched = manual || CatalogData.slotKeys(release.id, slot).contains { title in
                     guard let candidates = byTitle[title] else { return false }
                     return !CatalogData.matchingTracks(tracks: candidates, release: release, trackTitle: slot,
                         manualAssignments: manualAssignments, exclusions: exclusions).isEmpty
@@ -127,12 +142,42 @@ public struct LocalSearchHit: Identifiable, Sendable {
 }
 
 public enum GlobalSearch {
+    public static let pageSize = 20
+
+    public struct NextPage: Sendable {
+        public let query: String
+        public let number: Int
+        public let sources: [OnlinePlatform]
+    }
+
+    public static func nextPage(query: String, page: Int, order: [OnlinePlatform], lists: [[OnlineTrack]],
+                                previous: [OnlineTrack]) -> NextPage? {
+        let seen = Set(previous.map(\.id))
+        let more = zip(order, lists).compactMap { source, songs -> OnlinePlatform? in
+            guard songs.count >= pageSize, songs.contains(where: { !seen.contains($0.id) }) else { return nil }
+            return source
+        }
+        return more.isEmpty ? nil : NextPage(query: query, number: page + 1, sources: more)
+    }
+
     public static let localLimit = 8
     public static let catalogLimit = 5
     public static let onlineLimit = 12
     public static let debounceMs = 320
 
-    public static func local(_ tracks: [MediaTrack], query: String, missingIds: Set<String>) -> [LocalSearchHit] {
+    public static func history(_ entries: [String]) -> [String] {
+        var seen = Set<String>()
+        var results = [String]()
+        for entry in entries {
+            let q = entry.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !q.isEmpty, q.utf16.count <= 200, seen.insert(fold(q)).inserted else { continue }
+            results.append(q)
+            if results.count == 8 { break }
+        }
+        return results
+    }
+
+    public static func local(_ tracks: [MediaTrack], query: String, missingIds: Set<String>, full: Bool = false) -> [LocalSearchHit] {
         let q = fold(query.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !q.isEmpty else { return [] }
         let key = CatalogData.normalizeKey(query)
@@ -143,22 +188,21 @@ public enum GlobalSearch {
             if matches(track, q) || (!key.isEmpty && (CatalogData.normalizeKey(track.title).contains(key)
                 || clean.contains(key) || aliases.contains(clean))) {
                 hits.append(LocalSearchHit(track: track, missing: missingIds.contains(track.id)))
-                if hits.count == localLimit { break }
+                if !full && hits.count == localLimit { break }
             }
         }
         return hits
     }
 
-    public static func catalog(_ query: String) -> [YorushikaRelease] {
+    public static func catalog(_ query: String, full: Bool = false) -> [YorushikaRelease] {
         let key = CatalogData.normalizeKey(query)
         guard !key.isEmpty else { return [] }
         return Array(CatalogData.releases.lazy.filter { release in
-            CatalogData.normalizeKey(release.title).contains(key) || CatalogData.normalizeKey(release.romaji).contains(key)
-                || release.tracks.contains { slot in
-                    CatalogData.normalizeKey(CatalogData.displayCatalogTitle(slot)).contains(key)
-                        || CatalogData.sameSongTitle(slot, query)
-                }
-        }.prefix(catalogLimit))
+            CatalogData.albumKeys(release).contains { $0.contains(key) } ||
+                CatalogData.normalizeKey(release.artist).contains(key) ||
+                (release.category == .band && ["yorushika", "夜鹿"].contains(key)) ||
+                release.tracks.contains { slot in CatalogData.slotKeys(release.id, slot).contains { $0.contains(key) } }
+        }.prefix(full ? Int.max : catalogLimit))
     }
 
     public static func balancedOnline(_ lists: [[OnlineTrack]]) -> [OnlineTrack] {

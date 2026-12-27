@@ -41,6 +41,22 @@ data class FileInfo(
     val sizeBytes: Long = 0L,
 )
 
+/** Only describe the selected audio track. A requested tier may have fallen back. */
+fun playbackFormatLabel(mimeType: String?, sampleRateHz: Int, averageBitrate: Int): String? {
+    val codec = when (mimeType) {
+        "audio/mpeg" -> "MP3"
+        "audio/mp4a-latm", "audio/aac" -> "AAC"
+        "audio/raw" -> "PCM"
+        "audio/flac", "audio/alac", "audio/opus", "audio/vorbis" -> mimeType.substringAfter('/').uppercase()
+        else -> null
+    }
+    return listOfNotNull(
+        codec,
+        sampleRateHz.takeIf { it > 0 }?.let { "$it Hz" },
+        averageBitrate.takeIf { it >= 1000 }?.let { "≈${Math.round(it / 1000.0)} kbps" },
+    ).joinToString(" · ").ifEmpty { null }
+}
+
 object LibraryTools {
     private val leadingNumberRegex = Regex("""^\d{1,2}(?:\s*[.、_-]\s*|\s+)(?=[^\d\s])""")
     private val audioExtRegex = Regex("""\.(?:flac|m4a|mp3|ogg|wav|opus|aac|alac|ape|wma)$""", RegexOption.IGNORE_CASE)
@@ -117,7 +133,7 @@ object LibraryTools {
             for (slot in rel.tracks) {
                 val key = "${rel.category.name}:${CatalogData.normalizeKey(slot)}"
                 val assigned = byAssignment[CatalogData.assignmentKey(rel.id, slot)]
-                val matched = !assigned.isNullOrEmpty() || CatalogData.titleKeys(slot).any { title ->
+                val matched = !assigned.isNullOrEmpty() || CatalogData.slotKeys(rel.id, slot).any { title ->
                     CatalogData.matchingTracks(byTitle[title].orEmpty(), rel, slot, manualAssignments, exclusions).isNotEmpty()
                 }
                 val existing = map[key]
@@ -145,6 +161,20 @@ object LibraryTools {
 data class LocalSearchHit(val track: MediaTrack, val missing: Boolean)
 
 object GlobalSearch {
+    const val PAGE_SIZE = 20
+
+    data class NextPage(val query: String, val number: Int, val sources: List<OnlinePlatform>)
+
+    // A provider that ignores its page parameter must not offer the same page forever.
+    fun nextPage(query: String, page: Int, order: List<OnlinePlatform>, lists: List<List<OnlineTrack>>,
+                 previous: List<OnlineTrack>): NextPage? {
+        val seen = previous.mapTo(HashSet()) { it.id }
+        val more = order.zip(lists).filter { (_, songs) ->
+            songs.size >= PAGE_SIZE && songs.any { it.id !in seen }
+        }.map { it.first }
+        return if (more.isEmpty()) null else NextPage(query, page + 1, more)
+    }
+
     const val LOCAL_LIMIT = 8
     const val ONLINE_LIMIT = 12
     const val CATALOG_LIMIT = 5
@@ -153,7 +183,12 @@ object GlobalSearch {
     private fun fold(value: String): String =
         Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
 
-    fun local(tracks: List<MediaTrack>, query: String, missingIds: Set<String>): List<LocalSearchHit> {
+    fun history(entries: List<String>): List<String> = entries.asSequence()
+        .map { it.trim().replace(Regex("[\\s\\p{Z}]+"), " ") }
+        .filter { it.isNotBlank() && it.length <= 200 }
+        .distinctBy(::fold).take(8).toList()
+
+    fun local(tracks: List<MediaTrack>, query: String, missingIds: Set<String>, full: Boolean = false): List<LocalSearchHit> {
         val q = fold(query.trim())
         if (q.isEmpty()) return emptyList()
         val key = CatalogData.normalizeKey(query)
@@ -167,21 +202,20 @@ object GlobalSearch {
                             CatalogData.normalizeKey(CatalogData.stripTrackDecorations(t.title)).let { it.contains(key) || it in aliases }
                         ))
             }
-            .take(LOCAL_LIMIT)
+            .take(if (full) Int.MAX_VALUE else LOCAL_LIMIT)
             .map { LocalSearchHit(it, it.id in missingIds) }
             .toList()
     }
 
-    fun catalog(query: String): List<YorushikaRelease> {
+    fun catalog(query: String, full: Boolean = false): List<YorushikaRelease> {
         val key = CatalogData.normalizeKey(query)
         if (key.isEmpty()) return emptyList()
         return CatalogData.releases.filter { rel ->
-            CatalogData.normalizeKey(rel.title).contains(key) ||
-                CatalogData.normalizeKey(rel.romaji).contains(key) ||
-                rel.tracks.any { slot ->
-                    CatalogData.normalizeKey(CatalogData.displayCatalogTitle(slot)).contains(key) || CatalogData.sameSongTitle(slot, query)
-                }
-        }.take(CATALOG_LIMIT)
+            CatalogData.albumKeys(rel).any { it.contains(key) } ||
+                CatalogData.normalizeKey(rel.artist).contains(key) ||
+                (rel.category == ReleaseCategory.BAND && key in listOf("yorushika", "夜鹿")) ||
+                rel.tracks.any { slot -> CatalogData.slotKeys(rel.id, slot).any { it.contains(key) } }
+        }.take(if (full) Int.MAX_VALUE else CATALOG_LIMIT)
     }
 
     /** Reserve space for every source, then fill unused slots in priority order. */

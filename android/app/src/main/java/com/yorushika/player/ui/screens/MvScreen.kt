@@ -148,7 +148,7 @@ fun MvScreen(
     val localMv = state.activeMvId?.let { id -> state.mvItems.firstOrNull { it.id == id } }
         ?: state.mvItems.firstOrNull()
     val activeMv=remote ?: localMv
-    val linkedLyrics = remember(activeMv?.id, activeMv?.linkedTrackId, activeMv?.lyricsOffsetMs, state.statusMessage) {
+    val linkedLyrics = remember(activeMv?.id, activeMv?.linkedTrackId, activeMv?.lyricsOffsetMs, state.mvLyricsRevision, state.statusMessage) {
         activeMv?.let { loadLyricsForMv(it.id) }
     }
     val context = LocalContext.current
@@ -396,6 +396,7 @@ fun MvScreen(
                     },
                     onVideoUpdate = { controller?.updateVideoNowPlaying(it) },
                     videoCommand = state.videoCommand,
+                    onShiftLine = { index, delta -> controller?.shiftLyricsFrom(index, delta, activeMv.id) },
                     onAdjustOffset = { delta -> onAdjustMvLyricsOffset(activeMv.id, delta) },
                     onResetOffset = { onResetMvLyricsOffset(activeMv.id) },
                     onImportMvLyrics = { onRequestImportMvLyrics(activeMv.id, LyricTrackType.ORIGINAL) },
@@ -506,6 +507,15 @@ fun MvScreen(
                                     onDismissRequest = { linkMenuOpen = false },
                                 ) {
                                     if (controller != null && mvTrack != null) {
+                                        val selected = state.creative.preferredVideos[mvTrack.id] == mv.id
+                                        DropdownMenuItem(text = { Text(strings.preferredMv + if (selected) " ✓" else "") },
+                                            onClick = {
+                                                controller.updateCreative {
+                                                    it.copy(preferredVideos = if (selected) it.preferredVideos - mvTrack.id
+                                                        else it.preferredVideos + (mvTrack.id to mv.id))
+                                                }
+                                                linkMenuOpen = false
+                                            })
                                         state.playlists.forEach { playlist ->
                                             DropdownMenuItem(
                                                 text = { Text(strings.addToPlaylist + " · " + playlist.name) },
@@ -557,6 +567,7 @@ private fun MvVideoStage(
     onToggleFullscreen: () -> Unit,
     onPauseAudioForVideo: () -> Unit,
     onSwitchPlatform: () -> Unit = {},
+    onShiftLine: (Int, Long) -> Unit,
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
     onImportMvLyrics: () -> Unit,
@@ -772,19 +783,7 @@ private fun MvVideoStage(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (linkedLyrics != null) {
-                        TextButton(onClick = { onAdjustOffset(-500L) }) {
-                            Text("-0.5s", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                        }
-                        TextButton(onClick = onResetOffset, modifier = Modifier.testTag("mv_offset_reset")) {
-                            Text(
-                                "%.1fs".format(mv.lyricsOffsetMs / 1000.0),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                        TextButton(onClick = { onAdjustOffset(500L) }) {
-                            Text("+0.5s", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                        }
+                        MvTimingMenu(mv.title, linkedLyrics, activeLineIndex, onShiftLine, onAdjustOffset, onResetOffset)
                     }
                     IconButton(onClick = onImportMvLyrics, modifier = Modifier.testTag("mv_import_lyrics")) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = strings.mvImportLyrics, tint = Color.White, modifier = Modifier.size(18.dp))

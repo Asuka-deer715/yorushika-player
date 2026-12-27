@@ -9,13 +9,13 @@ final class LibraryToolsTests: XCTestCase {
     func testCollectionTotalsAndOrder() {
         let band = LibraryTools.collectionProgress([], scope: .band, missingIds: [])
         let all = LibraryTools.collectionProgress([], scope: .all, missingIds: [])
-        XCTAssertEqual(band.total, 114)
-        XCTAssertEqual(all.total, 215)
+        XCTAssertEqual(band.total, 116)
+        XCTAssertEqual(all.total, 217)
         XCTAssertEqual(band.collected, 0)
-        XCTAssertEqual(band.remaining, 114)
+        XCTAssertEqual(band.remaining, 116)
         XCTAssertEqual(band.percent, 0)
         XCTAssertFalse(band.missingByRelease.isEmpty)
-        XCTAssertEqual(all.missingByRelease.flatMap(\.tracks).count, 215)
+        XCTAssertEqual(all.missingByRelease.flatMap(\.tracks).count, 217)
         XCTAssertEqual(all.missingByRelease.first?.releaseId, CatalogData.releases.first?.id)
     }
 
@@ -46,7 +46,7 @@ final class LibraryToolsTests: XCTestCase {
         }
         let large = (1...1200).map { track("k\($0)", $0 == 600 ? "春泥棒" : "Track \($0)") }
         let largeProgress = LibraryTools.collectionProgress(large, scope: .all, missingIds: [])
-        XCTAssertEqual(largeProgress.total, 215)
+        XCTAssertEqual(largeProgress.total, 217)
         XCTAssertEqual(largeProgress.collected, 1)
         XCTAssertEqual(GlobalSearch.local(large, query: "Spring Thief", missingIds: []).count, 1)
         let tracks = [track("1", "Banana", plays: 1), track("2", "apple", plays: 9, liked: true), track("3", "Cherry", plays: 9)]

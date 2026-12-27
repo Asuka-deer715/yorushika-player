@@ -12,6 +12,8 @@ public struct StoryNote: Codable, Equatable, Identifiable, Sendable {
     }
 }
 public struct CreativeState: Codable, Equatable, Sendable {
+    public var preferredVideos: [String: String]?
+    public var recentSearches: [String]?
     public var stories: [StoryNote] = []
     public var colors: [String] = []
     public var lyricSizes: [Int] = []

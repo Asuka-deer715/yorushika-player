@@ -361,6 +361,7 @@ data class Playlist(
 data class LyricLine(
     val timeMs: Long?,
     val text: String,
+    val words: List<LyricWord> = emptyList(),
 )
 
 data class LyricsData(
@@ -501,6 +502,7 @@ data class PlayerUiState(
     val catalogViewMode: CatalogViewMode = CatalogViewMode.LIST,
     val mvItems: List<MvItem> = emptyList(),
     val activeMvId: String? = null,
+    val mvLyricsRevision: Int = 0,
     val sourcePriority: List<OnlinePlatform> = listOf(OnlinePlatform.NETEASE, OnlinePlatform.QQ, OnlinePlatform.KUGOU),
     val respectUserSourceOrder: Boolean = true,
     val onlineAccounts: Map<OnlinePlatform, OnlineAccountState> = OnlinePlatform.entries.associateWith { OnlineAccountState(it) },
@@ -534,6 +536,7 @@ data class PlayerUiState(
     val missingTrackIds: Set<String> = emptySet(),
     val globalOnlineResults: List<OnlineTrack> = emptyList(),
     val globalOnlineLoading: Boolean = false,
+    val globalNextPage: GlobalSearch.NextPage? = null,
     val defaultArtistPrefix: String = "ヨルシカ",
     val folderImportReport: FolderImportReport? = null,
     val homeCoverCarouselEnabled: Boolean = true,
@@ -544,6 +547,7 @@ data class PlayerUiState(
     val savedOnlineLinks: List<SavedOnlineLink> = emptyList(),
     val audioCacheBytes: Long = 0L,
     val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val playbackFormat: String? = null,
     val catalogSyncVersion: Int = 0,
     val checkingOnlineStatus: Boolean = false,
     val currentLyrics: LyricsData? = null,
@@ -568,6 +572,12 @@ data class PlayerUiState(
             .filter { it.lastPlayedAtMs > 0L }
             .sortedByDescending { it.lastPlayedAtMs }
             .take(6)
+
+    fun preferredVideo(trackId: String): MvItem? {
+        val linked = mvItems.filter { it.linkedTrackId == trackId }
+        return linked.firstOrNull { it.id == creative.preferredVideos[trackId] }
+            ?: linked.firstOrNull { creative.videoCategories[it.id] == 0 } ?: linked.firstOrNull()
+    }
 
     val filteredPlaylists: List<Playlist>
         get() {

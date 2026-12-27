@@ -358,6 +358,8 @@ struct CatalogView: View {
 }
 
 private struct FlatReleaseDetailView: View {
+    @State private var showNotes = false
+    private var chapter: AtlasChapter? { AtlasChapter.pages[release.id] }
     @Environment(\.yorushikaPalette) private var palette
     @Environment(\.yorushikaStrings) private var strings
     let release: YorushikaRelease
@@ -434,6 +436,17 @@ private struct FlatReleaseDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.muted)
 
+                if let chapter {
+                    HStack {
+                        Toggle(strings.trackNotes, isOn: $showNotes).fixedSize()
+                        Spacer()
+                        if let url = chapter.apple, url.host == "music.apple.com" {
+                            Link("Apple Music ↗", destination: url)
+                        }
+                    }.font(.subheadline)
+                    if showNotes { chapter.booksView(track: "") }
+                }
+
                 // C08 & C10: Play Album + Add Release to Playlist
                 HStack(spacing: 10) {
                     Button {
@@ -482,7 +495,7 @@ private struct FlatReleaseDetailView: View {
                         let slotKey = CatalogData.assignmentKey(releaseId: release.id, trackTitle: trackName)
                         let boundMvId = store.catalogTrackMvLinks[slotKey]
                         let linkedMv = boundMvId.flatMap { id in store.mvItems.first { $0.id == id } }
-                            ?? primaryMatch.flatMap { t in store.mvItems.first { $0.linkedTrackId == t.id } }
+                            ?? primaryMatch.flatMap { t in store.preferredVideo(for: t.id) }
 
                         HStack(spacing: 10) {
                             Text(String(format: "%02d", idx + 1))
@@ -577,6 +590,9 @@ private struct FlatReleaseDetailView: View {
                         }
                         .padding(.vertical, 11)
 
+                        if showNotes, let chapter {
+                            chapter.details(track: trackName, language: store.appLanguage)
+                        }
                         if idx < release.tracks.count - 1 {
                             Divider().overlay(palette.outline.opacity(0.35))
                         }

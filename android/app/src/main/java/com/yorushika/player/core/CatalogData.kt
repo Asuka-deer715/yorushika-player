@@ -20,7 +20,7 @@ object CatalogData {
 
     fun displayCatalogTitle(title: String): String = displayTitleOverrides[title] ?: title
 
-    private val builtInReleases: List<YorushikaRelease> = listOf(
+    private val albumsAndSingles: List<YorushikaRelease> = listOf(
         YorushikaRelease(
             id = "second-person",
             title = "二人称",
@@ -244,6 +244,38 @@ object CatalogData {
             credit = "上白石萌音 · 作曲、编曲",
             sourceUrl = "https://yorushika.com/news/detail/10598",
             tracks = listOf("永遠はきらい"),
+        ),
+        YorushikaRelease(
+            id = "collab-band-shadow",
+            title = "Make-up Shadow",
+            romaji = "Make-up Shadow",
+            year = "2019",
+            releaseDate = "2019-11-27",
+            kind = "Tribute",
+            category = ReleaseCategory.BAND,
+            description = "井上陽水出道五十周年致敬专辑的开场曲，由 n-buna 编曲、ヨルシカ演奏并演唱。",
+            coverKey = "creation",
+            coverUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/e0/fc/7c/e0fc7c61-6a18-1da9-372b-a7394887be58/19UM1IM00586.rgb.jpg/600x600bb.jpg",
+            artist = "ヨルシカ",
+            credit = "井上陽水 · 致敬专辑",
+            sourceUrl = "https://yorushika.com/news/detail/43",
+            tracks = listOf("Make-up Shadow")
+        ),
+        YorushikaRelease(
+            id = "collab-band-unravel",
+            title = "unravel",
+            romaji = "unravel",
+            year = "2026",
+            releaseDate = "2026-12-23",
+            kind = "Tribute",
+            category = ReleaseCategory.BAND,
+            description = "ヨルシカ为 TK from 凛として時雨 十五周年致敬专辑《Tribute to Khaos》录制的翻唱，同日发行单曲。",
+            coverKey = "creation",
+            coverUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c2/9a/76/c29a769d-ac45-1e63-15c3-1cf24cd31457/4547366878325.jpg/600x600bb.jpg",
+            artist = "ヨルシカ",
+            credit = "TK from 凛として時雨 · 致敬专辑",
+            sourceUrl = "https://yorushika.com/news/detail/11851",
+            tracks = listOf("unravel")
         ),
         YorushikaRelease(
             id = "collab-n-unravel",
@@ -1207,6 +1239,44 @@ object CatalogData {
         ),
     )
 
+    private fun advance(id: String, title: String, date: String, parentId: String, source: String): YorushikaRelease {
+        val parent = albumsAndSingles.first { it.id == parentId }
+        return parent.copy(id = id, title = title, romaji = title, year = date.take(4), releaseDate = date,
+            kind = "Single", description = parent.title, sourceUrl = source, tracks = listOf(title))
+    }
+
+    private val builtInReleases = albumsAndSingles + listOf(
+        advance("band-advance-67", "プレイシック", "2025-12-22", "second-person", "https://yorushika.com/discography/detail/67/"),
+        advance("band-advance-66", "修羅", "2025-08-08", "second-person", "https://yorushika.com/discography/detail/66/"),
+        advance("band-advance-64", "火星人", "2025-05-09", "second-person", "https://yorushika.com/discography/detail/64/"),
+        advance("band-advance-60", "へび", "2025-01-17", "second-person", "https://yorushika.com/discography/detail/60/"),
+        advance("band-advance-58", "太陽", "2024-11-22", "second-person", "https://yorushika.com/discography/detail/58/"),
+        advance("band-advance-55", "アポリア", "2024-10-07", "second-person", "https://yorushika.com/discography/detail/55/"),
+        advance("band-advance-53", "忘れてください", "2024-07-13", "second-person", "https://yorushika.com/discography/detail/53/"),
+        advance("band-advance-51", "ルバート", "2024-05-29", "second-person", "https://yorushika.com/discography/detail/51/"),
+        advance("band-advance-37", "晴る", "2024-01-05", "second-person", "https://yorushika.com/discography/detail/37/"),
+        advance("band-advance-36", "月光浴", "2023-10-13", "second-person", "https://yorushika.com/discography/detail/36/"),
+        advance("band-advance-29", "451", "2023-03-08", "magic-lantern", "https://yorushika.com/discography/detail/29/"),
+        advance("band-advance-28", "アルジャーノン", "2023-02-06", "magic-lantern", "https://yorushika.com/discography/detail/28/"),
+        advance("band-advance-26", "チノカテ", "2022-08-29", "magic-lantern", "https://yorushika.com/discography/detail/26/"),
+        advance("band-advance-25", "左右盲", "2022-07-25", "magic-lantern", "https://yorushika.com/discography/detail/25/"),
+        advance("band-advance-23", "ブレーメン", "2022-07-04", "magic-lantern", "https://yorushika.com/discography/detail/23/"),
+        advance("band-advance-22", "月に吠える", "2021-10-06", "magic-lantern", "https://yorushika.com/discography/detail/22/"),
+        advance("band-advance-21", "老人と海", "2021-08-18", "magic-lantern", "https://yorushika.com/discography/detail/21/"),
+        advance("band-advance-20", "又三郎", "2021-06-07", "magic-lantern", "https://yorushika.com/discography/detail/20/"),
+        advance("band-advance-17", "春泥棒", "2021-01-09", "creation", "https://yorushika.com/discography/detail/17/"),
+        advance("band-advance-16", "風を食む", "2020-10-07", "creation", "https://yorushika.com/discography/detail/16/"),
+        advance("band-advance-14", "盗作", "2020-07-22", "plagiarism", "https://yorushika.com/discography/detail/14/"),
+        advance("band-advance-13", "思想犯", "2020-06-24", "plagiarism", "https://yorushika.com/discography/detail/13/"),
+        advance("band-advance-12", "春ひさぎ", "2020-06-03", "plagiarism", "https://yorushika.com/discography/detail/12/"),
+        advance("band-advance-3", "花に亡霊", "2020-04-22", "plagiarism", "https://yorushika.com/discography/detail/3/"),
+        advance("band-advance-1", "夜行", "2020-03-04", "plagiarism", "https://yorushika.com/discography/detail/1/"),
+        advance("band-advance-4", "心に穴が空いた", "2019-06-24", "elma", "https://yorushika.com/discography/detail/4/"),
+        advance("band-advance-cappuccino", "雨とカプチーノ", "2019-08-02", "elma", "https://www.universal-music.co.jp/yorushika/news/2019-08-01/"),
+        advance("band-advance-parade", "パレード", "2019-03-15", "dakara-boku-wa", "https://yorushika.com/news/detail/10517"),
+        advance("band-advance-ainijou", "藍二乗", "2018-12-28", "dakara-boku-wa", "https://yorushika.com/news/detail/10417"),
+    )
+
     // 当前生效的作品目录（内置目录 + 远程 catalog-updates.json 合并结果）
     @Volatile
     var releases: List<YorushikaRelease> = builtInReleases
@@ -1343,7 +1413,7 @@ object CatalogData {
         listOf("逃亡", "Escape", "逃亡者"),
         listOf("幼年期、思い出の中", "Childhood, in Memories"),
         listOf("夜行", "Night Journey", "yakou"),
-        listOf("花に亡霊", "Ghost in a Flower", "花之亡灵", "花中的亡灵", "hana ni bourei"),
+        listOf("花に亡霊", "Ghost in a Flower", "花之亡灵", "花中的亡灵", "花中亡灵", "hana ni bourei"),
         listOf("車窓", "Train Window"),
         listOf("憂一乗", "Melancholy, One Passenger"),
         listOf("夕凪、某、花惑い", "Evening Calm, Somewhere, Fireworks"),
@@ -1411,19 +1481,28 @@ object CatalogData {
         listOf("ウミユリ海底譚", "Tale of the Deep-Sea Lily", "umiyuri kaiteitan"),
     )
 
-    private val aliasLookup: Map<String, Set<String>> by lazy {
-        val map = mutableMapOf<String, MutableSet<String>>()
-        for (group in songAliasGroups) {
-            val keys = group.map { normalizeKey(it) }.filter { it.isNotEmpty() }.toSet()
-            for (k in keys) {
-                map.getOrPut(k) { mutableSetOf() }.addAll(keys)
-            }
-        }
-        map
+    private val allAliasGroups: List<List<String>> by lazy {
+        songAliasGroups + VerifiedEnglishTitles.titleGroups
     }
 
-    private val trailingHanBracketRegex = Regex("""\s*[（(]([\p{IsHan}\s]+)[)）]\s*$""")
-    private val trailingReRecordingRegex = Regex("""\s*[（(]re[\s-]?recording[)）]\s*$""", RegexOption.IGNORE_CASE)
+    // An alias is usable only when every matching group points to the same
+    // Japanese catalog title. This keeps repeated titles such as Hitchcock
+    // and Bomber edition-safe.
+    private val aliasLookup: Map<String, Set<String>> by lazy {
+        val groupsByKey = mutableMapOf<String, MutableList<List<String>>>()
+        for (group in allAliasGroups) {
+            val keys = group.map(::normalizeKey).filter { it.isNotEmpty() }.toSet()
+            for (key in keys) groupsByKey.getOrPut(key) { mutableListOf() }.add(group)
+        }
+        buildMap {
+            for ((key, matches) in groupsByKey) {
+                val roots = matches.map { normalizeKey(it.first()) }.toSet()
+                if (roots.size == 1) put(key, matches.flatten().map(::normalizeKey).toSet())
+            }
+        }
+    }
+
+    private val captionRegex = Regex("""^(.+?)\s*[（(]([^()（）]+)[)）]\s*$""")
     private val leadingTrackNoRegex = Regex("""^\s*\d{1,3}\s*[.\-_\s]+\s*""")
     private val stripPunctRegex = Regex("""[\s\p{P}\p{S}]+""")
 
@@ -1437,8 +1516,10 @@ object CatalogData {
             }
         }
         title = leadingTrackNoRegex.replace(title, "").trim()
-        title = trailingHanBracketRegex.replace(title, "").trim()
-        title = trailingReRecordingRegex.replace(title, "").trim()
+        captionRegex.matchEntire(title)?.let { match ->
+            val (base, caption) = match.destructured
+            if (aliasLookup[normalizeKey(base)]?.contains(normalizeKey(caption)) == true) return base.trim()
+        }
         return title
     }
 
@@ -1453,7 +1534,7 @@ object CatalogData {
 
     fun localizedSongTitle(name:String, setting:Int, language:AppLanguage):String {
         val mode=if(setting==0) when(language){AppLanguage.EN->3;AppLanguage.JA->1;else->2} else setting
-        val group=songAliasGroups.firstOrNull{items->items.any{normalizeKey(it)==normalizeKey(name)}} ?: return name
+        val group=allAliasGroups.firstOrNull{items->items.any{normalizeKey(it)==normalizeKey(name)}} ?: return name
         val translated=when(mode){
             1->displayCatalogTitle(group.first())
             2->group.drop(1).firstOrNull{it.matches(Regex("[\\p{IsHan}\\s]+"))}
@@ -1490,19 +1571,14 @@ object CatalogData {
     private fun artistMatchesCategory(artist: String, release: YorushikaRelease): Boolean {
         val trimmed = artist.trim()
         if (trimmed.isEmpty()) return true
-        val low = trimmed.lowercase()
-        val normArtist = normalizeKey(trimmed)
-        if (release.artist.isNotBlank()) {
-            val releaseParts = release.artist.split(Regex("""\s*[×&／/、]\s*""")).map { normalizeKey(it) }
-            if (releaseParts.any { it.isNotEmpty() && (it == normArtist || normArtist.contains(it)) }) return true
-        }
+        val credits = OnlineTrackMatcher.splitArtists(trimmed)
+        val expected = OnlineTrackMatcher.splitArtists(release.artist)
+        if (expected.any { it in credits }) return true
         return when (release.category) {
-            ReleaseCategory.BAND -> low.contains("ヨルシカ") || low.contains("yorushika") || low.contains("夜鹿")
-            ReleaseCategory.NBUNA -> low.contains("n-buna") || low.contains("nbuna") || low.contains("ナブナ") || low.contains("ヨルシカ") || low.contains("yorushika")
-            ReleaseCategory.SUIS -> low.contains("suis") || low.contains("ヨルシカ") || low.contains("yorushika")
-            ReleaseCategory.COLLAB_N -> low.contains("n-buna") || low.contains("nbuna") || low.contains("ヨルシカ") || low.contains("yorushika")
-            ReleaseCategory.COLLAB_S -> low.contains("suis") || low.contains("ヨルシカ") || low.contains("yorushika")
-            else -> true
+            ReleaseCategory.BAND -> "ヨルシカ" in credits
+            ReleaseCategory.NBUNA, ReleaseCategory.COLLAB_N -> "nbuna" in credits
+            ReleaseCategory.SUIS, ReleaseCategory.COLLAB_S -> "suis" in credits
+            else -> expected.isEmpty()
         }
     }
 
@@ -1527,10 +1603,11 @@ object CatalogData {
                 if (exKey in exclusions) {
                     false
                 } else {
-                    val titleOk = sameSongTitle(track.title, trackTitle)
-                    if (!titleOk) false
-                    else if (track.releaseId == release.id) true
-                    else artistMatchesCategory(track.artist, release)
+                    val key = normalizeKey(stripTrackDecorations(track.title))
+                    val edition = track.releaseId ?: if (track.album.isNotBlank())
+                        matchReleaseId(track.title, track.album, track.artist) else null
+                    if (edition != null) edition == release.id && key in slotKeys(release.id, trackTitle)
+                    else !release.id.startsWith("band-advance-") && track.album.isBlank() && key in titleKeys(trackTitle) && artistMatchesCategory(track.artist, release)
                 }
             }
         }
@@ -1554,42 +1631,60 @@ object CatalogData {
         if (manualAssignments.containsKey(track.id)) return@filter false
         releases.none { release ->
             release.tracks.any { slot ->
-                val exKey = exclusionKey(track.id, release.id, slot)
-                exKey !in exclusions && sameSongTitle(track.title, slot) && artistMatchesCategory(track.artist, release)
+                matchingTracks(listOf(track), release, slot, manualAssignments, exclusions).isNotEmpty()
             }
         }
     }
 
+    private val albumAliases = mapOf(
+        "collab-band-shadow" to listOf("井上陽水トリビュート"),
+        "collab-band-unravel" to listOf("Tribute to Khaos", "unravel - Single"),
+        "suis-少年時代 (あの夏のルカ ver.)" to listOf("あの夏のルカ (オリジナル・サウンドトラック)"),
+    )
+
+    internal fun albumKeys(release: YorushikaRelease): Set<String> =
+        (listOf(release.title, release.romaji) + VerifiedEnglishTitles.albums[release.id]?.albums.orEmpty() +
+            albumAliases[release.id].orEmpty()).map(::normalizeKey).filter(String::isNotEmpty).toSet()
+
+    // Provider-specific local spellings from desktop catalog-local-variants.ts.
+    private val localVariants = mapOf(
+        "dakara-boku-wa::8/31" to listOf("8I31"),
+        "dakara-boku-wa::7/13" to listOf("7I13"),
+        "dakara-boku-wa::5/6" to listOf("5I6"),
+        "dakara-boku-wa::4/10" to listOf("4I10"),
+        "dakara-boku-wa::詩書きとコーヒー" to listOf("詩書きとコーヒー (作诗和饮咖啡)"),
+        "dakara-boku-wa::五月は花緑青の窓辺から" to listOf("五月は花緑青の窓辺から (五月始于花绿青的窗边)"),
+        "dakara-boku-wa::踊ろうぜ" to listOf("踊ろうぜ (来一起跳舞吧)"),
+        "dakara-boku-wa::パレード" to listOf("パレード (盛装游行)"),
+        "dakara-boku-wa::エルマ" to listOf("エルマ (Elma)"),
+        "dakara-boku-wa::六月は雨上がりの街を書く" to listOf("六月は雨上がりの街を書く (六月写下雨后的街道)"),
+        "elma::エイミー" to listOf("エイミー (Eimy)"),
+        "elma::夕凪、某、花惑い" to listOf("夕凪、某、花惑い (傍晚风平浪静、某处、烟火)"),
+        "elma::海底、月明かり" to listOf("海底、月明かり (海底，月光)"),
+    )
+
+    internal fun slotKeys(releaseId: String, slot: String): Set<String> {
+        val extras = when (releaseId) {
+            "collab-n-unravel" -> listOf("unravel")
+            "suis-少年時代 (あの夏のルカ ver.)" -> listOf("少年時代")
+            else -> VerifiedEnglishTitles.recordings[releaseId]?.get(slot).orEmpty()
+        }
+        return titleKeys(slot) + (extras + localVariants[assignmentKey(releaseId, slot)].orEmpty()).map(::normalizeKey)
+    }
+
     fun matchReleaseId(trackTitle: String, album: String = "", artist: String = ""): String? {
-        val normAlbum = normalizeKey(album)
-        if (normAlbum.isNotEmpty()) {
-            releases.firstOrNull { rel ->
-                val rt = normalizeKey(rel.title)
-                val rr = normalizeKey(rel.romaji)
-                (rt.isNotEmpty() && normAlbum.contains(rt)) || (rr.isNotEmpty() && normAlbum.contains(rr))
-            }?.let { return it.id }
-        }
-        for (release in releases) {
-            if (artist.isNotBlank() && !artistMatchesCategory(artist, release)) continue
-            if (release.tracks.any { slot -> sameSongTitle(trackTitle, slot) }) {
-                return release.id
+        val key = normalizeKey(stripTrackDecorations(trackTitle))
+        if (key.isEmpty()) return null
+        val albumKey = normalizeKey(album)
+        val matches = releases.filter { release ->
+            if (albumKey.isEmpty() && release.id.startsWith("band-advance-")) return@filter false
+            if (albumKey.isNotEmpty() && albumKey !in albumKeys(release) &&
+                !(albumKey.endsWith("single") && albumKey.removeSuffix("single") in titleKeys(release.title))) return@filter false
+            if (!artistMatchesCategory(artist, release)) return@filter false
+            release.tracks.any { slot ->
+                if (albumKey.isEmpty()) key in titleKeys(slot) else key in slotKeys(release.id, slot)
             }
         }
-        // Fallback substring match for decorated file names containing song/album titles
-        val clean = normalizeKey(stripTrackDecorations(trackTitle))
-        if (clean.isNotEmpty()) {
-            for (release in releases) {
-                if (release.tracks.any { slot ->
-                    val sk = normalizeKey(slot)
-                    sk.length >= 3 && clean.contains(sk)
-                }) return release.id
-            }
-            for ((jp, aliases) in songAliasGroups.map { it.first() to it }) {
-                if (aliases.any { a -> val ak = normalizeKey(a); ak.length >= 4 && clean.contains(ak) }) {
-                    releases.firstOrNull { r -> r.tracks.any { sameSongTitle(it, jp) } }?.let { return it.id }
-                }
-            }
-        }
-        return null
+        return matches.singleOrNull()?.id
     }
 }

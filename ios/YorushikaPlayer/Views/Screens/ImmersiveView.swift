@@ -11,7 +11,7 @@ struct ImmersiveView: View {
     let store:YorushikaAppStore
     @State private var scene=0
     @State private var windowVideo=false
-    private var linked:MvItem?{store.mvItems.first{$0.linkedTrackId==store.currentTrackId}}
+    private var linked:MvItem?{store.currentTrackId.flatMap { store.preferredVideo(for: $0) }}
     @State private var picture=0
     @State private var fireworks=0
     @State private var picks:[PhotosPickerItem]=[]
