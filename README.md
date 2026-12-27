@@ -38,7 +38,7 @@
 
 ## 快速开始
 
-1. 在 [Releases](https://github.com/Asuka-deer715/yorushika-player/releases) 下载 Windows x64 正式安装包。升级前先退出旧版；当前公开的 Windows 安装包是 v0.1.7，未签名。
+1. 在 [Releases](https://github.com/Asuka-deer715/yorushika-player/releases) 下载 Windows x64 正式安装包。升级前先退出旧版。当前源码版本为 0.1.8，安装包版本和签名情况以发布页为准。
 2. 启动播放器，在侧栏「导入与整理」选择歌曲或音乐文件夹。导入只建立关联，不会把原文件复制到播放器目录。
 3. 点一首歌播放，再点底部正在播放的歌曲进入完整播放页。想重看首次引导，到「设置」打开「查看引导」。
 
@@ -52,6 +52,8 @@
 音源切换、歌词校准、主题小窗和 MV 等操作，见[完整使用手册](docs/user-guide.zh-CN.md)。
 
 ## 平台与发行
+
+在设置中点击「检查更新」可查询当前平台的新版本。确认后才下载并校验 SHA-256。
 
 - **Windows**：公开的 x64 安装程序见 [Releases](https://github.com/Asuka-deer715/yorushika-player/releases)。
 - **Linux**：主线提供源码运行与 `.deb` 打包入口；已发布的安装包以 Releases 为准。

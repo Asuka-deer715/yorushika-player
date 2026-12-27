@@ -14,8 +14,10 @@ let package = Package(
         ),
     ],
     targets: [
+        .systemLibrary(name: "COpenSSL", pkgConfig: "libcrypto", providers: [.apt(["libssl-dev"])]),
         .target(
             name: "YorushikaCore",
+            dependencies: [.target(name: "COpenSSL", condition: .when(platforms: [.linux]))],
             path: "Sources/YorushikaCore"
         ),
         .testTarget(

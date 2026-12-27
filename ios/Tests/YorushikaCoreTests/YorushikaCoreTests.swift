@@ -18,8 +18,8 @@ final class YorushikaCoreTests: XCTestCase {
     }
 
     func testCatalogCategoriesAndMultilingualCoverMatching() {
-        XCTAssertEqual(CatalogData.releases.count, 74)
-        XCTAssertEqual(CatalogData.releases(for: .band).count, 15)
+        XCTAssertEqual(CatalogData.releases.count, 105)
+        XCTAssertEqual(CatalogData.releases(for: .band).count, 46)
         XCTAssertEqual(CatalogData.releases(for: .nbuna).count, 4)
         XCTAssertEqual(CatalogData.releases(for: .suis).count, 7)
         XCTAssertEqual(CatalogData.releases(for: .collabN).count, 34)

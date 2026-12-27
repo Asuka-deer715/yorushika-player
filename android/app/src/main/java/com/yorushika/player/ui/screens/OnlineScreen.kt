@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -113,6 +115,7 @@ fun OnlineScreen(
     onRefreshAccountPlaylists: (OnlinePlatform) -> Unit = {},
     onAddOnlineLink: (String, String) -> Boolean = { _, _ -> false },
     onRemoveOnlineLink: (String) -> Unit = {},
+    onRenameOnlineLink: (String, String) -> Boolean = { _, _ -> false },
     onPlayOnlineLink: (SavedOnlineLink) -> Unit = {},
     onApplyLyricsFromLink: (SavedOnlineLink) -> Unit = {},
     onPauseForVideo: () -> Unit = {},
@@ -123,6 +126,8 @@ fun OnlineScreen(
     var playlistIdInput by remember { mutableStateOf("") }
     var onlineLinkInput by remember { mutableStateOf("") }
     var onlineLinkTitleInput by remember { mutableStateOf("") }
+    var renamingLink by remember { mutableStateOf<SavedOnlineLink?>(null) }
+    var renameInput by remember { mutableStateOf("") }
     var showRoutingPanel by remember { mutableStateOf(false) }
     var editingCredentialPlatform by remember { mutableStateOf<OnlinePlatform?>(null) }
     var showNeteaseWebLogin by remember { mutableStateOf(false) }
@@ -134,6 +139,28 @@ fun OnlineScreen(
                 onSaveCredential(OnlinePlatform.NETEASE, cookie, "", existingBase)
             },
             onDismiss = { showNeteaseWebLogin = false },
+        )
+    }
+    renamingLink?.let { link ->
+        AlertDialog(
+            onDismissRequest = { renamingLink = null },
+            title = { Text(strings.studio.rename) },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it.take(200) },
+                    label = { Text(strings.onlineLinkTitleHint) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (onRenameOnlineLink(link.key, renameInput)) renamingLink = null
+                }) { Text(strings.confirm) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingLink = null }) { Text(strings.cancel) }
+            },
         )
     }
 
@@ -488,7 +515,7 @@ fun OnlineScreen(
                             OutlinedTextField(
                                 value = playlistIdInput,
                                 onValueChange = { playlistIdInput = it },
-                                label = { Text(strings.formatEnterPlaylistId(strings.platformShortLabel(state.onlineActivePlatform))) },
+                                label = { Text(strings.formatEnterPlaylistId(strings.platformShortLabel(state.onlineActivePlatform)) + " / URL") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -520,7 +547,7 @@ fun OnlineScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${pl.name} (${strings.platformShortLabel(pl.platform)})",
+                                        text = pl.name + " (" + (if (pl.id.startsWith("external:")) pl.creator else strings.platformShortLabel(pl.platform)) + ")",
                                         style = MaterialTheme.typography.titleSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -665,6 +692,15 @@ fun OnlineScreen(
                                                 Icon(Icons.Rounded.Lyrics, contentDescription = strings.applyLyricsToCurrentAction, modifier = Modifier.size(18.dp))
                                             }
                                         }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            renamingLink = link
+                                            renameInput = link.title
+                                        },
+                                        modifier = Modifier.testTag("online_link_rename_${link.key}"),
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = strings.studio.rename, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onRemoveOnlineLink(link.key) },

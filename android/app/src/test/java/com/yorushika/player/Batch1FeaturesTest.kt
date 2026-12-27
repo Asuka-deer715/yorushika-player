@@ -45,7 +45,7 @@ class Batch1FeaturesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("yorushika_android.db")
 
-        assertEquals(74, CatalogData.releases.size)
+        assertEquals(105, CatalogData.releases.size)
         assertTrue(CatalogData.releasesByCategory(ReleaseCategory.NBUNA).isNotEmpty())
         assertTrue(CatalogData.releasesByCategory(ReleaseCategory.SUIS).isNotEmpty())
         assertTrue(CatalogData.releasesByCategory(ReleaseCategory.COLLAB_N).isNotEmpty())

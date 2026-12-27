@@ -19,6 +19,7 @@ import com.yorushika.player.core.GalleryRoom
 import com.yorushika.player.core.LyricBookmark
 import com.yorushika.player.core.LyricTrackType
 import com.yorushika.player.core.LyricsData
+import com.yorushika.player.core.fillMissing
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.MediaTrack
 import com.yorushika.player.core.MemberStatus
@@ -29,8 +30,11 @@ import com.yorushika.player.core.OnlineLinkParser
 import com.yorushika.player.core.OnlineLinkPlatform
 import com.yorushika.player.core.OnlineLyricCandidate
 import com.yorushika.player.core.OnlinePlatform
+import com.yorushika.player.core.PlaylistInput
+import com.yorushika.player.core.MobileBackup
 import com.yorushika.player.core.OnlinePlaylistSummary
 import com.yorushika.player.core.OnlineTrack
+import com.yorushika.player.core.OnlineTrackLyrics
 import com.yorushika.player.core.OnlineTrackMatcher
 import com.yorushika.player.core.AudioQuality
 import com.yorushika.player.core.PlaybackMode
@@ -90,6 +94,10 @@ interface PlaybackEngine {
         loadAndPlay(if (streamUrlOverride != null) track.copy(uri = streamUrlOverride) else track)
         if (startPositionMs > 0L) seekTo(startPositionMs)
     }
+    fun replaceStream(track: MediaTrack, url: String, positionMs: Long, playing: Boolean) {
+        loadAndPlay(track, streamUrlOverride = url, startPositionMs = positionMs)
+        if (!playing) setPlaying(false)
+    }
     fun setPlaying(playing: Boolean)
     fun seekTo(positionMs: Long)
     fun setVolume(volume: Float) = Unit
@@ -110,6 +118,7 @@ class PlayerController(
     private val audioFileCache: AudioFileCache? = null,
 ) {
     private val loadGeneration = AtomicLong(0L)
+    private val qualityGeneration = AtomicLong(0L)
     private val resolvedStreamUrls = ConcurrentHashMap<String, String>()
     private var activeSessionTrackId: String? = null
     private var lastSyncPositionMs: Long = 0L
@@ -397,6 +406,7 @@ class PlayerController(
                 nowPlayingOpen = !removedActive && current.nowPlayingOpen,
                 queueIds = current.queueIds.filterNot { it in trackIds },
                 currentTrackId = if (removedActive) null else current.currentTrackId,
+                playbackFormat = if (removedActive) null else current.playbackFormat,
                 measuredPlaybackDurationMs = if (removedActive) null else current.measuredPlaybackDurationMs,
                 isPlaying = if (removedActive) false else current.isPlaying,
                 currentLyrics = if (removedActive) null else current.currentLyrics,
@@ -422,28 +432,42 @@ class PlayerController(
 
     private val globalSearchGeneration = AtomicLong(0L)
 
-    suspend fun searchGlobalOnline(query: String) {
+    suspend fun searchGlobalOnline(query: String, full: Boolean = false) {
         val q = query.trim()
         if (q.isEmpty()) return clearGlobalSearch()
         val gen = globalSearchGeneration.incrementAndGet()
-        _state.update { it.copy(globalOnlineLoading = true, globalOnlineResults = emptyList()) }
+        _state.update { it.copy(globalOnlineLoading = true, globalOnlineResults = emptyList(), globalNextPage = null) }
+        fetchGlobalPage(gen, q, 1, _state.value.sourcePriority, full)
+    }
+
+    suspend fun loadMoreGlobalResults() {
+        val gen = globalSearchGeneration.get()
+        val state = _state.value
+        val next = state.globalNextPage ?: return
+        if (state.globalOnlineLoading || !_state.compareAndSet(state, state.copy(globalOnlineLoading = true))) return
+        fetchGlobalPage(gen, next.query, next.number, next.sources, full = true)
+    }
+
+    private suspend fun fetchGlobalPage(gen: Long, query: String, page: Int, sources: List<OnlinePlatform>, full: Boolean) {
         val lists = coroutineScope {
-            _state.value.sourcePriority.map { platform ->
+            sources.map { platform ->
                 async(Dispatchers.IO) {
-                    runCatching { onlineMusicService.searchTracks(platform, q) }.getOrDefault(emptyList())
+                    runCatching { onlineMusicService.searchTracks(platform, query, page) }.getOrDefault(emptyList())
                 }
             }.awaitAll()
         }
-        val results = GlobalSearch.balancedOnline(lists)
-        _state.update {
-            if (globalSearchGeneration.get() != gen) it
-            else it.copy(globalOnlineResults = results, globalOnlineLoading = false)
+        _state.update { current ->
+            if (globalSearchGeneration.get() != gen) return@update current
+            val previous = current.globalOnlineResults
+            val results = if (full) (previous + lists.flatten()).distinctBy { it.id } else GlobalSearch.balancedOnline(lists)
+            val next = if (full) GlobalSearch.nextPage(query, page, sources, lists, previous) else null
+            current.copy(globalOnlineResults = results, globalOnlineLoading = false, globalNextPage = next)
         }
     }
 
     fun clearGlobalSearch() {
         globalSearchGeneration.incrementAndGet()
-        _state.update { it.copy(globalOnlineResults = emptyList(), globalOnlineLoading = false) }
+        _state.update { it.copy(globalOnlineResults = emptyList(), globalOnlineLoading = false, globalNextPage = null) }
     }
 
     fun searchVideos(platform:OnlinePlatform,query:String)=onlineMusicService.searchVideos(platform,query)
@@ -716,27 +740,31 @@ class PlayerController(
 
     /** 切换在线播放音质（标准 / 高品质 / 无损），若当前正在播放线上歌曲则无缝从当前进度重载。 */
     fun setAudioQuality(quality: AudioQuality) {
-        val current = _state.value
-        if (current.audioQuality == quality) return
+        val request = qualityGeneration.incrementAndGet()
+        val gen = loadGeneration.get()
+        val before = _state.value
+        if (before.audioQuality == quality) return
+        val active = before.currentTrack
+        val stub = active?.takeIf { it.uri.startsWith("online://") }?.let(::parseOnlineTrackStub)
+        if (stub != null) {
+            // Resolve before replacing the stream. Never change platform or recording on a quality request.
+            val stream = runCatching { onlineMusicService.resolveStreamUrl(stub, quality) }.getOrNull()
+            val now = _state.value
+            if (qualityGeneration.get() != request || loadGeneration.get() != gen || now.currentTrackId != active.id) return
+            if (stream.isNullOrBlank()) {
+                notifyStatus(strings.streamUnavailable)
+                return
+            }
+            // The in-memory URLs from other tracks still belong to the previous preference.
+            resolvedStreamUrls.clear()
+            resolvedStreamUrls[active.id] = stream
+            syncPlaybackFormat(active.id, null)
+            engine.replaceStream(active, stream, now.positionMs, now.isPlaying)
+        } else {
+            resolvedStreamUrls.clear()
+        }
         repository.saveAudioQuality(quality)
-        _state.update {
-            it.copy(
-                audioQuality = quality,
-                statusMessage = "音质已切换至「${quality.label}」",
-            )
-        }
-        val active = current.currentTrack ?: return
-        if (active.uri.startsWith("online://")) {
-            resolvedStreamUrls.remove(active.id)
-            val resumePos = current.positionMs
-            val stub = parseOnlineTrackStub(active) ?: return
-            playOnlineTrackWithFailover(
-                track = stub,
-                queueOverride = current.queueIds.ifEmpty { null },
-                startPositionMs = resumePos,
-                skipCache = true,
-            )
-        }
+        _state.update { it.copy(audioQuality = quality, statusMessage = strings.qualityPreference + " · " + strings.qualityNames.getValue(quality)) }
     }
 
     fun importTracks(entries: List<Pair<String, String>>) {
@@ -863,6 +891,7 @@ class PlayerController(
 
             // Re-read latest track so we never clobber concurrent user edits
             val latest = repository.loadTracks().firstOrNull { it.id == track.id } ?: continue
+            if (latest.title != track.title || latest.artist != track.artist || latest.album != track.album) continue
             if (latest.coverUrl.isBlank() && matched.coverUrl.isNotBlank()) {
                 repository.upsertTrack(latest.copy(coverUrl = matched.coverUrl))
                 coversFilled++
@@ -871,20 +900,15 @@ class PlayerController(
             if (latestLrc == null || latestLrc.lines.isEmpty()) {
                 val official = runCatching { onlineMusicService.fetchTrackLyrics(matched) }.getOrNull()
                 if (official != null && !official.isEmpty) {
-                    val lines = LyricsParser.parse(official.lrc)
-                    if (lines.isNotEmpty()) {
-                        val saved = LyricsData(
-                            trackId = track.id,
-                            offsetMs = latestLrc?.offsetMs ?: 0L,
-                            rawLrc = official.lrc,
-                            lines = lines,
-                            rawTranslation = official.translationLrc,
-                            translationLines = if (official.translationLrc.isNotBlank()) LyricsParser.parse(official.translationLrc) else emptyList(),
-                            rawRomaji = official.romajiLrc,
-                            romajiLines = if (official.romajiLrc.isNotBlank()) LyricsParser.parse(official.romajiLrc) else emptyList(),
-                        )
+                    // An import, calibration or removal may have completed during the request.
+                    val live = repository.loadTracks().firstOrNull { it.id == track.id } ?: continue
+                    if (live.title != track.title || live.artist != track.artist || live.album != track.album) continue
+                    val current = repository.loadLyrics(track.id) ?: LyricsData(track.id)
+                    if (current.lines.isNotEmpty()) continue
+                    val saved = current.fillMissing(official)
+                    if (saved.lines.isNotEmpty()) {
                         repository.saveLyrics(saved)
-                        repository.saveCachedLyricsByTitle(latest.artist, latest.title, saved)
+                        repository.saveCachedLyricsByTitle(live.artist, live.title, saved)
                         lyricsFilled++
                     }
                 }
@@ -1014,6 +1038,13 @@ class PlayerController(
         val track = _state.value.tracks.firstOrNull { it.id == trackId } ?: return
         val gen = loadGeneration.incrementAndGet()
         if (excerptEndMs != null) pendingStoryExcerpt = gen to excerptEndMs
+        if (track.uri.startsWith("online://external/")) {
+            if (track.artist.isBlank()) return notifyStatus(strings.streamUnavailable)
+            val placeholder = YorushikaRelease(id = track.id, title = track.album, romaji = "", year = "",
+                kind = "", artist = track.artist, description = "", coverKey = "", tracks = listOf(track.title))
+            playCatalogTrackOnline(placeholder, track.title, queue ?: _state.value.tracks.map { it.id }, track.id, gen, startPositionMs)
+            return
+        }
         // Lazy online catalog placeholder queued by Play Album (C08/C09)
         if (track.uri.startsWith("online://catalog/")) {
             val rest = track.uri.removePrefix("online://catalog/")
@@ -1075,6 +1106,7 @@ class PlayerController(
                 tracks = refreshedTracks,
                 currentTrackId = track.id,
                 queueIds = nextQueue,
+                playbackFormat = null,
                 isPlaying = true,
                 positionMs = startPositionMs,
                 durationMs = if (track.durationMs > 0L) track.durationMs else 240_000L,
@@ -1302,6 +1334,10 @@ class PlayerController(
             activeOnlinePlatform = parseOnlineTrackStub(track)?.platform) }
     }
 
+    fun syncPlaybackFormat(trackId: String, format: String?) {
+        _state.update { if (it.currentTrackId == trackId) it.copy(playbackFormat = format) else it }
+    }
+
     fun syncPlaybackProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         val excerpt = storyExcerptEnd
         if (excerpt != null && _state.value.currentTrackId == excerpt.first && positionMs >= excerpt.second && isPlaying) {
@@ -1356,6 +1392,30 @@ class PlayerController(
         val next = _state.value.playbackMode.next()
         repository.savePlaybackMode(next)
         _state.update { it.copy(playbackMode = next, statusMessage = "播放模式：${next.label}") }
+    }
+
+    fun exportBackup(): String = MobileBackup.export(_state.value, repository::loadLyrics)
+
+    fun mergeBackup(plan: MobileBackup.Plan, applyTheme: Boolean) {
+        val current = _state.value
+        repository.upsertTracks(current.tracks.filter { it.id in plan.likes }.map { it.copy(liked = true) })
+        plan.lists.forEach(repository::upsertPlaylist)
+        plan.marks.forEach(repository::upsertBookmark)
+        for ((id, offset) in plan.offsets) {
+            val existing = loadLyricsForTrack(id) ?: LyricsData(trackId = id)
+            if (existing.offsetMs == 0L) repository.saveLyrics(existing.copy(trackId = id, offsetMs = offset))
+        }
+        val favorites = current.favoriteReleaseIds + plan.favorites
+        repository.saveFavoriteReleaseIds(favorites)
+        val tracks = repository.loadTracks()
+        val lists = repository.loadPlaylists()
+        val marks = repository.loadBookmarks()
+        _state.update { state ->
+            val lyrics = state.currentTrackId?.let { loadLyricsForTrack(it) } ?: state.currentLyrics
+            state.copy(tracks = tracks, playlists = lists, bookmarks = marks, favoriteReleaseIds = favorites,
+                currentLyrics = lyrics, statusMessage = strings.backupMatches + " " + plan.matched + "/" + plan.total)
+        }
+        if (applyTheme) plan.theme?.let(::setThemePreset)
     }
 
     fun setThemePreset(preset: ThemePreset) {
@@ -1571,18 +1631,8 @@ class PlayerController(
                 }
             }
             if (bestCandidate != null) break
-            val loose = pooled.firstOrNull {
-                CatalogData.sameSongTitle(it.title, trackTitle) &&
-                    !OnlineTrackMatcher.isUnwantedEdition(it.title, it.album, displayTitle, release.title)
-            } ?: pooled.firstOrNull {
-                !OnlineTrackMatcher.isUnwantedEdition(it.title, it.album, displayTitle, release.title) &&
-                    OnlineTrackMatcher.canonicalArtist(artistHint) in OnlineTrackMatcher.splitArtists(it.artist)
-            }
-            if (loose != null) {
-                bestCandidate = loose
-                break
-            }
         }
+        _state.update { it.copy(onlineLoading = false) }
         if (loadGeneration.get() != gen) return
         if (bestCandidate == null) {
             _state.update { it.copy(onlineLoading = false, statusMessage = "三平台暂未检索到《$displayTitle》") }
@@ -1658,7 +1708,7 @@ class PlayerController(
 
     fun refreshLocalMetadata() {
         val refreshed = _state.value.tracks.map { track ->
-            val matched = track.releaseId ?: CatalogData.matchReleaseId(track.title, track.album)
+            val matched = track.releaseId ?: CatalogData.matchReleaseId(track.title, track.album, track.artist)
             if (matched != track.releaseId) {
                 val updated = track.copy(releaseId = matched)
                 repository.upsertTrack(updated)
@@ -2016,6 +2066,21 @@ class PlayerController(
         }
     }
 
+    fun shiftLyricsFrom(index: Int, deltaMs: Long, mvId: String? = null) {
+        val lyrics = if (mvId == null) _state.value.currentLyrics else loadLyricsForMv(mvId)
+        if (lyrics == null || lyrics.lines.getOrNull(index)?.timeMs == null) return
+        val shifted = com.yorushika.player.core.LyricTiming.shift(lyrics, index, deltaMs)
+        // A linked MV inherits the audio lyrics until it receives its first independent edit.
+        if (mvId != null) {
+            repository.saveLyrics(shifted.copy(trackId = "mv:$mvId", offsetMs = 0))
+            _state.update { it.copy(mvLyricsRevision = it.mvLyricsRevision + 1) }
+        } else {
+            repository.saveLyrics(shifted)
+            _state.update { if (it.currentTrackId == shifted.trackId) it.copy(currentLyrics = shifted) else it }
+        }
+        notifyStatus(strings.adjustedLyrics)
+    }
+
     fun adjustLyricsOffset(deltaMs: Long) {
         val current = _state.value.currentLyrics ?: return
         val clamped = (current.offsetMs + deltaMs).coerceIn(-600_000L, 600_000L)
@@ -2054,7 +2119,7 @@ class PlayerController(
             LyricTrackType.ROMAJI -> existing.copy(rawRomaji = rawLrc, romajiLines = parsed)
         }
         repository.saveLyrics(updated)
-        _state.update { it.copy(statusMessage = "已为 MV 导入${trackType.label}歌词（${parsed.size} 行）") }
+        _state.update { it.copy(mvLyricsRevision = it.mvLyricsRevision + 1, statusMessage = "已为 MV 导入${trackType.label}歌词（${parsed.size} 行）") }
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -2111,6 +2176,8 @@ class PlayerController(
 
     fun deleteMvItem(mvId: String) {
         repository.deleteMvItem(mvId)
+        updateCreative { it.copy(preferredVideos = it.preferredVideos.filterValues { id -> id != mvId },
+            videoTitles = it.videoTitles - mvId, videoCategories = it.videoCategories - mvId) }
         val refreshed = repository.loadMvItems()
         _state.update { current ->
             current.copy(
@@ -2123,6 +2190,9 @@ class PlayerController(
 
     fun linkMvToTrack(mvId: String, trackId: String?) {
         val target = _state.value.mvItems.firstOrNull { it.id == mvId } ?: return
+        if (target.linkedTrackId != trackId) {
+            updateCreative { it.copy(preferredVideos = it.preferredVideos.filterValues { id -> id != mvId }) }
+        }
         val updated = target.copy(linkedTrackId = trackId)
         repository.upsertMvItem(updated)
         val refreshed = repository.loadMvItems()
@@ -2377,11 +2447,14 @@ class PlayerController(
     }
 
     fun fetchOnlinePlaylist(playlistId: String) {
-        val cleanId = playlistId.trim()
-        if (cleanId.isEmpty()) return
-        val platform = _state.value.onlineActivePlatform
+        val selected = _state.value.onlineActivePlatform
+        val input = PlaylistInput.parse(playlistId, selected) ?: return notifyStatus(strings.searchNoResult)
+        val platform = input.platform ?: selected
+        val cleanId = input.id
         _state.update { it.copy(onlineLoading = true) }
-        val summary = runCatching { onlineMusicService.fetchPlaylist(platform, cleanId) }.getOrNull()
+        val summary = runCatching {
+            if (input.platform == null) input.fetchPublic(selected) else onlineMusicService.fetchPlaylist(platform, cleanId)
+        }.getOrNull()
         _state.update { current ->
             if (summary == null) {
                 current.copy(onlineLoading = false, statusMessage = "未读取到${platform.shortLabel}歌单 #$cleanId")
@@ -2406,11 +2479,13 @@ class PlayerController(
         } else {
             summary
         }
+        if (resolvedSummary.tracks.isEmpty()) return notifyStatus(strings.searchNoResult)
+        val external = resolvedSummary.id.startsWith("external:")
         val existingById = _state.value.tracks.associateBy { it.id }
         val now = System.currentTimeMillis()
         val toUpsert = mutableListOf<MediaTrack>()
         val addedTrackIds = mutableListOf<String>()
-        resolvedSummary.tracks.forEachIndexed { index, online ->
+        resolvedSummary.tracks.distinctBy { it.id }.forEachIndexed { index, online ->
             val prev = existingById[online.id]
             if (online.streamUrl.isNotBlank()) {
                 resolvedStreamUrls[online.id] = online.streamUrl
@@ -2420,10 +2495,10 @@ class PlayerController(
                 title = online.title,
                 artist = online.artist,
                 album = online.album,
-                uri = "online://${online.platform.name.lowercase()}/${online.remoteId}",
+                uri = if (external) "online://external/" + online.remoteId else "online://${online.platform.name.lowercase()}/${online.remoteId}",
                 durationMs = online.durationMs,
                 liked = prev?.liked ?: false,
-                releaseId = CatalogData.matchReleaseId(online.title, online.album),
+                releaseId = CatalogData.matchReleaseId(online.title, online.album, online.artist),
                 coverUrl = online.coverUrl.ifBlank { prev?.coverUrl.orEmpty() },
                 addedAtMs = prev?.addedAtMs ?: (now + index),
                 playCount = prev?.playCount ?: 0,
@@ -2438,8 +2513,8 @@ class PlayerController(
         }
         val playlist = Playlist(
             id = UUID.randomUUID().toString(),
-            name = "${resolvedSummary.name} (${resolvedSummary.platform.shortLabel})",
-            description = "导入自${resolvedSummary.platform.label}",
+            name = resolvedSummary.name,
+            description = "导入自" + if (external) resolvedSummary.creator else resolvedSummary.platform.label,
             trackIds = addedTrackIds,
             coverUrl = playlistCover,
         )
@@ -2498,7 +2573,7 @@ class PlayerController(
             uri = canonicalUri,
             durationMs = resolved.durationMs,
             liked = prev?.liked ?: false,
-            releaseId = CatalogData.matchReleaseId(resolved.title, resolved.album),
+            releaseId = CatalogData.matchReleaseId(resolved.title, resolved.album, resolved.artist),
             coverUrl = resolved.coverUrl.ifBlank { track.coverUrl }.ifBlank { prev?.coverUrl.orEmpty() },
             addedAtMs = prev?.addedAtMs ?: now,
             playCount = prev?.playCount ?: 0,
@@ -2514,11 +2589,12 @@ class PlayerController(
         }
         if (loadGeneration.get() != gen) return
 
-        val cachedFile = if (skipCache) null else audioFileCache?.getCachedFile(resolution.resolvedPlatform, resolved.remoteId)
+        val cacheId = resolved.remoteId + ":" + current.audioQuality.name
+        val cachedFile = if (skipCache) null else audioFileCache?.getCachedFile(resolution.resolvedPlatform, cacheId)
         val effectivePlayUrl = cachedFile?.let { "file://${it.absolutePath}" } ?: resolution.streamUrl
         if (cachedFile == null && audioFileCache != null) {
             Thread {
-                audioFileCache.cacheStreamInBackground(resolution.resolvedPlatform, resolved.remoteId, resolution.streamUrl)
+                audioFileCache.cacheStreamInBackground(resolution.resolvedPlatform, cacheId, resolution.streamUrl)
                 _state.update { it.copy(audioCacheBytes = audioFileCache.totalBytes()) }
             }.start()
         }
@@ -2546,6 +2622,7 @@ class PlayerController(
                 tracks = refreshed,
                 currentTrackId = mediaTrack.id,
                 queueIds = nextQueue,
+                playbackFormat = null,
                 isPlaying = true,
                 positionMs = startPositionMs,
                 durationMs = mediaTrack.durationMs,
@@ -2587,10 +2664,9 @@ class PlayerController(
         // 若当前平台（如酷狗/QQ 或旧缓存）缺少翻译，自动补充检索网易云同曲官方翻译与罗马音
         if ((official == null || official.translationLrc.isBlank()) && onlineTrack.platform != OnlinePlatform.NETEASE) {
             val neteaseMatch = runCatching {
-                onlineMusicService.searchTracks(OnlinePlatform.NETEASE, "${onlineTrack.title} ${onlineTrack.artist}".trim())
-                    .firstOrNull { candidate ->
-                        OnlineTrackMatcher.editionTitleMatches(candidate.title, candidate.album, onlineTrack.title)
-                    }
+                val matches = onlineMusicService.searchTracks(OnlinePlatform.NETEASE, "${onlineTrack.title} ${onlineTrack.artist}".trim())
+                OnlineTrackMatcher.recoveryTrackCandidates(matches, onlineTrack.title, onlineTrack.artist,
+                    onlineTrack.album, onlineTrack.durationMs).firstOrNull()
             }.getOrNull()
             if (neteaseMatch != null) {
                 val neLyrics = runCatching { onlineMusicService.fetchTrackLyrics(neteaseMatch) }.getOrNull()
@@ -2606,33 +2682,29 @@ class PlayerController(
                 }
             }
         }
+        val saved = repository.loadLyrics(trackId)
+        val current = when {
+            saved == null -> existingLyrics ?: LyricsData(trackId)
+            saved.lines.isNotEmpty() || existingLyrics == null -> saved
+            else -> saved.fillMissing(OnlineTrackLyrics(existingLyrics.rawLrc, existingLyrics.rawTranslation, existingLyrics.rawRomaji))
+        }
         if (official != null && !official.isEmpty) {
-            val origLines = if (official.lrc.isNotBlank()) LyricsParser.parse(official.lrc) else existingLyrics?.lines.orEmpty()
-            val transLines = if (official.translationLrc.isNotBlank()) LyricsParser.parse(official.translationLrc) else existingLyrics?.translationLines.orEmpty()
-            val romajiLines = if (official.romajiLrc.isNotBlank()) LyricsParser.parse(official.romajiLrc) else existingLyrics?.romajiLines.orEmpty()
-            if (origLines.isNotEmpty()) {
-                val data = LyricsData(
-                    trackId = trackId,
-                    offsetMs = existingLyrics?.offsetMs ?: 0L,
-                    rawLrc = official.lrc.ifBlank { existingLyrics?.rawLrc.orEmpty() },
-                    lines = origLines,
-                    rawTranslation = official.translationLrc.ifBlank { existingLyrics?.rawTranslation.orEmpty() },
-                    translationLines = transLines,
-                    rawRomaji = official.romajiLrc.ifBlank { existingLyrics?.rawRomaji.orEmpty() },
-                    romajiLines = romajiLines,
-                )
+            val data = current.fillMissing(official)
+            if (data.lines.isNotEmpty()) {
                 repository.saveLyrics(data)
                 repository.saveCachedLyricsByTitle(onlineTrack.artist, onlineTrack.title, data)
                 return data
             }
         }
-        if (existingLyrics != null && existingLyrics.lines.isNotEmpty()) return existingLyrics
+        if (current.lines.isNotEmpty()) return current
         val fallback = runCatching { onlineLyricsService.search(onlineTrack.title, onlineTrack.artist).firstOrNull() }.getOrNull()
         val rawFallback = fallback?.syncedLrc?.ifBlank { fallback.plainLyrics }.orEmpty()
         if (rawFallback.isNotBlank()) {
             val lines = LyricsParser.parse(rawFallback)
             if (lines.isNotEmpty()) {
-                val data = LyricsData(trackId = trackId, offsetMs = 0L, rawLrc = rawFallback, lines = lines)
+                val latest = repository.loadLyrics(trackId) ?: current
+                if (latest.lines.isNotEmpty()) return latest
+                val data = latest.copy(rawLrc = rawFallback, lines = lines)
                 repository.saveLyrics(data)
                 repository.saveCachedLyricsByTitle(onlineTrack.artist, onlineTrack.title, data)
                 return data
@@ -2700,6 +2772,21 @@ class PlayerController(
         val next = _state.value.savedOnlineLinks.filterNot { it.key == key }
         repository.saveSavedOnlineLinks(next)
         _state.update { it.copy(savedOnlineLinks = next) }
+    }
+
+    /** 0.1.8: rename the saved display label without changing the source identity. */
+    fun renameOnlineLink(key: String, newTitle: String): Boolean {
+        val clean = newTitle.trim()
+        if (clean.isEmpty() || clean.length > 200) {
+            _state.update { it.copy(statusMessage = "名称不能为空，且不能超过 200 个字符") }
+            return false
+        }
+        val current = _state.value.savedOnlineLinks
+        val next = current.map { if (it.key == key) it.copy(title = clean) else it }
+        if (next == current) return current.any { it.key == key }
+        repository.saveSavedOnlineLinks(next)
+        _state.update { it.copy(savedOnlineLinks = next, statusMessage = "名称已保存") }
+        return true
     }
 
     /** Plays a saved NetEase/QQ single link in-app; returns Bilibili URL for external open if Bilibili. */

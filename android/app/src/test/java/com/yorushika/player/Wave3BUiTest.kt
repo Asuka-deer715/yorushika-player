@@ -103,6 +103,12 @@ class Wave3BUiTest {
         }
         ui.onNodeWithTag("global_save_link_netease:1811921555").performClick()
         assertEquals(1, c.state.value.savedOnlineLinks.size)
+        ui.onNodeWithTag("global_submit").performClick()
+        ui.waitUntil(5000) { c.state.value.creative.recentSearches == listOf("春泥棒") }
+        ui.onNodeWithTag("global_query").performTextClearance()
+        ui.onNodeWithText("春泥棒").assertIsDisplayed().performClick()
+        ui.onNodeWithTag("global_query").assertTextContains("春泥棒")
+        assertEquals(listOf("春泥棒"), c.state.value.creative.recentSearches)
 
         // Settings default prefix + confirm NO top-left back arrow
         c.selectTab(AppTab.SETTINGS)

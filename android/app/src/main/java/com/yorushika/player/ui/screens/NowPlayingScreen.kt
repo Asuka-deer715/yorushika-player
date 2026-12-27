@@ -125,6 +125,7 @@ fun NowPlayingScreen(
     onImportLyrics: (LyricTrackType) -> Unit,
     onAdjustLyricsOffset: (Long) -> Unit,
     onResetLyricsOffset: () -> Unit = {},
+    onShiftLine: (Int, Long) -> Unit = { _, _ -> },
     onToggleShowLyrics: () -> Unit = {},
     onToggleShowTranslation: () -> Unit = {},
     onToggleShowRomaji: () -> Unit = {},
@@ -144,9 +145,10 @@ fun NowPlayingScreen(
     val strings = LocalAppStrings.current
     var card by remember { mutableStateOf<CardInput?>(null) }
     val track = state.currentTrack
-    val linkedMv = track?.let { t -> state.mvItems.firstOrNull { it.linkedTrackId == t.id } }
+    val linkedMv = track?.let { t -> state.preferredVideo(t.id) }
     val release = track?.releaseId?.let { id -> CatalogData.releases.firstOrNull { it.id == id } }
     val lyrics = state.currentLyrics
+    val exportLrc = rememberLrcExporter()
     val activeLineIndex = lyrics?.let {
         LyricsParser.activeLineIndex(it.lines, state.positionMs, it.offsetMs)
     } ?: -1
@@ -265,6 +267,40 @@ fun NowPlayingScreen(
                     }, modifier = Modifier.testTag("now_playing_search_online_lyrics"))
                 DropdownMenuItem(text = { Text(strings.importLrcLyrics) }, enabled = track != null,
                     onClick = { expanded = false; showImportTrackDialog = true }, modifier = Modifier.testTag("now_playing_import_lyrics"))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                state.playbackFormat?.let { format ->
+                    Text(
+                        text = strings.playbackFormat + " · " + format,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).testTag("playback_format"),
+                    )
+                }
+                Text(
+                    text = strings.qualityPreference,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                AudioQuality.entries.forEach { quality ->
+                    val selected = state.audioQuality == quality
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = strings.qualityNames.getValue(quality),
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        trailingIcon = if (selected) {
+                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
+                        } else null,
+                        onClick = {
+                            onSelectAudioQuality(quality)
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag("audio_quality_${quality.name.lowercase()}"),
+                    )
+                }
             }
         }
     }
@@ -285,39 +321,23 @@ fun NowPlayingScreen(
                 )
             }
             DropdownMenu(expanded, { expanded = false }) {
+                if (lyrics != null && lyrics.lines.isNotEmpty()) {
+                    ShiftLineItems(activeLineIndex) { delta ->
+                        onShiftLine(activeLineIndex, delta)
+                        expanded = false
+                    }
+                    DropdownMenuItem(text = { Text(strings.exportLrc) }, onClick = {
+                        expanded = false
+                        exportLrc(track?.title.orEmpty(), lyrics)
+                    }, modifier = Modifier.testTag("export_lrc"))
+                    HorizontalDivider()
+                }
                 DropdownMenuItem(text = { Text(strings.formatLyricsOffset((lyrics?.offsetMs ?: 0L) / 1000.0) + " · " + strings.tapResetZero) },
                     onClick = onResetLyricsOffset, modifier = Modifier.testTag("lyrics_offset_reset"))
                 listOf(-500L to "lyrics_offset_minus", -100L to "lyrics_offset_minus_fine",
                     100L to "lyrics_offset_plus_fine", 500L to "lyrics_offset_plus").forEach { (offset, tag) ->
                     DropdownMenuItem(text = { Text((if (offset > 0) "+" else "") + (offset / 1000.0) + "s") },
                         onClick = { onAdjustLyricsOffset(offset); expanded = false }, modifier = Modifier.testTag(tag))
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text(
-                    text = "音质选择",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-                AudioQuality.entries.forEach { quality ->
-                    val selected = state.audioQuality == quality
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = quality.label,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        },
-                        trailingIcon = if (selected) {
-                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
-                        } else null,
-                        onClick = {
-                            onSelectAudioQuality(quality)
-                            expanded = false
-                        },
-                        modifier = Modifier.testTag("audio_quality_${quality.name.lowercase()}"),
-                    )
                 }
             }
         }

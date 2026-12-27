@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
+import com.yorushika.player.core.AudioQuality
 import com.yorushika.player.core.LyricsData
 import com.yorushika.player.core.LyricsParser
 import com.yorushika.player.core.MediaTrack
@@ -252,6 +253,11 @@ class EveryScreenComposeUiTest {
         // Skip next
         composeRule.onNodeWithTag("now_playing_next").performClick()
         assertEquals("t2", controller.state.value.currentTrackId)
+
+        // Quality is a player action, available even without an active timed lyric.
+        composeRule.onNodeWithTag("now_playing_tools").performClick()
+        composeRule.onNodeWithTag("audio_quality_standard").performScrollTo().performClick()
+        composeRule.waitUntil(5000) { controller.state.value.audioQuality == AudioQuality.STANDARD }
 
         // Import lyrics button opens 3-track selector dialog (G01)
         composeRule.onNodeWithTag("now_playing_tools").performClick()

@@ -15,7 +15,6 @@ struct RootShellView: View {
     @State private var pendingMvLyricsId: String?
     @State private var importingMv = false
     @State private var importingGalleryImages = false
-    @State private var latestRelease:String?
     @State private var showIntro = true
 
     private var palette: YorushikaPalette {
@@ -121,15 +120,6 @@ struct RootShellView: View {
         .environment(\.yorushikaPalette, palette)
         .environment(\.yorushikaStrings, strings)
         .preferredColorScheme(palette.colorScheme)
-        .overlay(alignment:.top){
-            if let latestRelease{
-                HStack{
-                    Text(strings.studio.latest+" · "+latestRelease).font(.caption)
-                    Spacer()
-                    Button(strings.cancel){self.latestRelease=nil}.font(.caption)
-                }.padding(12).background(palette.surface,in:RoundedRectangle(cornerRadius:12)).padding()
-            }
-        }
         .task{
             // 启动时先加载缓存的远程作品目录，再静默联网同步 catalog-updates.json（无需重新打包即可更新新歌）
             let cachedCount = CatalogUpdatesSync.loadCached()
@@ -137,13 +127,6 @@ struct RootShellView: View {
             if cachedCount + remoteCount > 0 {
                 store.catalogSyncVersion = CatalogData.remoteVersion
             }
-            let key="release-check-last"
-            let now=Date().timeIntervalSince1970
-            if now-UserDefaults.standard.double(forKey:key)<86400{return}
-            let tag=await ReleaseChecker.latestTag()
-            UserDefaults.standard.set(now,forKey:key)
-            let current=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.1.7"
-            if let tag,ReleaseChecker.isNewer(tag,than:current){latestRelease=tag;try? await Task.sleep(for:.seconds(8));latestRelease=nil}
         }
         .fullScreenCover(isPresented: $store.nowPlayingPresented) {
             NowPlayingView(

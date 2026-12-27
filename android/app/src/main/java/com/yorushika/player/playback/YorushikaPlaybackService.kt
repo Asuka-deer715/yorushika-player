@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import com.yorushika.player.core.AppLanguage
 import com.yorushika.player.core.AppStringsCatalog
 import com.yorushika.player.core.MediaTrack
+import com.yorushika.player.core.playbackFormatLabel
 import com.yorushika.player.data.AndroidKeystoreCredentialStore
 import com.yorushika.player.data.AudioFileCache
 import com.yorushika.player.data.SqlitePlayerRepository
@@ -74,7 +75,8 @@ class YorushikaPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        fun startOnPlayer(mc: ExoPlayer, track: MediaTrack, startPositionMs: Long = 0L, streamUrlOverride: String? = null) {
+        fun startOnPlayer(mc: ExoPlayer, track: MediaTrack, startPositionMs: Long = 0L, streamUrlOverride: String? = null,
+                          autoPlay: Boolean = true) {
             val effectiveUri = streamUrlOverride?.takeIf { it.isNotBlank() } ?: track.uri
             val metaBuilder = MediaMetadata.Builder()
                 .setTitle(track.title)
@@ -93,8 +95,8 @@ class YorushikaPlaybackService : MediaSessionService() {
             mc.volume = playerController.state.value.effectiveVolume
             mc.setMediaItem(item)
             if (startPositionMs > 0L) mc.seekTo(startPositionMs)
+            mc.playWhenReady = autoPlay
             mc.prepare()
-            mc.play()
         }
 
         val engine = object : PlaybackEngine {
@@ -107,6 +109,14 @@ class YorushikaPlaybackService : MediaSessionService() {
                     seekStallRecoveryJob?.cancel()
                     val mc = exoPlayer
                     startOnPlayer(mc, track, startPositionMs, streamUrlOverride)
+                }
+            }
+
+            override fun replaceStream(track: MediaTrack, url: String, positionMs: Long, playing: Boolean) {
+                runOnMain {
+                    if (playerController.state.value.currentTrackId != track.id) return@runOnMain
+                    seekStallRecoveryJob?.cancel()
+                    startOnPlayer(exoPlayer, track, positionMs, url, autoPlay = playing)
                 }
             }
 
@@ -316,9 +326,20 @@ class YorushikaPlaybackService : MediaSessionService() {
             },
         )
         serviceScope.launch {
+            var lastItem: MediaItem? = null
+            var lastFormat: androidx.media3.common.Format? = null
             while (isActive) {
                 if (exoPlayer.mediaItemCount > 0 &&
                     exoPlayer.currentMediaItem?.mediaId == playerController.state.value.currentTrackId) {
+                    val item = exoPlayer.currentMediaItem
+                    val format = exoPlayer.audioFormat.takeIf { exoPlayer.playbackState == Player.STATE_READY }
+                    if (item != null && (lastItem !== item || lastFormat != format)) {
+                        lastItem = item
+                        lastFormat = format
+                        playerController.syncPlaybackFormat(item.mediaId, format?.let {
+                            playbackFormatLabel(it.sampleMimeType, it.sampleRate, it.averageBitrate)
+                        })
+                    }
                     playerController.syncPlaybackProgress(
                         positionMs = exoPlayer.currentPosition,
                         durationMs = exoPlayer.duration.coerceAtLeast(0L),

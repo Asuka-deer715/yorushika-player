@@ -1,9 +1,14 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 #if canImport(CommonCrypto)
 import CommonCrypto
 #endif
 #if canImport(CryptoKit)
 import CryptoKit
+#elseif canImport(COpenSSL)
+import COpenSSL
 #endif
 
 public struct NeteaseAccountProfile: Equatable, Sendable {
@@ -49,6 +54,7 @@ public protocol OnlineLyricsServicing: Sendable {
 
 public protocol OnlineMusicServicing: Sendable {
     func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack]
+    func searchTracks(platform: OnlinePlatform, query: String, page: Int) async -> [OnlineTrack]
     func fetchPlaylist(platform: OnlinePlatform, playlistId: String) async -> OnlinePlaylistSummary?
     func resolveStreamUrl(track: OnlineTrack) async -> String?
     func resolveStreamUrl(track: OnlineTrack, quality: AudioQuality) async -> String?
@@ -69,6 +75,10 @@ public protocol OnlineMusicServicing: Sendable {
 }
 
 public extension OnlineMusicServicing {
+    func searchTracks(platform: OnlinePlatform, query: String, page: Int) async -> [OnlineTrack] {
+        guard page == 1 else { return [] }
+        return await searchTracks(platform: platform, query: query)
+    }
     func resolveStreamUrl(track: OnlineTrack, quality: AudioQuality) async -> String? {
         await resolveStreamUrl(track: track)
     }
@@ -107,7 +117,7 @@ public final class LrclibOnlineLyricsService: OnlineLyricsServicing, @unchecked 
         else { return [] }
 
         var request = URLRequest(url: url, timeoutInterval: 8)
-        request.setValue("YorushikaPlayer-iOS/0.1.7", forHTTPHeaderField: "User-Agent")
+        request.setValue("YorushikaPlayer-iOS/0.1.8", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
@@ -203,9 +213,17 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
     }
 
     public func searchTracks(platform: OnlinePlatform, query: String) async -> [OnlineTrack] {
+        await searchTracks(platform: platform, query: query, page: 1)
+    }
+
+    public func searchTracks(platform: OnlinePlatform, query: String, page: Int) async -> [OnlineTrack] {
+        let limit = GlobalSearch.pageSize
+        guard page >= 1, page <= Int.max / limit else { return [] }
+        let offset = (page - 1) * limit
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let queryValue = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#?"))
         guard !clean.isEmpty,
-              let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+              let encoded = clean.addingPercentEncoding(withAllowedCharacters: queryValue)
         else { return [] }
         let cookie = credentialStore.loadCookie(platform: platform)
         let customBase = credentialStore.loadAccountStates()[platform]?.customApiBaseUrl ?? ""
@@ -213,27 +231,28 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
         switch platform {
         case .netease:
             let urlStr = customBase.isEmpty
-                ? "https://music.163.com/api/cloudsearch/pc?s=\(encoded)&type=1&limit=20&offset=0"
-                : "\(customBase)/cloudsearch?keywords=\(encoded)&limit=20"
+                ? "https://music.163.com/api/cloudsearch/pc?s=\(encoded)&type=1&limit=\(limit)&offset=\(offset)"
+                : "\(customBase)/cloudsearch?keywords=\(encoded)&limit=\(limit)&offset=\(offset)"
             guard let body = await fetchText(urlStr, referer: "https://music.163.com/", cookie: cookie) else { return [] }
             return Self.parseNeteaseSearchJson(body)
 
         case .qq:
             if !customBase.isEmpty {
-                guard let body = await fetchText("\(customBase)/search?key=\(encoded)&pageSize=20", referer: "https://y.qq.com/", cookie: cookie) else { return [] }
+                guard let body = await fetchText("\(customBase)/search?key=\(encoded)&pageSize=\(limit)&pageNo=\(page)", referer: "https://y.qq.com/", cookie: cookie) else { return [] }
                 return Self.parseQqSearchJson(body)
             }
-            let escapedQuery = clean.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            let reqJson = "{\"req\":{\"module\":\"music.search.SearchCgiService\",\"method\":\"DoSearchForQQMusicDesktop\",\"param\":{\"query\":\"\(escapedQuery)\",\"page_num\":1,\"num_per_page\":20,\"search_type\":0}}}"
-            guard let encodedReq = reqJson.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+            let params: [String: Any] = ["query": clean, "page_num": page, "num_per_page": limit, "search_type": 0]
+            let request: [String: Any] = ["module": "music.search.SearchCgiService", "method": "DoSearchForQQMusicDesktop", "param": params]
+            guard let data = try? JSONSerialization.data(withJSONObject: ["req": request]),
+                  let encodedReq = String(decoding: data, as: UTF8.self).addingPercentEncoding(withAllowedCharacters: queryValue),
                   let body = await fetchText("https://u.y.qq.com/cgi-bin/musicu.fcg?data=\(encodedReq)", referer: "https://y.qq.com/", cookie: cookie)
             else { return [] }
             return Self.parseQqSearchJson(body)
 
         case .kugou:
             let urlStr = customBase.isEmpty
-                ? "https://songsearch.kugou.com/song_search_v2?keyword=\(encoded)&page=1&pagesize=20&platform=WebFilter"
-                : "\(customBase)/search?keywords=\(encoded)&pagesize=20"
+                ? "https://songsearch.kugou.com/song_search_v2?keyword=\(encoded)&page=\(page)&pagesize=\(limit)&platform=WebFilter"
+                : "\(customBase)/search?keywords=\(encoded)&pagesize=\(limit)&page=\(page)"
             guard let body = await fetchText(urlStr, referer: "https://www.kugou.com/", cookie: cookie) else { return [] }
             return Self.parseKugouSearchJson(body)
         }
@@ -379,7 +398,7 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
                 if let url = VideoWire.stream(.kugou, urlRaw, id: id) { return VideoResolveResult(url: url) }
                 return VideoResolveResult(errorMessage: VideoWire.extractErrorReason(.kugou, urlRaw, id: id) ?? "酷狗未返回可播放的 MV 地址")
             }
-            let mvKey = Insecure.MD5.hash(data: Data((id + "kugoumvcloud").utf8)).map { String(format: "%02x", $0) }.joined()
+            let mvKey = Self.md5Hex(id + "kugoumvcloud")
             let endpoints = [
                 "http://m.kugou.com/app/i/mv.php?cmd=100&hash=\(id)&ismp3=0&ext=mp4",
                 "http://trackermv.kugou.com/interface/index/cmd=100&hash=\(id)&key=\(mvKey)&pid=6&ext=mp4&ismp3=0",
@@ -1677,8 +1696,23 @@ public final class MultiPlatformOnlineMusicService: OnlineMusicServicing, @unche
     public static func md5Hex(_ input: String) -> String {
         #if canImport(CryptoKit)
         return Insecure.MD5.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+        #elseif canImport(COpenSSL)
+        var digest = [UInt8](repeating: 0, count: 16)
+        let status = Data(input.utf8).withUnsafeBytes { bytes in
+            digest.withUnsafeMutableBytes { output in
+                EVP_Digest(
+                    bytes.baseAddress,
+                    bytes.count,
+                    output.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                    nil,
+                    EVP_md5(),
+                    nil
+                )
+            }
+        }
+        return status == 1 ? digest.map { String(format: "%02x", $0) }.joined() : ""
         #else
-        return String(input.hashValue, radix: 16)
+        return ""
         #endif
     }
 

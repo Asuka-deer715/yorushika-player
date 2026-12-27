@@ -728,7 +728,10 @@ public struct LyricLine: Identifiable, Codable, Equatable, Sendable {
     public let timeSeconds: Double?
     public let text: String
 
-    public init(id: String = UUID().uuidString, timeSeconds: Double?, text: String) {
+    public let words: [LyricWord]?
+
+    public init(id: String = UUID().uuidString, timeSeconds: Double?, text: String, words: [LyricWord]? = nil) {
+        self.words = words?.isEmpty == true ? nil : words
         self.id = id
         self.timeSeconds = timeSeconds
         self.text = text
@@ -763,6 +766,22 @@ public struct LyricsData: Codable, Equatable, Sendable {
         self.translationLines = translationLines
         self.rawRomaji = rawRomaji
         self.romajiLines = romajiLines
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        trackId = try c.decode(String.self, forKey: .trackId)
+        offsetSeconds = try c.decodeIfPresent(Double.self, forKey: .offsetSeconds) ?? 0
+        rawLrc = try c.decodeIfPresent(String.self, forKey: .rawLrc) ?? ""
+        rawTranslation = try c.decodeIfPresent(String.self, forKey: .rawTranslation) ?? ""
+        rawRomaji = try c.decodeIfPresent(String.self, forKey: .rawRomaji) ?? ""
+        func restore(_ key: CodingKeys, _ raw: String) throws -> [LyricLine] {
+            guard let stored = try c.decodeIfPresent([LyricLine].self, forKey: key) else { return LyricsParser.parse(raw) }
+            return LyricsParser.upgradeWordTimings(stored, raw: raw)
+        }
+        lines = try restore(.lines, rawLrc)
+        translationLines = try restore(.translationLines, rawTranslation)
+        romajiLines = try restore(.romajiLines, rawRomaji)
     }
 }
 

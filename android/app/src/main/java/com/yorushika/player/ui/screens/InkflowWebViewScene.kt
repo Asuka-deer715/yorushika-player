@@ -52,6 +52,9 @@ private fun List<LyricLine>.toInkflowJsonArray(): JSONArray {
             obj.put("time", JSONObject.NULL)
         }
         obj.put("text", text)
+        if (line.words.isNotEmpty()) obj.put("words", JSONArray(line.words.map { word ->
+            JSONObject().put("start", word.startMs / 1000.0).put("duration", word.durationMs / 1000.0).put("text", word.text)
+        }))
         arr.put(obj)
     }
     return arr

@@ -20,6 +20,11 @@ object LyricsParser {
         for (line in cleaned.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
+            val timed = LyricTiming.parseTimed(trimmed, headerOffsetMs)
+            if (timed != null) {
+                result += timed
+                continue
+            }
             val stamps = timestampRegex.findAll(trimmed).toList()
             val text = trimmed
                 .replace(bracketTagRegex, "")
@@ -34,8 +39,8 @@ object LyricsParser {
                     val minutes = match.groupValues[1].toLongOrNull() ?: continue
                     val seconds = match.groupValues[2].replace(':', '.').toDoubleOrNull() ?: continue
                     if (!seconds.isFinite() || seconds >= 60.0) continue
-                    val ms = max(0L, ((minutes * 60.0 + seconds) * 1000.0).toLong() + headerOffsetMs)
-                    result += LyricLine(timeMs = ms, text = text)
+                    val ms = max(0L, Math.round((minutes * 60.0 + seconds) * 1000.0) + headerOffsetMs)
+                    result += LyricLine(timeMs = ms, text = text, words = LyricTiming.enhancedWords(trimmed, headerOffsetMs))
                 }
             }
         }

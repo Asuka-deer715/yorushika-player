@@ -1,6 +1,10 @@
 package com.yorushika.player.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,29 +30,41 @@ import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.ui.components.SquareCoverArtwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNetwork: (() -> Unit) -> Unit) {
     val s = LocalAppStrings.current
     var query by rememberSaveable { mutableStateOf("") }
+    var full by rememberSaveable { mutableStateOf(false) }
+    var grouped by rememberSaveable { mutableStateOf(false) }
+    val manager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    fun submit(text: String) {
+        if (text.isBlank()) return
+        query = text.trim()
+        full = true
+        manager.clearFocus()
+        controller.updateCreative { it.copy(recentSearches = GlobalSearch.history(listOf(query) + it.recentSearches)) }
+    }
     val focus = remember { FocusRequester() }
-    val local by produceState<List<LocalSearchHit>>(emptyList(), query, state.tracks, state.missingTrackIds) {
+    val local by produceState<List<LocalSearchHit>>(emptyList(), query, full, state.tracks, state.missingTrackIds) {
         value = emptyList()
-        value = withContext(Dispatchers.Default) { GlobalSearch.local(state.tracks, query, state.missingTrackIds) }
+        value = withContext(Dispatchers.Default) { GlobalSearch.local(state.tracks, query, state.missingTrackIds, full) }
     }
-    val releases by produceState<List<YorushikaRelease>>(emptyList(), query) {
+    val releases by produceState<List<YorushikaRelease>>(emptyList(), query, full) {
         value = emptyList()
-        value = withContext(Dispatchers.Default) { GlobalSearch.catalog(query) }
+        value = withContext(Dispatchers.Default) { GlobalSearch.catalog(query, full) }
     }
-    var waiting by remember(query) { mutableStateOf(query.isNotBlank()) }
+    var waiting by remember(query, full) { mutableStateOf(query.isNotBlank()) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     DisposableEffect(controller) { onDispose { controller.clearGlobalSearch() } }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, full) {
         controller.clearGlobalSearch()
         if (query.isNotBlank()) {
-            delay(GlobalSearch.DEBOUNCE_MS)
-            controller.searchGlobalOnline(query)
+            if (!full) delay(GlobalSearch.DEBOUNCE_MS)
+            controller.searchGlobalOnline(query, full)
             waiting = false
         }
     }
@@ -67,7 +83,9 @@ fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNe
             }
             TextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = { query = it; full = false; grouped = false },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit(query) }),
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(focus)
@@ -84,7 +102,7 @@ fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNe
                 },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
-                        IconButton(onClick = { query = "" }, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { query = ""; full = false; grouped = false }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = s.close, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -102,7 +120,26 @@ fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNe
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (query.isBlank()) {
                 item { Text(s.searchEmptyHint) }
+                if (state.creative.recentSearches.isNotEmpty()) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SearchHeading(s.recentSearches)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { controller.updateCreative { it.copy(recentSearches = emptyList()) } }) {
+                                Text(s.clearSearches)
+                            }
+                        }
+                    }
+                    items(state.creative.recentSearches) { term ->
+                        Text(term, Modifier.fillMaxWidth().clickable { submit(term) }.padding(vertical = 8.dp))
+                    }
+                }
                 return@LazyColumn
+            }
+            item {
+                if (!full) TextButton(onClick = { submit(query) }, Modifier.testTag("global_submit")) {
+                    Text(s.showFullResults)
+                } else FilterChip(selected = grouped, onClick = { grouped = !grouped }, label = { Text(s.byAlbum) })
             }
             if (local.isNotEmpty()) item { SearchHeading(s.searchLocalSection) }
             items(local) { hit ->
@@ -122,7 +159,7 @@ fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNe
                 }
             }
             item { SearchHeading(s.searchOnlineSection) }
-            if (waiting || state.globalOnlineLoading) {
+            if (waiting || (state.globalOnlineLoading && state.globalOnlineResults.isEmpty())) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(20.dp))
@@ -133,25 +170,38 @@ fun GlobalSearchScreen(state: PlayerUiState, controller: PlayerController, runNe
                 if (local.isEmpty() && releases.isEmpty()) item { Text(s.searchNoResult) }
                 item { Text(s.searchOffline, style = MaterialTheme.typography.bodySmall) }
             } else {
-                items(state.globalOnlineResults) { t ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SearchRow(t.title, s.platformShortLabel(t.platform) + " · " + t.artist, t.coverUrl, null) {
-                                runNetwork { controller.playGlobalOnlineTrack(t) }
+                val groups = if (full && grouped) state.globalOnlineResults.groupBy {
+                    listOf(it.artist, it.album).filter(String::isNotBlank).joinToString(" · ")
+                } else mapOf("" to state.globalOnlineResults)
+                groups.forEach { (label, songs) ->
+                    if (label.isNotEmpty()) item { SearchHeading(label) }
+                    items(songs) { t ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SearchRow(t.title, s.platformShortLabel(t.platform) + " · " + t.artist, t.coverUrl, null) {
+                                    runNetwork { controller.playGlobalOnlineTrack(t) }
+                                }
                             }
-                        }
-                        if (t.platform == OnlinePlatform.NETEASE || t.platform == OnlinePlatform.QQ) {
-                            IconButton(
-                                onClick = { controller.saveOnlineTrackAsLink(t) },
-                                modifier = Modifier.testTag("global_save_link_${t.id}"),
-                            ) {
-                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = s.saveOnlineLinkAction)
+                            if (t.platform == OnlinePlatform.NETEASE || t.platform == OnlinePlatform.QQ) {
+                                IconButton(
+                                    onClick = { controller.saveOnlineTrackAsLink(t) },
+                                    modifier = Modifier.testTag("global_save_link_${t.id}"),
+                                ) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = s.saveOnlineLinkAction)
+                                }
                             }
                         }
                     }
+                }
+                if (full && state.globalNextPage != null) item {
+                    TextButton(
+                        onClick = { scope.launch { controller.loadMoreGlobalResults() } },
+                        enabled = !state.globalOnlineLoading,
+                        modifier = Modifier.fillMaxWidth().testTag("global_load_more"),
+                    ) { Text(if (state.globalOnlineLoading) s.searchSearching else s.loadMoreSongs) }
                 }
             }
         }

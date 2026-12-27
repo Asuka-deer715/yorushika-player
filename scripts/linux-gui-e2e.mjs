@@ -365,24 +365,25 @@ try {
     })`);
   }
 
-  // 4. 测试设置页与 Linux 非 Windows 更新降级 UI
+  // 4. 测试设置页与 Linux 更新 UI（0.1.8 起全平台支持手动检查更新与安装包校验）
   await cdp.eval(`document.getElementById('settings')?.click()`);
   await sleep(1000);
   screenshot('09-settings.png');
   const updateUi = await cdp.eval(`(() => {
-    const text = document.getElementById('page')?.textContent || '';
     const updateSection = [...document.querySelectorAll('#page section.setting')].find(s => s.textContent.includes('版本与更新'));
     const actionsEl = updateSection?.querySelector('.row-actions');
-    const actionsHidden = actionsEl ? getComputedStyle(actionsEl).display === 'none' : false;
+    const actionsVisible = actionsEl ? getComputedStyle(actionsEl).display !== 'none' : false;
+    const buttons = [...(actionsEl?.querySelectorAll('button') || [])].map(b => (b.textContent || '').trim());
+    const statusText = updateSection?.querySelector('small[role="status"]')?.textContent?.trim() || '';
     return {
-      hasUnsupportedNotice: text.includes('当前系统暂不支持应用内更新'),
-      actionsHidden,
-      statusText: updateSection?.querySelector('small[role="status"]')?.textContent?.trim() || ''
+      actionsVisible,
+      hasCheckButton: buttons.some(label => label.includes('检查更新')),
+      statusText
     };
   })()`);
   report.linuxUpdateUi = updateUi;
-  if (!updateUi.hasUnsupportedNotice || !updateUi.actionsHidden) {
-    throw new Error(`Linux 更新降级 UI 断言失败: ${JSON.stringify(updateUi)}`);
+  if (!updateUi.actionsVisible || !updateUi.hasCheckButton || !updateUi.statusText.includes('点击检查更新')) {
+    throw new Error(`Linux 更新 UI 断言失败: ${JSON.stringify(updateUi)}`);
   }
 
   // 5. 测试「我的主页」与多平台扫码登录二维码弹窗

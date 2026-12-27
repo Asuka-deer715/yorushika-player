@@ -59,6 +59,7 @@ jobs:
         run: |
           mkdir -p mobile-artifacts
           cp android/app/build/outputs/apk/debug/app-debug.apk mobile-artifacts/Yorushika-Android-test.apk
+          unzip -p mobile-artifacts/Yorushika-Android-test.apk assets/song-atlas.json | cmp - ios/YorushikaPlayer/YorushikaAssets/song-atlas.json
           (cd mobile-artifacts && sha256sum Yorushika-Android-test.apk > Yorushika-Android-test.apk.sha256)
       - name: Upload Android test APK
         uses: actions/upload-artifact@v4
@@ -145,6 +146,7 @@ jobs:
           test ! -e "$APP/Resources" # Reserved directory in flat iOS app bundles.
           test -f "$APP/YorushikaAssets/card-generator/index.html"
           test -f "$APP/YorushikaAssets/scenes/inkflow.html"
+          cmp YorushikaPlayer/YorushikaAssets/song-atlas.json "$APP/YorushikaAssets/song-atlas.json"
           test -f "$APP/YorushikaAssets/fonts/gen_ryu_min_bold.otf"
           test -f "$APP/YorushikaAssets/fonts/gen_wan_min_regular.otf"
           test -f "$APP/YorushikaAssets/hanabi/hanabi-cyan.webp"
@@ -179,6 +181,7 @@ jobs:
           test ! -e "$APP/Resources" # Reserved directory in flat iOS app bundles.
           test -f "$APP/YorushikaAssets/card-generator/index.html"
           test -f "$APP/YorushikaAssets/scenes/inkflow.html"
+          cmp YorushikaPlayer/YorushikaAssets/song-atlas.json "$APP/YorushikaAssets/song-atlas.json"
           test -f "$APP/YorushikaAssets/fonts/gen_ryu_min_bold.otf"
           test -f "$APP/YorushikaAssets/fonts/gen_wan_min_regular.otf"
           test -f "$APP/YorushikaAssets/hanabi/hanabi-cyan.webp"

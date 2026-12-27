@@ -27,7 +27,19 @@ enum AudioFileReader {
             info.durationSeconds = duration
         }
         guard let audio = try? await asset.loadTracks(withMediaType: .audio).first else { return info }
-        if let rate = try? await audio.load(.estimatedDataRate), rate.isFinite, rate > 0 {
+        return await details(audio, base: info)
+    }
+
+    static func playbackFormat(for asset: AVAsset) async -> String? {
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
+              tracks.count == 1, let audio = tracks.first else { return nil }
+        let info = await details(audio, base: FileInfo(title: "", path: ""))
+        return info.playbackFormatLabel
+    }
+
+    private static func details(_ audio: AVAssetTrack, base: FileInfo) async -> FileInfo {
+        var info = base
+        if let rate = try? await audio.load(.estimatedDataRate), rate > 0, rate < 1_000_000_000 {
             info.bitrateKbps = Int((rate / 1000).rounded())
         } else if info.durationSeconds > 0 {
             info.bitrateKbps = Int(Double(info.sizeBytes) * 0.008 / info.durationSeconds)
@@ -37,7 +49,9 @@ enum AudioFileReader {
             var code = stream.mFormatID.bigEndian
             info.codec = withUnsafeBytes(of: &code) { String(decoding: $0, as: UTF8.self) }
                 .trimmingCharacters(in: .whitespaces)
-            info.sampleRateHz = Int(stream.mSampleRate)
+            if stream.mSampleRate > 0 && stream.mSampleRate < 10_000_000 {
+                info.sampleRateHz = Int(stream.mSampleRate)
+            }
             info.channelCount = Int(stream.mChannelsPerFrame)
             info.bitDepth = Int(stream.mBitsPerChannel)
         }

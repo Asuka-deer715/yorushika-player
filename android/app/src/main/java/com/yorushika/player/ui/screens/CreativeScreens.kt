@@ -39,9 +39,6 @@ import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.ui.components.SquareCoverArtwork
 import com.yorushika.player.ui.theme.parseHexColorOrNull
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
@@ -170,10 +167,7 @@ fun AdvancedSettings(state:PlayerUiState,controller:PlayerController) {
     val strings=LocalAppStrings.current
     val s=strings.studio
     val context=LocalContext.current
-    val scope=rememberCoroutineScope()
     val scheme=MaterialTheme.colorScheme
-    var release by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
     fun hex(color:Color)=String.format("#%06X",android.graphics.Color.rgb((color.red*255).toInt(),(color.green*255).toInt(),(color.blue*255).toInt()) and 0xffffff)
     val defaults=listOf(scheme.background,scheme.surface,scheme.onSurface,scheme.onSurfaceVariant,scheme.primary,scheme.outline).map(::hex)
     var palette by remember { mutableStateOf(state.creative.colors.takeIf{it.size==6}?:defaults) }
@@ -280,21 +274,15 @@ fun AdvancedSettings(state:PlayerUiState,controller:PlayerController) {
         CardToggle(s.vertical,state.creative.vertical){value->controller.updateCreative{it.copy(vertical=value)}}
         CardToggle(s.reduceMotion,state.creative.reduceMotion){value->controller.updateCreative{it.copy(reduceMotion=value)}}
         CardChoices(s.titleLanguage,listOf(s.follow,s.japanese,s.chinese,s.english),state.creative.titleLanguage){value->controller.updateCreative{it.copy(titleLanguage=value)}}
+        BackupPanel(state, controller)
         Text(s.guide,style=MaterialTheme.typography.titleMedium);Text(s.guideText)
         Text(s.about,style=MaterialTheme.typography.titleMedium)
-        Text("Yorushika Player · v0.1.7")
+        Text("Yorushika Player · v0.1.8")
         Text("Lyrics 4U")
         Text(s.credentialNote)
         TextButton({context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/Asuka-deer715/yorushika-player")))}){Text(s.repo)}
         TextButton({context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/Asuka-deer715/yorushika-player/issues")))}){Text(s.feedback)}
-        Button({
-            loading=true
-            scope.launch {
-                release=withContext(Dispatchers.IO){com.yorushika.player.online.ReleaseChecker.latestTag()?.let{s.latest+" · "+it}?:s.updateFailed}
-                loading=false
-            }
-        },enabled=!loading){Text(s.checkUpdate)}
-        if(release.isNotBlank())Text(release)
+        AppUpdateRow()
     }
 }
 

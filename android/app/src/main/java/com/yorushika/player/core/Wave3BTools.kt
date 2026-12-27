@@ -6,7 +6,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Wave 3B core pure logic (1:1 parity with desktop v0.1.7 & iOS Wave3BTools.swift):
+ * Wave 3B core pure logic (1:1 parity with desktop v0.1.8 & iOS Wave3BTools.swift):
  * - 3B-1: FolderScannerTools (natural sort, supported extensions, artist/title extraction)
  * - 3B-2: HomeCarouselTools (official + custom cover slides)
  * - 3B-3: WechatQrParser (desktop wechat-login.cjs protocol without eval)
@@ -198,10 +198,43 @@ object OnlineTrackMatcher {
         Regex("""\blive\b|ライブ|现场|現場""", RegexOption.IGNORE_CASE),
         Regex("""\bremix\b|混音""", RegexOption.IGNORE_CASE),
         Regex("""\bacoustic\b|アコースティック|不插电""", RegexOption.IGNORE_CASE),
-        Regex("""\b(?:instrumental|inst|karaoke)\b|伴奏|off[ -]?vocal""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:instrumental|inst|karaoke)\b|伴奏|纯音乐|純音樂|純音楽|カラオケ|オフ[・\s-]*ボーカル|off[\s-]*vocal""", RegexOption.IGNORE_CASE),
         Regex("""\bcover\b|翻唱|カバー|翻彈|翻弹""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:remaster(?:ed)?|re[ -]?record(?:ed|ing)?|edit)\b|重录|重錄|再録|再录""", RegexOption.IGNORE_CASE),
     )
+    private val shortEdit = Regex("""\btv[\s.-]*(?:ver(?:sion)?\b|size\b|edit\b)|\bshort[\s.-]*(?:ver(?:sion)?\b|edit\b)|电视版|動畫版""", RegexOption.IGNORE_CASE)
+    private val instrumental = editionPatterns[3]
+    private val narration = Regex("""^(.+?)\s*\((?:narr(?:ation)?\.?|旁白|ナレーション)(?:\s*:\s*|\s+)([^()]+)\)$""", RegexOption.IGNORE_CASE)
+    private val bilingual = Regex("""^([^()]*[^\x00-\x7F][^()]*)\s*\(([A-Za-z][A-Za-z0-9 .'-]*)\)$""")
+
+    private fun narrator(title: String) = narration.matchEntire(Normalizer.normalize(title.trim(), Normalizer.Form.NFKC))
+        ?.destructured?.let { (song, person) -> song.trim() to person.trim() }
+
+    private fun sameCredit(a: String, b: String): Boolean {
+        if (canonicalArtist(a) == canonicalArtist(b)) return true
+        val left = bilingual.matchEntire(a.trim())?.groupValues?.get(1)
+        val right = bilingual.matchEntire(b.trim())?.groupValues?.get(1)
+        // A bilingual label may match the plain name, never a different bilingual label.
+        return (left == null) != (right == null) && canonicalArtist(left ?: a) == canonicalArtist(right ?: b)
+    }
+
+    private fun narratedMatch(track: OnlineTrack, wanted: Pair<String, String>, artist: String, album: String): Boolean {
+        val (song, person) = wanted
+        val leads = artistSplitRegex.split(artist).filter { it.isNotBlank() && !sameCredit(it, person) }
+        val credits = artistSplitRegex.split(track.artist).filter(String::isNotBlank)
+        if (leads.isEmpty() || !leads.all { lead -> credits.any { sameCredit(lead, it) } }) return false
+        if (credits.any { name -> !sameCredit(name, person) && leads.none { sameCredit(it, name) } }) return false
+        fun albums(name: String): Set<String> {
+            val raw = Normalizer.normalize(name.trim(), Normalizer.Form.NFKC)
+            return (bilingual.matchEntire(raw)?.groupValues ?: listOf(raw)).map(::key).filter(String::isNotEmpty).toSet()
+        }
+        val sameAlbum = albums(album).intersect(albums(track.album)).isNotEmpty()
+        if (!sameAlbum && album.isNotBlank() && track.album.isNotBlank()) return false
+        val actual = narrator(track.title)
+        return if (actual != null) key(actual.first) == key(song) && sameCredit(actual.second, person)
+        else sameAlbum && key(track.title) == key(song) && credits.any { sameCredit(it, person) }
+    }
+
     private val compilationRegex = Regex("""精选|精選|best|greatest|compilation""", RegexOption.IGNORE_CASE)
     private val featRegex = Regex("""^(.+?)\s*[(\[（]?(?:feat\.?|ft\.?)\s+([^)）\]]+)[)\]）]?$""", RegexOption.IGNORE_CASE)
 
@@ -222,6 +255,9 @@ object OnlineTrackMatcher {
 
     fun canonicalArtist(value: String): String {
         val n = key(value)
+        if (n == "ナブナ") return "nbuna"
+        if (n == "tsubakifactory") return "つばきファクトリー"
+        if (n == "creephyp") return "クリープハイプ"
         if (n in setOf("yorushika", "夜鹿", "ヨルシカ")) return "ヨルシカ"
         if (n in setOf("suis", "suisfromヨルシカ", "suisfromyorushika")) return "suis"
         if (n in setOf("初音未来", "初音未來", "初音ミク", "hatsunemiku")) return "初音ミク"
@@ -244,12 +280,13 @@ object OnlineTrackMatcher {
     }
 
     fun isUnwantedEdition(actualTitle: String, actualAlbum: String, wantedTitle: String, albumHint: String = ""): Boolean {
-        val actualCombined = "$actualTitle $actualAlbum"
-        val wantedCombined = "$wantedTitle $albumHint"
+        val actualCombined = Normalizer.normalize("$actualTitle $actualAlbum", Normalizer.Form.NFKC)
+        val wantedCombined = Normalizer.normalize("$wantedTitle $albumHint", Normalizer.Form.NFKC)
+        if (shortEdit.containsMatchIn(actualCombined) != shortEdit.containsMatchIn(wantedCombined)) return true
         if (pianoRegex.containsMatchIn(actualCombined) && !pianoRegex.containsMatchIn(wantedCombined)) return true
         if (gameRegex.containsMatchIn(actualTitle) && !gameRegex.containsMatchIn(wantedTitle)) return true
         for (pattern in editionPatterns) {
-            if (pattern.containsMatchIn(actualCombined) != pattern.containsMatchIn(wantedTitle)) return true
+            if (pattern.containsMatchIn(actualCombined) != pattern.containsMatchIn(if (pattern == instrumental) wantedCombined else wantedTitle)) return true
         }
         return false
     }
@@ -278,7 +315,8 @@ object OnlineTrackMatcher {
         val cleanTitle = title.trim()
         val cleanArtist = artist.trim()
         val out = LinkedHashSet<String>()
-        if (platform == OnlinePlatform.QQ && canonicalArtist(cleanArtist) == "ヨルシカ" && qqTitleMap.containsKey(cleanTitle)) {
+        if ((platform == OnlinePlatform.QQ || (platform == OnlinePlatform.KUGOU && '/' in cleanTitle)) &&
+            canonicalArtist(cleanArtist) == "ヨルシカ" && qqTitleMap.containsKey(cleanTitle)) {
             out += "${qqTitleMap[cleanTitle]} $cleanArtist"
         }
         when (key(cleanTitle)) {
@@ -286,6 +324,7 @@ object OnlineTrackMatcher {
             key(ASH) -> out += "ASH Nulbarich"
             else -> out += if (cleanArtist.isNotEmpty()) "$cleanTitle $cleanArtist" else cleanTitle
         }
+        narrator(cleanTitle)?.let { out += it.first }
         // Add verified catalog canonical Japanese title if the input was an alias (e.g. "Spring Thief" -> "春泥棒")
         val canonicalCatalog = CatalogData.releases
             .flatMap { it.tracks }
@@ -312,16 +351,30 @@ object OnlineTrackMatcher {
     ): List<OnlineTrack> {
         val wantedArtists = splitArtists(artist)
         if (wantedArtists.isEmpty()) return emptyList()
-        val formalAlbums = CatalogData.releases
-            .filter { it.tracks.size > 1 && it.tracks.any { slot -> CatalogData.sameSongTitle(slot, title) } }
+        val narrated = narrator(title)
+        val editions = CatalogData.releases.filter { it.tracks.any { slot -> CatalogData.sameSongTitle(slot, title) } }
+        val requested = if (albumHint.isBlank()) null else editions.singleOrNull {
+            CatalogData.normalizeKey(albumHint) in CatalogData.albumKeys(it)
+        }
+        val scoped = requested != null && (requested.id.startsWith("band-advance-") ||
+            editions.any { release -> VerifiedEnglishTitles.recordings[release.id]?.keys.orEmpty().any { CatalogData.sameSongTitle(it, title) } })
+        val formalAlbums = editions
+            .filter { it.tracks.size > 1 }
             .map { key(it.title) }
             .toSet()
 
         val seen = HashSet<String>()
         val filtered = tracks.filter { track ->
             if (!seen.add(track.id)) return@filter false
-            if (isUnwantedEdition(track.title, track.album, title, albumHint)) return@filter false
             if (!isDurationCompatible(track.durationMs, expectedDurationMs)) return@filter false
+            if (scoped) {
+                if (track.album.isBlank() || CatalogData.matchReleaseId(track.title, track.album, track.artist) != requested.id) return@filter false
+                val aliases = VerifiedEnglishTitles.recordings[requested.id]?.entries
+                    ?.firstOrNull { CatalogData.sameSongTitle(it.key, title) }?.value.orEmpty()
+                if (aliases.any { key(it) == key(track.title) }) return@filter wantedArtists.all { it in splitArtists(track.artist) }
+            }
+            if (isUnwantedEdition(track.title, track.album, title, albumHint)) return@filter false
+            if (narrated != null) return@filter narratedMatch(track, narrated, artist, albumHint)
 
             val actualArtists = splitArtists(track.artist)
             val directMatch = editionTitleMatches(track.title, track.album, title) &&

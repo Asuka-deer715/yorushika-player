@@ -25,6 +25,7 @@ struct MvView: View {
     @State private var avPlayer: AVPlayer?
     @State private var timeObserver: Any?
     @State private var mvPositionSeconds: Double = 0
+    @State private var lrcDocument: LrcDocument?
 
     var body: some View {
         let activeMv = remote ?? store.activeMvId.flatMap { id in store.mvItems.first { $0.id == id } } ?? store.mvItems.first
@@ -116,6 +117,14 @@ struct MvView: View {
                         }
 
                         HStack{
+                            if let lyrics = activeLyrics {
+                                Menu {
+                                    if let index = activeLineIdx {
+                                        ShiftLineMenu { store.shiftLyricsFrom(index, by: $0, mv: activeMv) }
+                                    }
+                                    Button(strings.exportLrc) { lrcDocument = LrcDocument(lyrics, title: activeMv.title) }
+                                } label: { Image(systemName: "text.badge.checkmark") }
+                            }
                             Button(strings.studio.coverOnly){coverOnly.toggle()}
                             Button(strings.studio.fullscreen){
                                 previousOrientation = activeWindowScene()?.interfaceOrientation
@@ -190,6 +199,13 @@ struct MvView: View {
                                     Button(label){store.creative.videoCategories[mv.id]=index;store.persist()}
                                 }
                                 if let linkedTrack {
+                                    let selected = store.creative.preferredVideos?[linkedTrack.id] == mv.id
+                                    Button(strings.preferredMv + (selected ? " ✓" : "")) {
+                                        var prefs = store.creative.preferredVideos ?? [:]
+                                        prefs[linkedTrack.id] = selected ? nil : mv.id
+                                        store.creative.preferredVideos = prefs
+                                        store.persist()
+                                    }
                                     Menu(strings.addToPlaylistTitle) {
                                         ForEach(store.playlists) { playlist in
                                             Button(playlist.name) { store.addTrack(linkedTrack.id, to: playlist.id) }
@@ -225,6 +241,7 @@ struct MvView: View {
         .onChange(of: activeMv?.id) { _, _ in synchronizeVideo(activeMv) }
         .onChange(of: store.audioPlayGeneration) { _, _ in avPlayer?.pause() }
         .onChange(of: store.effectiveVolume) { _, newVol in avPlayer?.volume = newVol }
+        .lrcExporter(document: $lrcDocument)
         .onDisappear {
             // Presenting a fullscreen cover must not tear down its player or reset progress.
             if !fullscreenPresentationActive { tearDownPlayer() }

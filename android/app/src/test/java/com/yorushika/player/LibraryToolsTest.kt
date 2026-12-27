@@ -24,13 +24,13 @@ class LibraryToolsTest {
         MediaTrack(id = id, title = title, artist = artist, uri = uri, playCount = plays, liked = liked)
 
     @Test
-    fun collectionTotalsMatchDesktop114And215() {
+    fun collectionTotalsMatchDesktop116And217() {
         val band = LibraryTools.collectionProgress(emptyList(), CollectionScope.BAND, emptySet())
         val all = LibraryTools.collectionProgress(emptyList(), CollectionScope.ALL, emptySet())
-        assertEquals(114, band.total)
-        assertEquals(215, all.total)
+        assertEquals(116, band.total)
+        assertEquals(217, all.total)
         assertEquals(0, band.collected)
-        assertEquals(114, band.remaining)
+        assertEquals(116, band.remaining)
         assertEquals(0, band.percent)
         assertTrue(band.missingByRelease.isNotEmpty())
     }

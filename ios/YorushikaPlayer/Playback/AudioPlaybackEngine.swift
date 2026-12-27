@@ -7,6 +7,7 @@ import YorushikaCore
 @MainActor
 public final class AudioPlaybackEngine {
     private let player = AVPlayer()
+    private var formatTask: Task<Void, Never>?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
@@ -15,6 +16,7 @@ public final class AudioPlaybackEngine {
     private var activeSecurityScopedURL: URL?
 
     public var onProgress: ((Double, Double, Bool) -> Void)?
+    public var onPlaybackFormat: ((String, String?) -> Void)?
     public var onTrackEnded: (() -> Void)?
     public var onRemotePlayPause: (() -> Void)?
     public var onRemoteNext: (() -> Void)?
@@ -152,6 +154,14 @@ public final class AudioPlaybackEngine {
         interruptedItem = nil
         wantsPlayback = autoPlay
         player.replaceCurrentItem(with: item)
+        formatTask?.cancel()
+        onPlaybackFormat?(track.id, nil)
+        formatTask = Task { [weak self, weak item] in
+            guard let item else { return }
+            let label = await AudioFileReader.playbackFormat(for: item.asset)
+            guard !Task.isCancelled, self?.player.currentItem === item else { return }
+            self?.onPlaybackFormat?(track.id, label)
+        }
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,

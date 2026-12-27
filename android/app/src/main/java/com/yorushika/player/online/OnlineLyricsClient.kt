@@ -34,7 +34,7 @@ class LrclibOnlineLyricsService : OnlineLyricsService {
                     requestMethod = "GET"
                     connectTimeout = 9_000
                     readTimeout = 10_000
-                    setRequestProperty("User-Agent", "YorushikaPlayerAndroid/0.1.7 (https://github.com/Asuka-deer715/yorushika-player)")
+                    setRequestProperty("User-Agent", "YorushikaPlayerAndroid/0.1.8 (https://github.com/Asuka-deer715/yorushika-player)")
                 }
                 try {
                     if (conn.responseCode in 200..299) {

@@ -7,6 +7,21 @@ public enum LyricsParser {
     private static let inlinePattern = try! NSRegularExpression(pattern: #"<\d+:\d{1,2}(?:[.:]\d{1,3})?>"#)
 
     public static func parse(_ raw: String) -> [LyricLine] {
+        parse(raw, includeWords: true)
+    }
+
+    // 0.1.7 saved the original text and a parsed copy without word timings.
+    // Only rebuild copies that still exactly match the old parser, including their timestamps.
+    static func upgradeWordTimings(_ stored: [LyricLine], raw: String) -> [LyricLine] {
+        guard !stored.contains(where: { $0.words != nil }),
+              raw.contains("<") || (raw.contains("[") && raw.contains(",")) else { return stored }
+        let updated = parse(raw)
+        guard updated.contains(where: { $0.words != nil }),
+              stored.isEmpty || stored == parse(raw, includeWords: false) else { return stored }
+        return updated
+    }
+
+    private static func parse(_ raw: String, includeWords: Bool) -> [LyricLine] {
         let cleaned = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
         let nsFull = cleaned as NSString
         var headerOffsetSeconds = 0.0
@@ -21,6 +36,11 @@ public enum LyricsParser {
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
 
+            if includeWords, let timed = LyricTiming.parseTimed(trimmed, offset: headerOffsetSeconds, index: lineIndex) {
+                result.append(timed)
+                lineIndex += 1
+                continue
+            }
             let nsLine = trimmed as NSString
             let fullRange = NSRange(location: 0, length: nsLine.length)
             let stamps = timestampPattern.matches(in: trimmed, range: fullRange)
@@ -46,7 +66,7 @@ public enum LyricsParser {
                         continue
                     }
                     let seconds = max(0, minVal * 60.0 + secVal + headerOffsetSeconds)
-                    result.append(LyricLine(id: "line-\(lineIndex)", timeSeconds: seconds, text: text))
+                    result.append(LyricLine(id: "line-\(lineIndex)", timeSeconds: seconds, text: text, words: includeWords ? LyricTiming.enhancedWords(trimmed, offset: headerOffsetSeconds) : nil))
                     lineIndex += 1
                 }
             }

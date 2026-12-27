@@ -1,87 +1,131 @@
 package com.yorushika.player.online
 
-import org.json.JSONObject
+import android.content.Context
+import androidx.core.content.pm.PackageInfoCompat
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import org.json.JSONObject
 
-/**
- * GitHub Release 检查结果：自动生成国内加速下载源（免 VPN 直连下载）。
- */
 data class ReleaseInfo(
-    val tagName: String,
-    val releasePageUrl: String,
-    val downloadUrl: String,
-    val chinaMirrorUrl: String,
-    val backupMirrorUrl: String,
+    val version: String,
+    val name: String,
+    val size: Long,
+    val sha256: String,
+    val publishedAt: String,
+    val notes: String,
 )
 
+/** Only called on Dispatchers.IO. Only the two fixed HTTPS origins are used, without redirects. */
 object ReleaseChecker {
-    private const val REPO = "Asuka-deer715/yorushika-player"
-    private const val GITHUB_API = "https://api.github.com/repos/$REPO/releases/latest"
-    private const val GITHUB_RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
-    // 已实测可用的国内 GitHub 加速镜像（首选 gh-proxy.com，备用 ghproxy.net）
-    private const val CHINA_MIRROR_PRIMARY = "https://gh-proxy.com/"
-    private const val CHINA_MIRROR_BACKUP = "https://ghproxy.net/"
+    private const val API = "https://api.yorushikaa.dpdns.org/v1"
+    private const val QUERY = "target=android&channel=stable"
+    private const val METADATA_LIMIT = 128 * 1024
+    class NoPackage : Exception()
 
-    fun latestTag(): String? = latestRelease(assetSuffix = ".apk")?.tagName
-
-    /** 依次通过 GitHub 官方 API 与国内代理检查最新版本，并匹配对应后缀的安装包下载地址。 */
-    fun latestRelease(assetSuffix: String = ".apk"): ReleaseInfo? {
-        val apiEndpoints = listOf(
-            GITHUB_API,
-            "$CHINA_MIRROR_PRIMARY$GITHUB_API",
-        )
-        for (endpoint in apiEndpoints) {
-            val raw = fetchText(endpoint) ?: continue
-            val parsed = parseReleaseJson(raw, assetSuffix)
-            if (parsed != null) return parsed
-        }
-        return null
-    }
-
-    private fun parseReleaseJson(raw: String, assetSuffix: String): ReleaseInfo? = runCatching {
-        val root = JSONObject(raw)
-        val tag = root.optString("tag_name").trim()
-        if (version(tag) == null) return null
-        val htmlUrl = root.optString("html_url").trim().ifBlank { GITHUB_RELEASES_PAGE }
-        var matchedAssetUrl = ""
-        val assets = root.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val item = assets.optJSONObject(i) ?: continue
-                val name = item.optString("name").lowercase()
-                val dl = item.optString("browser_download_url").trim()
-                if (dl.startsWith("https://") && name.endsWith(assetSuffix.lowercase())) {
-                    matchedAssetUrl = dl
-                    break
-                }
-            }
-        }
-        val targetUrl = matchedAssetUrl.ifBlank { htmlUrl }
-        ReleaseInfo(
-            tagName = tag,
-            releasePageUrl = htmlUrl,
-            downloadUrl = targetUrl,
-            chinaMirrorUrl = if (targetUrl.startsWith("https://github.com/")) "$CHINA_MIRROR_PRIMARY$targetUrl" else targetUrl,
-            backupMirrorUrl = if (targetUrl.startsWith("https://github.com/")) "$CHINA_MIRROR_BACKUP$targetUrl" else targetUrl,
-        )
-    }.getOrNull()
-
-    private fun fetchText(url: String): String? = runCatching {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6_000
-            readTimeout = 6_000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "YorushikaPlayer")
+    private fun <T> request(address: String, read: (InputStream) -> T): T {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            useCaches = false
+            instanceFollowRedirects = false
+            setRequestProperty("Accept-Encoding", "identity")
         }
         try {
-            if (connection.responseCode !in 200..299) return null
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (connection.responseCode == 404 && address == "$API/check?$QUERY") throw NoPackage()
+            check(connection.responseCode == 200)
+            return connection.inputStream.use(read)
         } finally {
             connection.disconnect()
         }
-    }.getOrNull()
+    }
+
+    private fun metadata(path: String): JSONObject = request(API + path) { input ->
+        val bytes = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            require(bytes.size() + read <= METADATA_LIMIT)
+            bytes.write(buffer, 0, read)
+        }
+        JSONObject(bytes.toString("UTF-8"))
+    }
+
+    fun latestRelease(): ReleaseInfo = parseRelease(metadata("/check?$QUERY"))
+
+    internal fun parseRelease(data: JSONObject): ReleaseInfo {
+        require(data.getString("target") == "android" && data.getString("channel") == "stable")
+        val version = data.getString("version")
+        require(version.matches(Regex("""\d{1,9}\.\d{1,9}\.\d{1,9}""")))
+        val name = data.getString("name")
+        require(name.lowercase() in listOf("yorushika-$version-android.apk", "yorushika-$version-android-release.apk"))
+        val size = data.get("size")
+        require((size is Long || size is Int) && data.getLong("size") in 1L..400L * 1024 * 1024)
+        val hash = data.getString("sha256")
+        require(hash.matches(Regex("[a-f0-9]{64}")))
+        val publishedAt = data.getString("publishedAt")
+        Instant.parse(publishedAt)
+        return ReleaseInfo(version, name, data.getLong("size"), hash, publishedAt, data.getString("notes"))
+    }
+
+    internal fun downloadAddress(data: JSONObject, info: ReleaseInfo): String {
+        val url = data.getString("url")
+        require(url == "https://download.yorushikaa.dpdns.org/releases/${info.sha256}/${info.name}")
+        return url
+    }
+
+    internal fun verify(input: InputStream, info: ReleaseInfo, output: OutputStream? = null, checkActive: () -> Unit = {}) {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        var size = 0L
+        while (true) {
+            checkActive()
+            val read = input.read(buffer)
+            if (read == -1) break
+            size += read
+            check(size <= info.size)
+            hash.update(buffer, 0, read)
+            output?.write(buffer, 0, read)
+        }
+        check(size == info.size && hash.digest().joinToString("") { "%02x".format(it) } == info.sha256)
+    }
+
+    suspend fun download(context: Context, info: ReleaseInfo): File {
+        val task = currentCoroutineContext()
+        val meta = metadata("/download?$QUERY&version=${info.version}&sha256=${info.sha256}")
+        val address = downloadAddress(meta, info)
+        val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(directory, info.name)
+        val part = File.createTempFile("download-", ".part", directory)
+        try {
+            request(address) { input ->
+                part.outputStream().use { output -> verify(input, info, output) { task.ensureActive() } }
+            }
+            task.ensureActive()
+            check(part.renameTo(file))
+            return file
+        } finally {
+            part.delete()
+        }
+    }
+
+    fun validateInstaller(context: Context, info: ReleaseInfo, file: File) {
+        file.inputStream().use { verify(it, info) }
+        val manager = context.packageManager
+        val apk = checkNotNull(manager.getPackageArchiveInfo(file.absolutePath, 0))
+        val current = manager.getPackageInfo(context.packageName, 0)
+        check(apk.packageName == context.packageName && apk.versionName == info.version)
+        check(PackageInfoCompat.getLongVersionCode(apk) > PackageInfoCompat.getLongVersionCode(current))
+        // Android's package installer enforces signing identity for the in-place upgrade.
+    }
 
     private fun version(value: String): List<Int>? {
         val match = Regex("""^[vV]?(\d+)\.(\d+)\.(\d+)$""").matchEntire(value) ?: return null

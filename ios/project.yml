@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_NAME: YorushikaPlayer
         PRODUCT_BUNDLE_IDENTIFIER: com.yorushika.player
-        MARKETING_VERSION: "0.1.7"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.8"
+        CURRENT_PROJECT_VERSION: "2"
         SDKROOT: iphoneos
         SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
         TARGETED_DEVICE_FAMILY: "1,2"

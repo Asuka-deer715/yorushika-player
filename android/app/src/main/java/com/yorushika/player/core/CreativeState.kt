@@ -22,8 +22,12 @@ data class CreativeState(
     val desktopLyricsLocked: Boolean = false,
     val desktopLyricsShowTranslation: Boolean = true,
     val desktopLyricsYRatio: Float = 0.14f,
+    val preferredVideos: Map<String, String> = emptyMap(),
+    val recentSearches: List<String> = emptyList(),
 ) {
     fun encode() = JSONObject().apply {
+        put("preferredVideos", JSONObject(preferredVideos))
+        put("recentSearches", JSONArray(recentSearches))
         put("stories",JSONArray(stories.map { JSONObject().put("id",it.id).put("title",it.title).put("body",it.body).put("image",it.image).put("clipTrackId",it.clipTrackId).put("clipStartMs",it.clipStartMs) }))
         put("colors",JSONArray(colors));put("lyricSizes",JSONArray(lyricSizes));put("highlight",highlight)
         put("vertical",vertical);put("titleLanguage",titleLanguage);put("playlistView",playlistView)
@@ -48,6 +52,12 @@ data class CreativeState(
                 obj.optJSONArray("filmPhotos")?.let{arr-> (0 until arr.length()).map{arr.optString(it)}}?:emptyList(),
                 obj.optJSONArray("moonWalked")?.let{arr->(0 until arr.length()).map{arr.optString(it)}.toSet()}?:emptySet(),
                 obj.optJSONArray("playlistOrder")?.let{arr->(0 until arr.length()).map{arr.optString(it)}}?:emptyList(),
+                preferredVideos = obj.optJSONObject("preferredVideos")?.let { prefs ->
+                    prefs.keys().asSequence().associateWith { prefs.getString(it) }
+                }.orEmpty(),
+                recentSearches = obj.optJSONArray("recentSearches")?.let { history ->
+                    GlobalSearch.history((0 until history.length()).mapNotNull { history.opt(it) as? String })
+                }.orEmpty(),
                 desktopLyricsEnabled = obj.optBoolean("desktopLyricsEnabled", false),
                 desktopLyricsLocked = obj.optBoolean("desktopLyricsLocked", false),
                 desktopLyricsShowTranslation = obj.optBoolean("desktopLyricsShowTranslation", true),
