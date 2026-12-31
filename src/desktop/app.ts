@@ -948,6 +948,11 @@ player.addEventListener('change',()=>{if(bilibiliState?.active){updateBilibiliBa
 setInterval(updateHomeGreeting,60000);document.addEventListener('visibilitychange',updateHomeGreeting);applyLyricFonts();applyLyricColor();document.documentElement.lang=interfaceLanguage();window.interfacePreferences?.setLanguage?.(document.documentElement.lang);document.body.dataset.font=localStorage.getItem('desktop-font')??'sans';render();void load();
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.fullscreenElement){event.preventDefault();void document.exitFullscreen();}else if(event.key==='Escape'&&route==='now'){event.preventDefault();closePlayer();}});
+// 空格键全局播放/暂停：捕获阶段先于焦点控件处理并阻止默认行为，避免触发上一次点过的“上一首/下一首”等按钮；输入文字时照常输入。
+function isSpaceTypingTarget(target:EventTarget|null):boolean{const el=target instanceof Element?target:document.activeElement;if(!(el instanceof HTMLElement))return false;if(el.isContentEditable)return true;if(el instanceof HTMLTextAreaElement)return true;if(el instanceof HTMLInputElement)return !/^(?:range|checkbox|radio|button|submit|reset|file|color|image|hidden)$/i.test(el.type);return false;}
+function isPlainSpaceKey(event:KeyboardEvent):boolean{return (event.code==='Space'||event.key===' ')&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing;}
+document.addEventListener('keydown',event=>{if(!isPlainSpaceKey(event)||event.defaultPrevented)return;if(isSpaceTypingTarget(event.target)||isSpaceTypingTarget(document.activeElement))return;event.preventDefault();event.stopPropagation();if(!event.repeat)element<HTMLButtonElement>('toggle').click();},true);
+document.addEventListener('keyup',event=>{if(!isPlainSpaceKey(event)||event.defaultPrevented)return;if(isSpaceTypingTarget(event.target)||isSpaceTypingTarget(document.activeElement))return;event.preventDefault();event.stopPropagation();},true);
 
 void (async()=>{
  await window.appearance.whenVisible();

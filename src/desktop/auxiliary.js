@@ -228,6 +228,36 @@ root.querySelectorAll('[data-action]').forEach(button => {
   button.addEventListener('click', () => window.auxiliary.action(button.dataset.action));
 });
 
+// 空格键固定为播放/暂停：捕获阶段拦截并阻止默认行为，避免触发上一次点过的“上一首/下一首”等按钮；输入文字时照常输入。
+function isSpaceTypingTarget(target) {
+  const el = target instanceof Element ? target : document.activeElement;
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) return !/^(?:range|checkbox|radio|button|submit|reset|file|color|image|hidden)$/i.test(el.type);
+  return false;
+}
+function isPlainSpaceKey(event) {
+  return (event.code === 'Space' || event.key === ' ') && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.isComposing;
+}
+function togglePlayPauseFromSpace() {
+  const button = root.querySelector('[data-action="toggle"]');
+  if (button) button.click();
+}
+document.addEventListener('keydown', event => {
+  if (!isPlainSpaceKey(event) || event.defaultPrevented) return;
+  if (isSpaceTypingTarget(event.target) || isSpaceTypingTarget(document.activeElement)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) togglePlayPauseFromSpace();
+}, true);
+document.addEventListener('keyup', event => {
+  if (!isPlainSpaceKey(event) || event.defaultPrevented) return;
+  if (isSpaceTypingTarget(event.target) || isSpaceTypingTarget(document.activeElement)) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+
 const miniCoverFallback = new URL('assets/elma.svg', import.meta.url).href;
 const miniCover = mode === 'mini' ? root.querySelector('.mini-cover-img') : null;
 let lastMiniCover = '';
