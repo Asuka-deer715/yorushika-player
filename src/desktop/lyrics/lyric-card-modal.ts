@@ -1,7 +1,8 @@
 import { traditionalInterfaceText as uiTextTW } from '../localization/i18n.js';
 import {loadCardCover} from './card-cover.js';
 import {ensureCardFonts} from './card-font-loading.js';
-import type { Lyrics } from '../../shared/collection.js';
+import type { LyricLine, Lyrics } from '../../shared/collection.js';
+import { playbackLyricRows } from './lyric-row-alignment.js';
 import type { LyricCardAssetsApi } from '../../shared/sharing.js';
 import { isOfficialMarkSrc } from '../shell/official-mark.js';
 import { syncDialogTitlebar } from '../shell/dialog-titlebar.js';
@@ -79,7 +80,7 @@ const formatClock = (seconds: number | undefined): string => {
 
 /**
  * 从播放器结构化双语歌词中提取适合分享卡片排版的文本：
- * - 若有中文译文，按 `原文\n译文` 两行一组交错排列（对应 `parseMode: 'bilingual'`）；
+ * - 若每句都有译文，按原文/译文两行一组排列；部分缺译时使用空行分段，避免后续原文被误当译文；
  * - 若仅有原文，则单语逐行排列（对应 `parseMode: 'single'`）；
  * - `aroundSec` 存在时默认截取当前播放句前后共 4~5 句，避免整首歌过长难以阅读。
  */
@@ -87,19 +88,15 @@ export function buildInitialCardLyrics(
   data: Lyrics | undefined,
   aroundSec?: number,
   fullSong = false
-): { text: string; parseMode: 'bilingual' | 'single'; focusIndex: number | null } {
+): { text: string; parseMode: 'bilingual' | 'blocks' | 'single'; focusIndex: number | null } {
   if (!data) return { text: '', parseMode: 'bilingual', focusIndex: null };
   const originals = data.tracks.original.filter(l => l.text.trim());
   if (!originals.length) return { text: '', parseMode: 'bilingual', focusIndex: null };
 
-  const transMap = new Map<number, string>();
-  for (const tLine of data.tracks.translation) {
-    if (tLine.time !== null && tLine.text.trim() && !transMap.has(tLine.time)) {
-      transMap.set(tLine.time, tLine.text.trim());
-    }
-  }
-  const hasTimedTrans = transMap.size > 0;
+  const hasTimedTrans = data.tracks.translation.some(l => l.time !== null && l.text.trim());
   const plainTrans = data.tracks.translation.filter(l => l.time === null && l.text.trim());
+  // A source line is one card line even if its provider text contains line breaks.
+  const cardLine = (text: string) => text.trim().replace(/\s*[\r\n]+\s*/g, ' ');
 
   let sliceStart = 0;
   let sliceEnd = originals.length;
@@ -127,20 +124,41 @@ export function buildInitialCardLyrics(
       : null;
 
   if (hasTimedTrans) {
-    const lines: string[] = [];
-    for (const row of picked) {
-      lines.push(row.text.trim());
-      lines.push(row.time !== null ? transMap.get(row.time) ?? '' : '');
+    // Use the same source-time matching as playback, including timing adjustments
+    // and unambiguous nearby translations. Never attach auxiliary-only rows.
+    const translations = new Map<LyricLine, string>();
+    const tracks = {
+      ...data.tracks,
+      original: originals,
+      translation: data.tracks.translation.filter(l => l.text.trim()),
+    };
+    for (const row of playbackLyricRows(tracks, ['original', 'translation'])) {
+      if (row.secondary || !row.tracks.original.length) continue;
+      const translation = row.tracks.translation.map(l => cardLine(l.text)).filter(Boolean).join(' ');
+      for (const original of row.tracks.original) translations.set(original, translation);
     }
-    // 若所选片段恰好全无译文，降级为纯单语避免空行错位
-    if (lines.every((v, idx) => idx % 2 === 0 || !v)) {
+
+    const pairs = picked.map(row => ({
+      original: cardLine(row.text),
+      translation: translations.get(row) ?? '',
+    }));
+    if (pairs.every(pair => !pair.translation)) {
+      return { text: pairs.map(pair => pair.original).join('\n'), parseMode: 'single', focusIndex };
+    }
+    if (pairs.every(pair => pair.translation)) {
       return {
-        text: picked.map(r => r.text.trim()).join('\n'),
-        parseMode: 'single',
+        text: pairs.map(pair => pair.original + '\n' + pair.translation).join('\n'),
+        parseMode: 'bilingual',
         focusIndex,
       };
     }
-    return { text: lines.join('\n'), parseMode: 'bilingual', focusIndex };
+    // Bilingual mode drops empty lines, so a missing translation would shift
+    // every subsequent pair. Existing blocks mode preserves original-only rows.
+    return {
+      text: pairs.map(pair => pair.translation ? pair.original + '\n' + pair.translation : pair.original).join('\n\n'),
+      parseMode: 'blocks',
+      focusIndex,
+    };
   }
 
   if (plainTrans.length === originals.length) {
