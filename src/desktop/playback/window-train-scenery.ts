@@ -438,7 +438,10 @@ export function mountTrainScenery(
 
     const activeMedia = media();
     const playing = Boolean(activeMedia && !activeMedia.paused && !activeMedia.ended);
-    const shouldMove = !reduced && playing && !manualStop;
+    // 窗外正在播放 MV（sceneryPaused）时只跳过烟花/天空/3D 海面的逐帧重绘，把 GPU 留给视频解码；
+    // 车厢微震、吊环摆动与车内掠光仍按 60fps 运行，保持与风景模式一致的「行驶中」质感。
+    // 窗外播放 MV 时隐藏了「停靠观景」按钮：只要音乐在播，车厢就持续保持行驶状态。
+    const shouldMove = !reduced && playing && (sceneryPaused || !manualStop);
     const targetSpeed = shouldMove ? 1 : 0;
 
     prevSpeed = speed;

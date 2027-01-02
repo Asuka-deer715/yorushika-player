@@ -154,6 +154,12 @@ function createNetease(root, entryUrl) {
   const streamRequests = new InFlightRequests();
   // 网易云音频直链短期内存缓存（5 分钟，登出/切号清空），避免 Range/拖动重复调用 song_url_v1
   const streamUrlCache = new Map();
+  // 网易云 MV 直链短期内存缓存（5 分钟，登出/切号清空）：旧实现每个 Range/拖动请求都会重新调一次 mv_url，
+  // 既拖慢起播（首帧多等一次接口往返），也让每次跳转进度都变成一次长卡顿。
+  const mvStreamUrlCache = new Map();
+  const mvStreamRequests = new InFlightRequests();
+  // 歌曲 → MV 编号短期缓存，避免每次进入窗边模式都重复 song_detail / search。
+  const songMvCache = new Map();
   let statusCache = null;
   let statusPending = null;
   let playlistCache = null;
@@ -165,6 +171,8 @@ function createNetease(root, entryUrl) {
     playlistCache = null;
     playlistRequests.clear('playlists');
     streamUrlCache.clear();
+    mvStreamUrlCache.clear();
+    songMvCache.clear();
     uid = '';
   };
   const auth = e => {
@@ -411,20 +419,32 @@ function createNetease(root, entryUrl) {
     auth(e);
     if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) throw Error('无效的歌曲编号');
     const current = cookie;
+    const cacheKey = `${id}:${current}`;
+    const cached = songMvCache.get(cacheKey);
+    if (cached && Date.now() < cached.until) return cached.value;
     const r = await call(api.song_detail, { ids: id, cookie: current });
     const song = r.body?.songs?.find(s => String(s.id) === id);
     const mv = song?.mv;
     if (cookie !== current) throw Error('账号已切换');
-    if (Number.isSafeInteger(mv) && mv > 0) return String(mv);
-    const title = typeof song?.name === 'string' ? song.name.trim() : '';
-    const artists = (Array.isArray(song?.ar) ? song.ar : song?.artists ?? []).map(a => String(a?.name ?? '').trim()).filter(Boolean);
-    if (!title || title.length > 100 || !artists.length) return null;
-    // 未挂载 MV 时仅搜索平台视频，确保歌手和完整版本都一致。
-    const found = await call(api.search, { keywords: `${title} ${artists.join(' ')}`, type: 1004, limit: 30, cookie: current });
+    let result = null;
+    if (Number.isSafeInteger(mv) && mv > 0) {
+      result = String(mv);
+    } else {
+      const title = typeof song?.name === 'string' ? song.name.trim() : '';
+      const artists = (Array.isArray(song?.ar) ? song.ar : song?.artists ?? []).map(a => String(a?.name ?? '').trim()).filter(Boolean);
+      if (title && title.length <= 100 && artists.length) {
+        // 未挂载 MV 时仅搜索平台视频，确保歌手和完整版本都一致。
+        const found = await call(api.search, { keywords: `${title} ${artists.join(' ')}`, type: 1004, limit: 30, cookie: current });
+        if (cookie !== current) throw Error('账号已切换');
+        const rows = Array.isArray(found?.body?.result?.mvs) ? found.body.result.mvs : [];
+        const candidates = rows.filter(x => Number.isSafeInteger(x?.id) && x.id > 0).map(x => ({id:String(x.id),title:x.name,artists:Array.isArray(x.artists)?x.artists.map(a=>a.name):[x.artistName]}));
+        result = require('./mv-identity.cjs').uniqueMatchingMv({title,artists},candidates);
+      }
+    }
     if (cookie !== current) throw Error('账号已切换');
-    const rows = Array.isArray(found?.body?.result?.mvs) ? found.body.result.mvs : [];
-    const candidates = rows.filter(x => Number.isSafeInteger(x?.id) && x.id > 0).map(x => ({id:String(x.id),title:x.name,artists:Array.isArray(x.artists)?x.artists.map(a=>a.name):[x.artistName]}));
-    return require('./mv-identity.cjs').uniqueMatchingMv({title,artists},candidates);
+    if (songMvCache.size > 100) songMvCache.delete(songMvCache.keys().next().value);
+    songMvCache.set(cacheKey, { value: result, until: Date.now() + (result ? 30 * 60 * 1000 : 2 * 60 * 1000) });
+    return result;
   });
 
   const playbackErrors = new Map();
@@ -435,22 +455,21 @@ function createNetease(root, entryUrl) {
     return playbackErrors.get(id) ?? '音频未能解码，请检查网络或该歌曲的播放权限。';
   });
 
-  async function mvStream(id, request) {
-    const key = 'mv:' + id;
-    const fail = message => {
-      playbackErrors.set(key, message);
-      return new Response(null, { status: 502, headers: { 'Access-Control-Allow-Origin': '*' } });
-    };
-    playbackErrors.delete(key);
-    try { requireReadableSession(); } catch { return fail(storageError); }
+  async function resolveMvUrl(id, currentCookie) {
     let r;
     try {
-      r = await call(api.mv_url, { id, cookie, r: 720, timeout: 12000 });
+      r = await call(api.mv_url, { id, cookie: currentCookie, r: 720, timeout: 12000 });
     } catch {
-      return fail('网易云 MV 地址请求失败，请检查网络或登录状态。');
+      const err = Error('网易云 MV 地址请求失败，请检查网络或登录状态。');
+      err.httpStatus = 502;
+      throw err;
     }
     const raw = r.body?.data?.url;
-    if (typeof raw !== 'string') return fail('网易云没有返回可播放的 MV 地址，可能受版权或账号权限限制。');
+    if (typeof raw !== 'string' || !raw) {
+      const err = Error('网易云没有返回可播放的 MV 地址，可能受版权或账号权限限制。');
+      err.httpStatus = 403;
+      throw err;
+    }
     let url;
     try {
       url = new URL(raw);
@@ -464,34 +483,173 @@ function createNetease(root, entryUrl) {
       }
       url.protocol = 'https:';
     } catch {
-      return fail('网易云返回的 MV 地址未通过校验。');
+      const err = Error('网易云返回的 MV 地址未通过校验。');
+      err.httpStatus = 502;
+      throw err;
     }
-    const headers = {};
+    return url.href;
+  }
+
+  const MV_HOST = /(^|\.)(music\.126\.net|music\.163\.com|vod\.126\.net)$/i;
+
+  // 只对"等待响应头"计时：拿到响应头后立即清除，长视频流不受影响。
+  const timedFetch = async (send, url, options, ms) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('header-timeout')), ms);
+    let signal = controller.signal;
+    if (options.signal) {
+      try { signal = AbortSignal.any([options.signal, controller.signal]); } catch { /* 保留自有超时信号 */ }
+    }
+    try {
+      return await send(url, { ...options, signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // Node(undici) 直连优先：Chromium 网络栈在连续切换 Range 时会复用/占满到同一 CDN 的连接，
+  // 后续跳转的 Range 请求会长时间收不到响应头，视频就永远停在 seeking（窗边 MV 卡死的实测主因）。
+  // Chromium 仅作为回退，保留需要系统代理才能访问网易云的环境。
+  const mvFetchUpstream = async (href, options = {}) => {
+    const headers = options.headers || {};
+    const attempt = async send => {
+      let target = href;
+      for (let hop = 0; hop < 3; hop++) {
+        const response = await send(target, { method: options.method || 'GET', headers, redirect: 'follow', signal: options.signal });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          safeCancelBody(response);
+          if (!location) throw Error('redirect-without-location');
+          const next = new URL(location, target);
+          if (!['https:', 'http:'].includes(next.protocol) || !MV_HOST.test(next.hostname) || next.username || next.password) throw Error('redirect-host-rejected');
+          target = next.href;
+          continue;
+        }
+        if (response.url) {
+          let finalHost = '';
+          try { finalHost = new URL(response.url).hostname; } catch { finalHost = ''; }
+          if (finalHost && !MV_HOST.test(finalHost)) {
+            safeCancelBody(response);
+            throw Error('redirect-host-rejected');
+          }
+        }
+        return response;
+      }
+      throw Error('too-many-redirects');
+    };
+    try {
+      return await attempt((url, init) => timedFetch(globalThis.fetch.bind(globalThis), url, { ...init, credentials: 'omit' }, 10000));
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      return await attempt((url, init) => timedFetch((u, o) => net.fetch(u, o), url, init, 10000));
+    }
+  };
+
+  async function mvStream(id, request) {
+    const key = 'mv:' + id;
+    const fail = (status, message) => {
+      playbackErrors.set(key, message);
+      return new Response(null, { status, headers: { 'Access-Control-Allow-Origin': '*' } });
+    };
+    if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) return fail(400, '无效的 MV 编号。');
+    if (!['GET', 'HEAD'].includes(request.method)) return fail(405, '不支持的 MV 请求方式。');
     const range = request.headers.get('range');
+    if (range && (!/^bytes=\d*-\d*$/.test(range) || range === 'bytes=-')) return fail(416, '无效的范围请求。');
+    playbackErrors.delete(key);
+    try { requireReadableSession(); } catch { return fail(401, storageError); }
+    const currentCookie = cookie;
+    const headers = {};
     if (range) headers.Range = range;
+    // 与音频直链一致：首次 GET 与后续 Range/拖动共用 5 分钟内的会话直链，避免每次都要先等 mv_url 接口
+    const cacheKey = `${id}:${currentCookie}`;
+    const cached = mvStreamUrlCache.get(cacheKey);
+    let href = cached && Date.now() < cached.until ? cached.url : '';
+    const fromCache = Boolean(href);
+    if (!href) {
+      try {
+        href = await mvStreamRequests.run(cacheKey, () => resolveMvUrl(id, currentCookie));
+      } catch (error) {
+        return fail(error.httpStatus || 502, error.message);
+      }
+      if (cookie !== currentCookie) return fail(401, '账号已切换，请重新播放。');
+      mvStreamUrlCache.delete(cacheKey);
+      mvStreamUrlCache.set(cacheKey, { url: href, until: Date.now() + 5 * 60 * 1000 });
+      if (mvStreamUrlCache.size > 60) mvStreamUrlCache.delete(mvStreamUrlCache.keys().next().value);
+    }
+
+    // 渲染进程关闭/跳转该响应流时，必须立刻中止上游请求，释放连接，否则旧流会堆积并拖死后续 Range 请求
+    const clientAbort = new AbortController();
+    let requestSignal = clientAbort.signal;
+    if (request.signal) {
+      try { requestSignal = AbortSignal.any([request.signal, clientAbort.signal]); } catch { /* 保留自有取消控制 */ }
+    }
     let response;
     try {
-      response = await fetchWithHeaderTimeout(
-        url.href,
-        { method: request.method, headers, redirect: 'manual', signal: request.signal },
-        15000
-      );
-    } catch {
-      return fail('网易云 MV 服务器连接失败或超时。');
+      response = await mvFetchUpstream(href, { method: request.method, headers, signal: requestSignal });
+      // 缓存直链过期时网易云 CDN 会返回 403/404/410：丢弃缓存并只用一次新直链重试
+      if (fromCache && [401, 403, 404, 410].includes(response.status)) {
+        safeCancelBody(response);
+        mvStreamUrlCache.delete(cacheKey);
+        if (cookie !== currentCookie) return fail(401, '账号已切换，请重新播放。');
+        try {
+          href = await mvStreamRequests.run(cacheKey, () => resolveMvUrl(id, currentCookie));
+        } catch (error) {
+          return fail(error.httpStatus || 502, error.message);
+        }
+        mvStreamUrlCache.set(cacheKey, { url: href, until: Date.now() + 5 * 60 * 1000 });
+        response = await mvFetchUpstream(href, { method: request.method, headers, signal: requestSignal });
+      }
+    } catch (error) {
+      if (request.signal?.aborted || clientAbort.signal.aborted) return new Response(null, { status: 499 });
+      return fail(502, '网易云 MV 服务器连接失败或超时。');
     }
-    if (response.status >= 300 && response.status < 400) {
+    if (cookie !== currentCookie) {
       safeCancelBody(response);
-      return fail('网易云 MV 地址发生了重定向，暂时无法播放。');
+      mvStreamUrlCache.delete(cacheKey);
+      return fail(401, '账号已切换，请重新播放。');
     }
-    if (!response.ok) {
+    if (!response.ok && response.status !== 416) {
       safeCancelBody(response);
-      return fail(`网易云 MV 服务器返回 HTTP ${response.status}。`);
+      if ([401, 403, 404, 410].includes(response.status)) mvStreamUrlCache.delete(cacheKey);
+      return fail(502, `网易云 MV 服务器返回 HTTP ${response.status}。`);
     }
-    if (request.method === 'HEAD') safeCancelBody(response);
-    const out = new Headers(response.headers);
+
+    // 仅透传媒体头，不带回 CDN 的其它响应头
+    const out = new Headers();
+    for (const name of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) {
+      if (response.headers.has(name)) out.set(name, response.headers.get(name));
+    }
+    if (response.status === 206) out.set('Accept-Ranges', 'bytes');
     out.set('Access-Control-Allow-Origin', '*');
     out.set('Access-Control-Expose-Headers', 'Accept-Ranges,Content-Range,Content-Length');
-    return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers: out });
+
+    if (request.method === 'HEAD' || response.status === 416) {
+      safeCancelBody(response);
+      return new Response(null, { status: response.status, headers: out });
+    }
+
+    // 手动透传响应体：客户端取消（跳转/暂停切花火）时取消上游流并 abort 请求，杜绝连接泄漏
+    const reader = response.body ? response.body.getReader() : null;
+    let bodyOut = null;
+    if (reader) {
+      bodyOut = new ReadableStream({
+        async pull(controller) {
+          try {
+            const chunk = await reader.read();
+            if (chunk.done) controller.close();
+            else controller.enqueue(chunk.value);
+          } catch (error) {
+            clientAbort.abort();
+            try { controller.error(error); } catch { /* 已关闭 */ }
+          }
+        },
+        async cancel(reason) {
+          clientAbort.abort();
+          try { await reader.cancel(reason); } catch { /* 已关闭 */ }
+        },
+      }, { highWaterMark: 2 });
+    }
+    return new Response(bodyOut, { status: response.status, headers: out });
   }
 
   async function resolveStreamUrl(id, currentCookie, level) {

@@ -181,40 +181,81 @@ export async function resolveWindowMv(item: MediaRecord, records: MediaRecord[])
   return list[0]?.url ?? null;
 }
 
-/** 窗外副画面跟随主音频时钟同步播放，不改变主播放队列；当视频隐藏时自动暂停解码以节省 GPU/CPU。 */
+/**
+ * 窗外副画面跟随主音频时钟同步播放，不改变主播放队列；当视频隐藏时自动暂停解码以节省 GPU/CPU。
+ * 仅在偏差超过 1 秒时才做一次进度校正并留出冷却时间：逐帧微调（旧阈值 0.3s）会反复打断解码/缓冲，是卡顿的主要来源。
+ */
 export function followWindowMv(video: HTMLVideoElement, source: HTMLMediaElement): () => void {
   let disposed = false;
+  let lastSeekAt = -Infinity;
+  let playPending = false;
+  const HARD_DRIFT = 1.0;
+  const PAUSED_DRIFT = 0.35;
+  const SEEK_COOLDOWN = 1500;
+
   const sync = () => {
     if (disposed || video.readyState < 1) return;
     // 窗外切换为海面花火（video 隐藏）时暂停视频解码，避免与烟花动画同时渲染导致卡顿
     if (video.hidden) {
       if (!video.paused) video.pause();
+      playPending = false;
       return;
     }
-    const time = Number.isFinite(video.duration)
-      ? Math.min(source.currentTime, Math.max(0, video.duration - 0.05))
-      : source.currentTime;
-    if (Math.abs(video.currentTime - time) > 0.3) video.currentTime = time;
-    video.playbackRate = source.playbackRate;
-    if (source.paused || source.ended || (Number.isFinite(video.duration) && source.currentTime >= video.duration)) {
-      video.pause();
-    } else if (video.paused) {
-      void video.play().catch(() => {});
+    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
+    const sourceTime = source.currentTime;
+    const targetTime = duration ? Math.min(sourceTime, Math.max(0, duration - 0.05)) : sourceTime;
+    const paused = source.paused || source.ended;
+    const drift = Math.abs(video.currentTime - targetTime);
+    const tolerance = paused ? PAUSED_DRIFT : HARD_DRIFT;
+    const now = performance.now();
+
+    if (drift > tolerance && !video.seeking && now - lastSeekAt > SEEK_COOLDOWN) {
+      lastSeekAt = now;
+      try {
+        video.currentTime = targetTime;
+      } catch {
+        // 资源尚未可定位时忽略，等待下一个事件再校正
+      }
+    }
+    if (video.playbackRate !== source.playbackRate) video.playbackRate = source.playbackRate;
+
+    if (paused || (duration !== null && sourceTime >= duration)) {
+      if (!video.paused) video.pause();
+      playPending = false;
+      return;
+    }
+    if (video.paused && !playPending) {
+      playPending = true;
+      const pending = video.play();
+      if (pending && typeof pending.then === 'function') {
+        pending.then(() => { playPending = false; }, () => { playPending = false; });
+      } else {
+        playPending = false;
+      }
     }
   };
+  // 主音频跳转（拖动进度条/切歌续播）时立即重新对齐，不受冷却时间限制
+  const onJump = () => {
+    lastSeekAt = -Infinity;
+    sync();
+  };
+  const onVisibility = () => {
+    lastSeekAt = -Infinity;
+    sync();
+  };
+  const events = ['play', 'pause', 'seeking', 'seeked', 'timeupdate', 'ratechange', 'ended'];
   video.muted = true;
   video.playsInline = true;
-  const events = ['play', 'pause', 'seeking', 'seeked', 'timeupdate', 'ratechange', 'ended'];
-  for (const event of events) source.addEventListener(event, sync);
+  for (const event of events) source.addEventListener(event, event === 'seeking' || event === 'seeked' || event === 'play' ? onJump : sync);
   video.addEventListener('loadedmetadata', sync);
   video.addEventListener('canplay', sync);
-  video.addEventListener('window-mv-visibility', sync);
+  video.addEventListener('window-mv-visibility', onVisibility);
   return () => {
     disposed = true;
-    for (const event of events) source.removeEventListener(event, sync);
+    for (const event of events) source.removeEventListener(event, event === 'seeking' || event === 'seeked' || event === 'play' ? onJump : sync);
     video.removeEventListener('loadedmetadata', sync);
     video.removeEventListener('canplay', sync);
-    video.removeEventListener('window-mv-visibility', sync);
+    video.removeEventListener('window-mv-visibility', onVisibility);
     video.pause();
     video.removeAttribute('src');
     video.load();

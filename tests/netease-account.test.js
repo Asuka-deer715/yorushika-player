@@ -6,11 +6,12 @@ api.captcha_sent=async()=>({body:{code:200}});api.login_cellphone=async()=>({bod
 test('网易云歌曲无直连 MV 时严格匹配平台搜索结果',async()=>{
  Module._load=function(request,parent,isMain){if(request==='@neteasecloudmusicapienhanced/api')return api;return original.apply(this,arguments);};
  try{
-  api.song_detail=async()=>({body:{songs:[{id:123,name:'BYE BYE',ar:[{name:'chilldspot'}],mv:0}]}});
+  api.song_detail=async args=>({body:{songs:[{id:Number(args.ids),name:'BYE BYE',ar:[{name:'chilldspot'}],mv:0}]}});
   api.search=async()=>({body:{result:{mvs:[{id:456,name:'BYE BYE',artistName:'chilldspot'},{id:789,name:'BYE BYE',artistName:'其他'}]}}});
   createNetease(root,'file:///app');assert.equal(await handler('netease:song-mv')(event,'123'),'456');
   api.search=async()=>({body:{result:{mvs:[{id:456,name:'BYE BYE (Live)',artistName:'chilldspot'}]}}});
-  assert.equal(await handler('netease:song-mv')(event,'123'),null);
+  // 使用另一首歌曲验证严格匹配，避免命中同一歌曲 30 分钟的 MV 编号缓存
+  assert.equal(await handler('netease:song-mv')(event,'124'),null);
  }finally{delete api.song_detail;delete api.search;Module._load=original;}
 });
 test('短信登录区分接口失败和缺失会话，不向界面泄露上游内容',async()=>{

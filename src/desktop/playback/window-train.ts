@@ -90,7 +90,7 @@ export function mountWindowTrain(
 
     const video = document.createElement('video');
     video.className = 'train-window-mv';
-    video.hidden = true;
+    // 加载阶段不使用 hidden/display:none，避免 Chromium 因元素不可见而推迟解码首帧、loadeddata 迟迟不触发
     // 使用 auto 预加载，确保暂停状态下也能立刻解出本地 MV 首帧并触发 loadeddata
     video.preload = 'auto';
     video.muted = true;
@@ -299,6 +299,7 @@ export function mountWindowTrain(
     button.textContent = uiTextTW('关闭窗边');
 
     let mvReady = false;
+    let mvLoading = false;
     let mvSource: 'local' | 'online' | null = null;
     let mvLabelText = '';
     let isMoving = !player.media.paused;
@@ -314,7 +315,8 @@ export function mountWindowTrain(
       if (!mvReady) {
         status.disabled = true;
         status.title = '';
-        video.hidden = true;
+        // 加载中保持视频元素参与渲染（无首帧时为透明），仅在彻底没有可播 MV 时才隐藏
+        video.hidden = !mvLoading;
         status.textContent =
           !isMoving && hasPhotos && photoMeta
             ? `已停靠 · ${photoMeta.title}`
@@ -437,8 +439,19 @@ export function mountWindowTrain(
     let candidates: WindowMvCandidate[] = [];
     let candidateIdx = 0;
     let triedLazyOnline = false;
+    let activeLoad = 0;
+    let loadTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelCandidateLoad: (() => void) | null = null;
 
     const fallback = () => {
+      activeLoad++;
+      if (loadTimer) {
+        clearTimeout(loadTimer);
+        loadTimer = null;
+      }
+      cancelCandidateLoad?.();
+      cancelCandidateLoad = null;
+      mvLoading = false;
       mvReady = false;
       mvSource = null;
       mvLabelText = '';
@@ -455,9 +468,11 @@ export function mountWindowTrain(
         // 若本地 MV 解码失败且尚未尝试在线 MV 兜底，此时再懒加载在线 MV
         if (!triedLazyOnline) {
           triedLazyOnline = true;
+          mvLoading = true;
+          const request = ++activeLoad;
           void resolveOnlineWindowMv(item, 'background')
             .then(onlineUrl => {
-              if (ticket !== generation) return;
+              if (ticket !== generation || request !== activeLoad) return;
               if (onlineUrl && !candidates.some(c => c.url === onlineUrl)) {
                 candidates.push({ url: onlineUrl, source: 'online' });
                 tryNextCandidate();
@@ -466,49 +481,77 @@ export function mountWindowTrain(
               }
             })
             .catch(() => {
-              if (ticket === generation) fallback();
+              if (ticket === generation && request === activeLoad) fallback();
             });
           return;
         }
         fallback();
         return;
       }
+      const load = ++activeLoad;
+      if (loadTimer) {
+        clearTimeout(loadTimer);
+        loadTimer = null;
+      }
+      cancelCandidateLoad?.();
+      cancelCandidateLoad = null;
       stopVideo?.();
       stopVideo = followWindowMv(video, player.media);
       mvSource = next.source;
       mvLabelText = next.label ?? '';
+      mvLoading = true;
+      let settled = false;
+      let detach = () => {};
+      const finishAttempt = () => {
+        if (settled) return;
+        settled = true;
+        if (loadTimer) {
+          clearTimeout(loadTimer);
+          loadTimer = null;
+        }
+        detach();
+        cancelCandidateLoad = null;
+      };
       const onLoaded = () => {
-        video.removeEventListener('error', onError);
-        if (ticket !== generation) return;
+        if (settled) return;
+        finishAttempt();
+        if (ticket !== generation || load !== activeLoad) return;
         // 避免无视频轨或编码不受支持的本地文件导致黑屏，发现 videoWidth === 0 时自动尝试下一候选
         if (video.videoWidth === 0) {
           tryNextCandidate();
           return;
         }
+        mvLoading = false;
         mvReady = true;
         updateStatus();
       };
       const onError = () => {
-        video.removeEventListener('loadeddata', onLoaded);
-        if (ticket !== generation) return;
-        // 若当前本地 MV 无法解码，自动尝试后续候选（其他本地版本或在线兜底）
+        if (settled) return;
+        finishAttempt();
+        if (ticket !== generation || load !== activeLoad) return;
+        // 若当前候选无法解码/读取，自动尝试后续候选（其他本地版本或在线兜底）
         tryNextCandidate();
       };
-      video.addEventListener('loadeddata', onLoaded, { once: true });
-      video.addEventListener('error', onError, { once: true });
+      detach = () => {
+        video.removeEventListener('loadeddata', onLoaded);
+        video.removeEventListener('error', onError);
+      };
+      cancelCandidateLoad = finishAttempt;
+      video.addEventListener('loadeddata', onLoaded);
+      video.addEventListener('error', onError);
+      // 旧逻辑只依赖 loadeddata/error：本地视频编码探测卡住或读取挂起时会永远停留在加载中，不会切换下一候选。
+      loadTimer = setTimeout(() => {
+        if (settled || ticket !== generation || load !== activeLoad) return;
+        finishAttempt();
+        tryNextCandidate();
+      }, next.source === 'local' ? 12000 : 15000);
       video.src = next.url;
       video.load();
     };
 
-    let timeout: ReturnType<typeof setTimeout>;
-    void Promise.race([
-      resolveWindowMvCandidates(item, records()),
-      new Promise<WindowMvCandidate[]>(resolve => {
-        timeout = setTimeout(() => resolve([]), 12000);
-      }),
-    ])
+    // 本地候选通常在毫秒级返回；不再用 12 秒硬超时丢弃解析结果（超时曾导致本地 MV 永不显示，也不再回退在线 MV）
+    void resolveWindowMvCandidates(item, records())
       .then(list => {
-        clearTimeout(timeout);
         if (ticket !== generation) return;
         candidates = list;
         candidateIdx = 0;
@@ -519,7 +562,6 @@ export function mountWindowTrain(
         tryNextCandidate();
       })
       .catch(() => {
-        clearTimeout(timeout);
         if (ticket === generation) fallback();
       });
   };
